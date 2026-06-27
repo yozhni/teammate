@@ -30,7 +30,7 @@ TeamMate is an open-source, local-first code companion that understands your pro
 |-------|--------|-------|
 | Phase 0: Spike | ✅ Complete | AST parsing, heuristic chunker, incremental cache |
 | Phase 1: Parser | ✅ Complete | Go/Python/JS/TS, 205 grammars via heuristic |
-| Phase 2: Embedding | 🔲 Not started | Next: CodeRankEmbed + chromem-go |
+| Phase 2: Embedding | 🔲 Not started | Next: Ollama + CodeRankEmbed, chromem-go + Bleve |
 | Phase 3: MCP Server | 🔲 Not started | |
 | Phase 4: LLM | 🔲 Not started | |
 | Phase 5: VS Code | 🔲 Not started | |
@@ -64,10 +64,11 @@ TeamMate is an open-source, local-first code companion that understands your pro
 |-----------|------------|-----------|
 | Language | **Go** | Fast iteration, single binary, sufficient performance |
 | AST Parsing | gotreesitter (pure Go) | No CGO; 90x faster incremental edits than CGO bindings |
-| Code Chunking | Custom (AST-aware) | Split at function/class/module boundaries |
-| Embeddings | CodeRankEmbed via onnxer (pure Go) | 137M params, code-specific, MIT license, no CGO |
-| Vector DB | chromem-go (primary) or LanceDB Go (fallback) | Zero-config, embedded |
-| BM25 Search | Bleve (pure Go) | Sub-millisecond queries, mature, well-tested |
+| Code Chunking | Heuristic pattern matching | Works across 205 gotreesitter grammars |
+| Embeddings | CodeRankEmbed via Ollama (GGUF) | 137M params, code-specific, no new deps |
+| Vector DB | chromem-go | Pure Go, in-memory, fast, simple |
+| BM25 Search | Bleve (pure Go) | Persistent, mature, BM25 scoring |
+| Hybrid Search | Custom Reciprocal Rank Fusion | Merge vector + BM25 results |
 | Dependency Graph | SQLite (go-sqlite3) | Lightweight, embedded, proven |
 | File Watching | fsnotify | Native Go, cross-platform, production-ready |
 | Git Integration | go-git | Pure Go, no C dependencies |
@@ -237,14 +238,22 @@ teammate/
 - Test data: cloned on-demand, not committed to repo
 
 #### Week 2: Indexing + Search
-- [ ] Integrate CodeRankEmbed via onnxer
-- [ ] Set up chromem-go for vector storage
-- [ ] Implement BM25 index with Bleve
-- [ ] Build hybrid search (vector + BM25) with Reciprocal Rank Fusion
+- [ ] Set up Ollama embed API client (`internal/llm/embed.go`)
+- [ ] Integrate CodeRankEmbed via Ollama embed API (GGUF, 274MB)
+- [ ] Set up chromem-go for vector search (`internal/index/vectorstore.go`)
+- [ ] Set up Bleve for BM25 text search (`internal/index/bm25.go`)
+- [ ] Build hybrid search with Reciprocal Rank Fusion (`internal/query/hybrid.go`)
+- [ ] Build basic indexer (`internal/index/indexer.go`)
 - [ ] Create dependency graph in SQLite
 - [ ] **Add basic eval: precision@5 on test queries**
 
 **Deliverable:** Index a project and search by natural language; quality baseline established
+
+**Week 2 Stack:**
+- Embeddings: Ollama + CodeRankEmbed (no new dependencies)
+- Vector search: chromem-go (pure Go, in-memory with manual save)
+- BM25 search: Bleve (persistent, mature)
+- Hybrid fusion: Custom Reciprocal Rank Fusion
 
 #### Week 3: CLI + Configuration
 - [ ] Build CLI with cobra (index, query, watch commands)
