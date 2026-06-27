@@ -1,5 +1,5 @@
-module github.com/yozhni/teammate
+module github.com/annagrigoryevaCT/teammate
 
 go 1.26.1
 
-require github.com/odvcencio/gotreesitter v0.20.5 // indirect
+require github.com/odvcencio/gotreesitter v0.20.5

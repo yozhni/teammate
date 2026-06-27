@@ -707,7 +707,7 @@ backend = "chromem"  # chromem | lancedb | memory
 
 ### Repository Structure
 ```
-github.com/yourusername/teammate/
+github.com/annagrigoryevaCT/teammate/
 ├── core/                    # Go core library
 ├── extensions/
 │   └── vscode/              # VS Code extension

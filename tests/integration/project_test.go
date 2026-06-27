@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yozhni/teammate/internal/parser"
+	"github.com/annagrigoryevaCT/teammate/internal/parser"
 )
 
 var testProjects = []struct {

@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/odvcencio/gotreesitter/grammars"
-	"github.com/yozhni/teammate/internal/parser"
+	"github.com/annagrigoryevaCT/teammate/internal/parser"
 )
 
 func TestParseSimple(t *testing.T) {
