@@ -1,4 +1,4 @@
-module github.com/annagrigoryevaCT/teammate
+module github.com/yozhni/teammate
 
 go 1.26.1
 

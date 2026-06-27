@@ -5,7 +5,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/annagrigoryevaCT/teammate/internal/parser"
+	"github.com/yozhni/teammate/internal/parser"
 )
 
 func main() {
