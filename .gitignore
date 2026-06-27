@@ -1,0 +1,14 @@
+# Binaries
+bin/
+*.exe
+
+# Test data (cloned on-demand)
+testdata/projects/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/

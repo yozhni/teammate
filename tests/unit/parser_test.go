@@ -1,0 +1,331 @@
+package unit
+
+import (
+	"testing"
+	"time"
+
+	"github.com/odvcencio/gotreesitter/grammars"
+	"github.com/yozhni/teammate/internal/parser"
+)
+
+func TestParseSimple(t *testing.T) {
+	src := []byte(`package main
+
+func main() {
+	println("hello")
+}
+`)
+
+	p := parser.New()
+	tree, err := p.Parse(src)
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+
+	if tree.RootNode() == nil {
+		t.Fatal("root node is nil")
+	}
+}
+
+func TestExtractFunctions(t *testing.T) {
+	src := []byte(`package main
+
+func Hello() string {
+	return "hello"
+}
+
+func World() string {
+	return "world"
+}
+`)
+
+	p := parser.New()
+	tree, _ := p.Parse(src)
+	chunks := parser.ExtractChunks(tree, src, p.Lang())
+
+	funcCount := 0
+	for _, c := range chunks {
+		if c.Type == parser.ChunkFunction {
+			funcCount++
+		}
+	}
+
+	if funcCount != 2 {
+		t.Errorf("expected 2 functions, got %d", funcCount)
+	}
+}
+
+func TestExtractTypes(t *testing.T) {
+	src := []byte(`package main
+
+type User struct {
+	ID   int
+	Name string
+}
+
+type Repository interface {
+	Find(id int) (*User, error)
+}
+`)
+
+	p := parser.New()
+	tree, _ := p.Parse(src)
+	chunks := parser.ExtractChunks(tree, src, p.Lang())
+
+	typeCount := 0
+	for _, c := range chunks {
+		if c.Type == parser.ChunkTypeDecl {
+			typeCount++
+		}
+	}
+
+	if typeCount != 2 {
+		t.Errorf("expected 2 types, got %d", typeCount)
+	}
+}
+
+func TestExtractImports(t *testing.T) {
+	src := []byte(`package main
+
+import (
+	"fmt"
+	"net/http"
+)
+
+func main() {
+	fmt.Println("hello")
+}
+`)
+
+	p := parser.New()
+	tree, _ := p.Parse(src)
+	chunks := parser.ExtractChunks(tree, src, p.Lang())
+
+	importCount := 0
+	for _, c := range chunks {
+		if c.Type == parser.ChunkImport {
+			importCount++
+		}
+	}
+
+	if importCount != 1 {
+		t.Errorf("expected 1 import block, got %d", importCount)
+	}
+}
+
+func TestParseTimeUnder10ms(t *testing.T) {
+	src := []byte(`package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+type Config struct {
+	Port    int
+	Host    string
+	Debug   bool
+	LogLevel string
+}
+
+func NewConfig() *Config {
+	return &Config{
+		Port:    8080,
+		Host:    "localhost",
+		Debug:   false,
+		LogLevel: "info",
+	}
+}
+
+func (c *Config) Validate() error {
+	if c.Port < 0 || c.Port > 65535 {
+		return fmt.Errorf("invalid port: %d", c.Port)
+	}
+	if c.Host == "" {
+		return fmt.Errorf("host is required")
+	}
+	return nil
+}
+
+func (c *Config) String() string {
+	return fmt.Sprintf("Config{Port: %d, Host: %s}", c.Port, c.Host)
+}
+
+type User struct {
+	ID    int
+	Name  string
+	Email string
+}
+
+func NewUser(id int, name, email string) *User {
+	return &User{ID: id, Name: name, Email: email}
+}
+
+func (u *User) Validate() error {
+	if u.Name == "" {
+		return fmt.Errorf("name is required")
+	}
+	if !strings.Contains(u.Email, "@") {
+		return fmt.Errorf("invalid email")
+	}
+	return nil
+}
+
+func main() {
+	cfg := NewConfig()
+	if err := cfg.Validate(); err != nil {
+		fmt.Printf("Config error: %v\n", err)
+		return
+	}
+	fmt.Println(cfg)
+}
+`)
+
+	p := parser.New()
+	start := time.Now()
+	_, err := p.Parse(src)
+	elapsed := time.Since(start)
+
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+
+	if elapsed > 10*time.Millisecond {
+		t.Errorf("parse time %v exceeded 10ms target", elapsed)
+	}
+}
+
+func TestDetectLanguage(t *testing.T) {
+	tests := []struct {
+		filename string
+		wantErr  bool
+	}{
+		{"main.go", false},
+		{"app.py", false},
+		{"index.js", false},
+		{"app.ts", false},
+		{"lib.rs", false},
+		{"Main.java", false},
+		{"unknown.xyz", true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.filename, func(t *testing.T) {
+			_, err := parser.DetectLanguage(tt.filename)
+			if (err != nil) != tt.wantErr {
+				t.Errorf("DetectLanguage(%q) error = %v, wantErr %v", tt.filename, err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestParseFileAuto(t *testing.T) {
+	tests := []struct {
+		name     string
+		path     string
+		wantLang interface{}
+	}{
+		{"go", "testdata/sample.go", grammars.GoLanguage()},
+		{"python", "testdata/sample.py", grammars.PythonLanguage()},
+		{"javascript", "testdata/sample.js", grammars.JavascriptLanguage()},
+		{"typescript", "testdata/sample.ts", grammars.TypescriptLanguage()},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := parser.New()
+			tree, src, lang, err := p.ParseFileAuto(tt.path)
+			if err != nil {
+				t.Fatalf("ParseFileAuto(%q) failed: %v", tt.path, err)
+			}
+			if tree == nil {
+				t.Fatal("tree is nil")
+			}
+			if len(src) == 0 {
+				t.Fatal("source is empty")
+			}
+			if lang == nil {
+				t.Fatal("language is nil")
+			}
+
+			chunks := parser.ExtractChunks(tree, src, lang)
+			if len(chunks) == 0 {
+				t.Errorf("no chunks extracted from %s", tt.path)
+			}
+
+			t.Logf("%s: %d chunks", tt.name, len(chunks))
+			for _, c := range chunks {
+				t.Logf("  %-12s %-20s lines %d-%d", c.Type, c.Name, c.StartRow+1, c.EndRow+1)
+			}
+		})
+	}
+}
+
+func TestParsePython(t *testing.T) {
+	p := parser.New()
+	tree, src, lang, err := p.ParseFileAuto("testdata/sample.py")
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+
+	chunks := parser.ExtractChunks(tree, src, lang)
+
+	counts := map[parser.ChunkType]int{}
+	for _, c := range chunks {
+		counts[c.Type]++
+	}
+
+	if counts[parser.ChunkFunction] < 1 {
+		t.Errorf("expected at least 1 Python function, got %d", counts[parser.ChunkFunction])
+	}
+	if counts[parser.ChunkTypeDecl] < 1 {
+		t.Errorf("expected at least 1 Python class, got %d", counts[parser.ChunkTypeDecl])
+	}
+	if counts[parser.ChunkImport] < 1 {
+		t.Errorf("expected at least 1 Python import, got %d", counts[parser.ChunkImport])
+	}
+}
+
+func TestParseJavaScript(t *testing.T) {
+	p := parser.New()
+	tree, src, lang, err := p.ParseFileAuto("testdata/sample.js")
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+
+	chunks := parser.ExtractChunks(tree, src, lang)
+
+	counts := map[parser.ChunkType]int{}
+	for _, c := range chunks {
+		counts[c.Type]++
+	}
+
+	if counts[parser.ChunkFunction] < 1 {
+		t.Errorf("expected at least 1 JS function, got %d", counts[parser.ChunkFunction])
+	}
+	if counts[parser.ChunkTypeDecl] < 1 {
+		t.Errorf("expected at least 1 JS class, got %d", counts[parser.ChunkTypeDecl])
+	}
+}
+
+func TestParseTypeScript(t *testing.T) {
+	p := parser.New()
+	tree, src, lang, err := p.ParseFileAuto("testdata/sample.ts")
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+
+	chunks := parser.ExtractChunks(tree, src, lang)
+
+	counts := map[parser.ChunkType]int{}
+	for _, c := range chunks {
+		counts[c.Type]++
+	}
+
+	if counts[parser.ChunkFunction] < 1 {
+		t.Errorf("expected at least 1 TS function, got %d", counts[parser.ChunkFunction])
+	}
+	if counts[parser.ChunkTypeDecl] < 1 {
+		t.Errorf("expected at least 1 TS interface/class, got %d", counts[parser.ChunkTypeDecl])
+	}
+}
