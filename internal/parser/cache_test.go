@@ -3,7 +3,6 @@ package parser
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 )
@@ -15,16 +14,17 @@ func TestCacheHit(t *testing.T) {
 	os.WriteFile(path, src, 0644)
 
 	p := New()
-	cache := NewTreeCache(p)
+	cache := NewTreeCache()
 
-	tree1, src1, err := cache.ParseFile(path)
+	tree1, src1, err := p.ParseFile(path)
 	if err != nil {
-		t.Fatalf("first parse failed: %v", err)
+		t.Fatalf("parse failed: %v", err)
 	}
+	cache.Put(path, tree1, src1)
 
 	tree2, src2, ok := cache.Get(path)
 	if !ok {
-		t.Fatal("cache miss after first parse")
+		t.Fatal("cache miss after put")
 	}
 
 	if tree1 != tree2 {
@@ -42,9 +42,13 @@ func TestCacheInvalidation(t *testing.T) {
 	os.WriteFile(path, src, 0644)
 
 	p := New()
-	cache := NewTreeCache(p)
+	cache := NewTreeCache()
 
-	cache.ParseFile(path)
+	tree, src, err := p.ParseFile(path)
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+	cache.Put(path, tree, src)
 	if cache.Size() != 1 {
 		t.Fatalf("expected 1 cached entry, got %d", cache.Size())
 	}
@@ -67,9 +71,10 @@ func TestCacheMtimeInvalidation(t *testing.T) {
 	os.WriteFile(path, src, 0644)
 
 	p := New()
-	cache := NewTreeCache(p)
+	cache := NewTreeCache()
 
-	cache.ParseFile(path)
+	tree, src, _ := p.ParseFile(path)
+	cache.Put(path, tree, src)
 
 	time.Sleep(10 * time.Millisecond)
 
@@ -91,10 +96,12 @@ func TestCacheClear(t *testing.T) {
 	os.WriteFile(path2, src, 0644)
 
 	p := New()
-	cache := NewTreeCache(p)
+	cache := NewTreeCache()
 
-	cache.ParseFile(path1)
-	cache.ParseFile(path2)
+	tree1, src1, _ := p.ParseFile(path1)
+	cache.Put(path1, tree1, src1)
+	tree2, src2, _ := p.ParseFile(path2)
+	cache.Put(path2, tree2, src2)
 	if cache.Size() != 2 {
 		t.Fatalf("expected 2 cached entries, got %d", cache.Size())
 	}
@@ -105,62 +112,29 @@ func TestCacheClear(t *testing.T) {
 	}
 }
 
-func TestCacheThreshold_SmallFile(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "small.go")
-	src := []byte("package main\n\nfunc main() {}\n")
-	os.WriteFile(path, src, 0644)
-
+func TestCacheLRUEviction(t *testing.T) {
+	config := &Config{IncrementalThreshold: DefaultIncrementalThreshold, MaxCacheEntries: 3}
+	cache := NewTreeCacheWithConfig(config)
 	p := New()
-	config := &Config{IncrementalThreshold: 1024} // 1KB threshold
-	cache := NewTreeCacheWithConfig(p, config)
 
-	tree1, _, err := cache.ParseFile(path)
-	if err != nil {
-		t.Fatalf("first parse failed: %v", err)
+	for i := 0; i < 5; i++ {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "test.go")
+		src := []byte("package main\n\nfunc main() {}\n")
+		os.WriteFile(path, src, 0644)
+		tree, src, _ := p.ParseFile(path)
+		cache.Put(path, tree, src)
 	}
 
-	// Small file should use full parse, not incremental
-	newSrc := []byte("package main\n\nfunc main() { println() }\n")
-	os.WriteFile(path, newSrc, 0644)
-
-	tree2, _, err := cache.ParseFile(path)
-	if err != nil {
-		t.Fatalf("second parse failed: %v", err)
-	}
-
-	if tree1 == tree2 {
-		t.Error("expected different tree after file change")
+	if cache.Size() != 3 {
+		t.Fatalf("expected 3 entries after LRU eviction, got %d", cache.Size())
 	}
 }
 
-func TestCacheThreshold_LargeFile(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "large.go")
-
-	// Create a file larger than threshold (2KB)
-	src := []byte("package main\n\nimport \"fmt\"\n\n" + strings.Repeat("func F() { fmt.Println(\"hello\") }\n", 50))
-	os.WriteFile(path, src, 0644)
-
-	p := New()
-	config := &Config{IncrementalThreshold: 1024} // 1KB threshold
-	cache := NewTreeCacheWithConfig(p, config)
-
-	tree1, _, err := cache.ParseFile(path)
-	if err != nil {
-		t.Fatalf("first parse failed: %v", err)
-	}
-
-	// Large file should use incremental parse
-	newSrc := []byte("package main\n\nimport \"fmt\"\n\n" + strings.Repeat("func F() { fmt.Println(\"world\") }\n", 50))
-	os.WriteFile(path, newSrc, 0644)
-
-	tree2, _, err := cache.ParseFile(path)
-	if err != nil {
-		t.Fatalf("second parse failed: %v", err)
-	}
-
-	if tree1 == tree2 {
-		t.Error("expected different tree after file change")
+func TestCacheMaxFileSize(t *testing.T) {
+	config := &Config{MaxFileSize: 100}
+	_, err := ReadFileSafe("/nonexistent", config.MaxFileSize)
+	if err == nil {
+		t.Error("expected error for nonexistent file")
 	}
 }

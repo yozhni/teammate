@@ -3,50 +3,43 @@ package main
 import (
 	"fmt"
 	"os"
-	"time"
+	"strings"
 
 	"github.com/yozhni/teammate/internal/parser"
 )
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintf(os.Stderr, "Usage: %s <file>\n", os.Args[0])
-		fmt.Fprintf(os.Stderr, "Supports: .go, .py, .js, .ts, .rs, .java, and 200+ more languages\n")
+		fmt.Fprintf(os.Stderr, "Usage: spike <source-file>\n")
 		os.Exit(1)
 	}
 
 	path := os.Args[1]
-	fmt.Printf("Parsing: %s\n\n", path)
+	cleanPath, err := parser.ValidatePath(path)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: invalid file path\n")
+		os.Exit(1)
+	}
 
 	p := parser.New()
 
-	start := time.Now()
-	tree, src, lang, err := p.ParseFileAuto(path)
+	tree, src, lang, err := p.ParseFileAuto(cleanPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		msg := err.Error()
+		msg = strings.ReplaceAll(msg, cleanPath, "<path>")
+		fmt.Fprintf(os.Stderr, "error: %s\n", msg)
 		os.Exit(1)
 	}
-	parseTime := time.Since(start)
-
-	fmt.Printf("Language: detected from extension\n")
-	fmt.Printf("Parse time: %v\n", parseTime)
-	fmt.Printf("Source size: %d bytes\n\n", len(src))
-
-	root := tree.RootNode()
-	fmt.Printf("Root type: %s\n", root.Type(lang))
-	fmt.Printf("Children: %d\n\n", root.ChildCount())
 
 	chunks := parser.ExtractChunks(tree, src, lang)
 
+	fmt.Printf("Detected language: %s\n", lang.Name)
 	fmt.Printf("Extracted %d chunks:\n\n", len(chunks))
-	for _, c := range chunks {
-		fmt.Printf("  %-12s %-20s lines %d-%d\n", c.Type, c.Name, c.StartRow+1, c.EndRow+1)
-	}
 
-	fmt.Println()
-	if parseTime < 10*time.Millisecond {
-		fmt.Println("✓ Parse time target met: <10ms")
-	} else {
-		fmt.Println("✗ Parse time target missed: >10ms")
+	for i, chunk := range chunks {
+		lines := strings.Split(string(src[chunk.StartByte:chunk.EndByte]), "\n")
+		preview := strings.Join(lines, "\n")
+		fmt.Printf("--- Chunk %d: [%s] %s (lines %d-%d) ---\n%s\n\n",
+			i+1, chunk.Type, chunk.Name, chunk.StartRow+1, chunk.EndRow+1, preview)
 	}
 }

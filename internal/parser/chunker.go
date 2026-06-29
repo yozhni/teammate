@@ -17,30 +17,37 @@ const (
 )
 
 type Chunk struct {
-	Type     ChunkType
-	Name     string
-	StartRow int
-	EndRow   int
+	Type      ChunkType
+	Name      string
+	StartRow  int
+	EndRow    int
 	StartByte uint32
 	EndByte   uint32
 }
 
+var chunkPatterns = map[string]ChunkType{
+	"function":       ChunkFunction,
+	"func":           ChunkFunction,
+	"method":         ChunkFunction,
+	"class":          ChunkTypeDecl,
+	"type":           ChunkTypeDecl,
+	"struct":         ChunkTypeDecl,
+	"interface":      ChunkTypeDecl,
+	"import":         ChunkImport,
+	"use_declaration": ChunkImport,
+	"var":            ChunkVariable,
+	"let":            ChunkVariable,
+	"const":          ChunkVariable,
+	"assignment":     ChunkVariable,
+}
+
 func classifyNodeType(nodeType string) ChunkType {
-	switch {
-	case strings.Contains(nodeType, "function") || strings.Contains(nodeType, "func") ||
-		strings.Contains(nodeType, "method"):
-		return ChunkFunction
-	case strings.Contains(nodeType, "class") || strings.Contains(nodeType, "type") ||
-		strings.Contains(nodeType, "struct") || strings.Contains(nodeType, "interface"):
-		return ChunkTypeDecl
-	case strings.Contains(nodeType, "import") || strings.Contains(nodeType, "use_declaration"):
-		return ChunkImport
-	case strings.Contains(nodeType, "var") || strings.Contains(nodeType, "let") ||
-		strings.Contains(nodeType, "const") || strings.Contains(nodeType, "assignment"):
-		return ChunkVariable
-	default:
-		return ""
+	for pattern, chunkType := range chunkPatterns {
+		if strings.Contains(nodeType, pattern) {
+			return chunkType
+		}
 	}
+	return ""
 }
 
 func extractName(node *gts.Node, src []byte, lang *gts.Language) string {

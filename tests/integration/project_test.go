@@ -21,7 +21,7 @@ var testProjects = []struct {
 
 func TestParseRealProject(t *testing.T) {
 	p := parser.New()
-	cache := parser.NewTreeCache(p)
+	cache := parser.NewTreeCache()
 
 	for _, proj := range testProjects {
 		t.Run(proj.name, func(t *testing.T) {
@@ -54,13 +54,13 @@ func TestParseRealProject(t *testing.T) {
 				}
 
 				start := time.Now()
-				_, _, err = cache.ParseFile(path)
-				elapsed := time.Since(start)
-
+				tree, src, err := p.ParseFile(path)
 				if err != nil {
 					t.Errorf("failed to parse %s: %v", path, err)
 					return nil
 				}
+				cache.Put(path, tree, src)
+				elapsed := time.Since(start)
 
 				totalTime += elapsed
 				fileCount++
@@ -97,7 +97,7 @@ func TestParseRealProject(t *testing.T) {
 
 func TestCacheIncrementalOnRealProject(t *testing.T) {
 	p := parser.New()
-	cache := parser.NewTreeCache(p)
+	cache := parser.NewTreeCache()
 
 	proj := testProjects[0] // cobra
 	dir := t.TempDir()
@@ -128,13 +128,13 @@ func TestCacheIncrementalOnRealProject(t *testing.T) {
 		}
 
 		start := time.Now()
-		_, _, err = cache.ParseFile(path)
-		elapsed := time.Since(start)
-
+		tree, src, err := p.ParseFile(path)
 		if err != nil {
 			t.Errorf("failed to parse %s: %v", path, err)
 			return nil
 		}
+		cache.Put(path, tree, src)
+		elapsed := time.Since(start)
 
 		firstPassTime += elapsed
 		fileCount++
@@ -158,15 +158,12 @@ func TestCacheIncrementalOnRealProject(t *testing.T) {
 		}
 
 		start := time.Now()
-		_, _, err = cache.ParseFile(path)
+		_, _, ok := cache.Get(path)
 		elapsed := time.Since(start)
 
-		if err != nil {
-			t.Errorf("failed to parse %s: %v", path, err)
-			return nil
+		if ok {
+			secondPassTime += elapsed
 		}
-
-		secondPassTime += elapsed
 		return nil
 	})
 

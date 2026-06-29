@@ -157,20 +157,26 @@ func TestCacheParseFileIncremental(t *testing.T) {
 	src2 := []byte("package main\n\nfunc hello() { println() }\n")
 
 	p := New()
-	cache := NewTreeCache(p)
+	cache := NewTreeCache()
 
 	writeTestFile(t, path, src1)
-	tree1, _, err := cache.ParseFile(path)
+	tree1, s1, err := p.ParseFile(path)
 	if err != nil {
 		t.Fatalf("first parse failed: %v", err)
 	}
+	cache.Put(path, tree1, s1)
 
 	writeTestFile(t, path, src2)
 
-	tree2, _, err := cache.ParseFile(path)
-	if err != nil {
-		t.Fatalf("incremental parse failed: %v", err)
+	tree2, _, ok := cache.Get(path)
+	if ok {
+		t.Error("cache should miss after file change")
 	}
+	tree2, s2, err := p.ParseFile(path)
+	if err != nil {
+		t.Fatalf("second parse failed: %v", err)
+	}
+	cache.Put(path, tree2, s2)
 
 	if tree1 == tree2 {
 		t.Error("expected different tree after file change")

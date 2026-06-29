@@ -9,27 +9,37 @@ import (
 )
 
 type CacheEntry struct {
-	Tree    *gts.Tree
-	Source  []byte
-	Mtime   time.Time
+	Tree   *gts.Tree
+	Source []byte
+	Mtime  time.Time
+}
+
+type CacheReader interface {
+	Get(path string) (*gts.Tree, []byte, bool)
+}
+
+type CacheWriter interface {
+	Put(path string, tree *gts.Tree, src []byte)
+	Invalidate(path string)
+	Clear()
 }
 
 type TreeCache struct {
-	parser  *Parser
 	config  *Config
 	entries map[string]*CacheEntry
+	order   []string
 	mu      sync.RWMutex
 }
 
-func NewTreeCache(parser *Parser) *TreeCache {
-	return NewTreeCacheWithConfig(parser, DefaultConfig())
+func NewTreeCache() *TreeCache {
+	return NewTreeCacheWithConfig(DefaultConfig())
 }
 
-func NewTreeCacheWithConfig(parser *Parser, config *Config) *TreeCache {
+func NewTreeCacheWithConfig(config *Config) *TreeCache {
 	return &TreeCache{
-		parser:  parser,
 		config:  config,
 		entries: make(map[string]*CacheEntry),
+		order:   make([]string, 0),
 	}
 }
 
@@ -68,43 +78,35 @@ func (c *TreeCache) Put(path string, tree *gts.Tree, src []byte) {
 		Source: src,
 		Mtime:  info.ModTime(),
 	}
+	c.order = append(c.order, path)
+	c.evict()
 }
 
-func (c *TreeCache) ParseFile(path string) (*gts.Tree, []byte, error) {
-	src, err := os.ReadFile(path)
-	if err != nil {
-		return nil, nil, err
+func (c *TreeCache) evict() {
+	for len(c.entries) > c.config.MaxCacheEntries {
+		oldest := c.order[0]
+		c.order = c.order[1:]
+		delete(c.entries, oldest)
 	}
-
-	oldTree, _, ok := c.Get(path)
-	if ok && len(src) > c.config.IncrementalThreshold {
-		tree, err := c.parser.ParseIncremental(oldTree, src)
-		if err != nil {
-			return nil, nil, err
-		}
-		c.Put(path, tree, src)
-		return tree, src, nil
-	}
-
-	tree, err := c.parser.Parse(src)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	c.Put(path, tree, src)
-	return tree, src, nil
 }
 
 func (c *TreeCache) Invalidate(path string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	delete(c.entries, path)
+	for i, p := range c.order {
+		if p == path {
+			c.order = append(c.order[:i], c.order[i+1:]...)
+			break
+		}
+	}
 }
 
 func (c *TreeCache) Clear() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.entries = make(map[string]*CacheEntry)
+	c.order = make([]string, 0)
 }
 
 func (c *TreeCache) Size() int {
