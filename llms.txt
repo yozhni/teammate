@@ -1,0 +1,19 @@
+# TeamMate
+> Local-first autonomous code companion that indexes your codebase and answers questions using AST analysis and hybrid search.
+
+## Core Files
+- AGENTS.md - Development rules for coding agents
+- README.md - Project overview, installation, architecture
+- teamMate.md - Full implementation plan
+
+## Source Code
+- cmd/spike/ - CLI prototype
+- internal/parser/ - AST parser + chunker (tree-sitter, 205 languages)
+- internal/index/ - Vector store + BM25 + hybrid search
+- internal/llm/ - Ollama embed client
+- internal/config/ - YAML configuration
+
+## Tests
+- tests/unit/ - Unit tests
+- tests/integration/ - Integration tests (real projects: cobra, gin)
+- tests/eval/ - Evaluation queries

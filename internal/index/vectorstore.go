@@ -1,0 +1,93 @@
+package index
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/philippgille/chromem-go"
+)
+
+type Result struct {
+	ID        string
+	Score     float64
+	FilePath  string
+	ChunkType string
+	ChunkName string
+	LineStart int
+	LineEnd   int
+	Snippet   string
+}
+
+type VectorStore interface {
+	Add(ctx context.Context, ids []string, embeddings [][]float32, metadocs []map[string]string) error
+	Query(ctx context.Context, embedding []float32, topK int) ([]Result, error)
+	Save(path string) error
+	Load(path string) error
+}
+
+type ChromemStore struct {
+	coll *chromem.Collection
+	db   *chromem.DB
+	path string
+}
+
+func NewChromemStore() (*ChromemStore, error) {
+	db := chromem.NewDB()
+	coll, err := db.CreateCollection("teammate", nil, nil)
+	if err != nil {
+		return nil, fmt.Errorf("create collection: %w", err)
+	}
+	return &ChromemStore{coll: coll, db: db}, nil
+}
+
+func (s *ChromemStore) Add(ctx context.Context, ids []string, embeddings [][]float32, metadocs []map[string]string) error {
+	return s.coll.Add(ctx, ids, embeddings, metadocs, nil)
+}
+
+func (s *ChromemStore) Query(ctx context.Context, embedding []float32, topK int) ([]Result, error) {
+	res, err := s.coll.QueryEmbedding(ctx, embedding, topK, nil, nil)
+	if err != nil {
+		return nil, fmt.Errorf("query: %w", err)
+	}
+
+	results := make([]Result, len(res))
+	for i, r := range res {
+		results[i] = Result{
+			ID:        r.ID,
+			Score:     float64(r.Similarity),
+			FilePath:  r.Metadata["file_path"],
+			ChunkType: r.Metadata["chunk_type"],
+			ChunkName: r.Metadata["chunk_name"],
+			LineStart: parseInt(r.Metadata["line_start"]),
+			LineEnd:   parseInt(r.Metadata["line_end"]),
+			Snippet:   r.Metadata["snippet"],
+		}
+	}
+	return results, nil
+}
+
+func (s *ChromemStore) Save(path string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return fmt.Errorf("create dir: %w", err)
+	}
+	return s.db.ExportToFile(path, false, "")
+}
+
+func (s *ChromemStore) Load(path string) error {
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		return nil
+	}
+	return s.db.ImportFromFile(path, "")
+}
+
+func parseInt(s string) int {
+	n := 0
+	for _, c := range s {
+		if c >= '0' && c <= '9' {
+			n = n*10 + int(c-'0')
+		}
+	}
+	return n
+}

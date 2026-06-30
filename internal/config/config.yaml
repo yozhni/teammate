@@ -1,0 +1,55 @@
+# TeamMate Configuration
+# All values have sensible defaults — edit as needed.
+
+llm:
+  # Ollama embedding model name.
+  # This model is downloaded automatically on first run (~146MB).
+  # List available models: ollama list
+  model: "hf.co/awhiteside/CodeRankEmbed-Q8_0-GGUF:Q8_0"
+
+  # Ollama API base URL.
+  # Default: "http://localhost:11434"
+  #
+  # Why 11434? It's the port Ollama listens on by default when you run:
+  #   ollama serve
+  #
+  # To change the port:
+  #   1. Stop Ollama
+  #   2. Start with custom port:
+  #        OLLAMA_HOST=0.0.0.0:9999 ollama serve
+  #   3. Set this URL to match:
+  #        ollama_url: "http://localhost:9999"
+  #
+  # To run Ollama on a remote machine:
+  #   1. Start Ollama on the remote machine:
+  #        OLLAMA_HOST=0.0.0.0:11434 ollama serve
+  #   2. Set this URL to the remote address:
+  #        ollama_url: "http://192.168.1.100:11434"
+  ollama_url: "http://localhost:11434"
+
+  # Timeout for embedding requests (e.g., "30s", "2m", "5m").
+  # Why? Model cold start can take 30-60s on first run.
+  # Large projects (50+ chunks) may take minutes to embed.
+  # Default: 5 minutes
+  embed_timeout: "5m"
+
+  # Number of chunks to embed per request.
+  # Smaller = safer against timeouts, larger = fewer requests.
+  # Default: 32 chunks per batch
+  embed_batch_size: 32
+
+indexing:
+  # Directories to exclude from indexing.
+  # These are skipped during file discovery.
+  exclude:
+    - ".git"
+    - "vendor"
+    - "node_modules"
+
+  # Where to store the index files.
+  # Default: ".teammate/index"
+  # index_path: ".teammate/index"
+
+  # Where to store backup files before re-indexing.
+  # Default: ".teammate/backups"
+  # backup_path: ".teammate/backups"

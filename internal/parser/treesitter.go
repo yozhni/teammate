@@ -13,29 +13,36 @@ import (
 type Parser interface {
 	Parse(src []byte) (*gts.Tree, error)
 	ParseIncremental(oldTree *gts.Tree, src []byte) (*gts.Tree, error)
+	ParseFileAuto(path string) (*gts.Tree, []byte, *gts.Language, error)
 }
 
 type ParserImpl struct {
-	parser *gts.Parser
-	lang   *gts.Language
-	config *Config
+	parser  *gts.Parser
+	lang    *gts.Language
+	config  *Config
+	parsers map[string]*gts.Parser
 }
 
 func New() *ParserImpl {
 	lang := grammars.GoLanguage()
 	parser := gts.NewParser(lang)
-	return &ParserImpl{parser: parser, lang: lang, config: DefaultConfig()}
+	parsers := make(map[string]*gts.Parser)
+	parsers[".go"] = parser
+	return &ParserImpl{parser: parser, lang: lang, config: DefaultConfig(), parsers: parsers}
 }
 
 func NewWithConfig(config *Config) *ParserImpl {
 	lang := grammars.GoLanguage()
 	parser := gts.NewParser(lang)
-	return &ParserImpl{parser: parser, lang: lang, config: config}
+	parsers := make(map[string]*gts.Parser)
+	parsers[".go"] = parser
+	return &ParserImpl{parser: parser, lang: lang, config: config, parsers: parsers}
 }
 
 func NewForLanguage(lang *gts.Language) *ParserImpl {
 	parser := gts.NewParser(lang)
-	return &ParserImpl{parser: parser, lang: lang, config: DefaultConfig()}
+	parsers := make(map[string]*gts.Parser)
+	return &ParserImpl{parser: parser, lang: lang, config: DefaultConfig(), parsers: parsers}
 }
 
 func DetectLanguage(filename string) (*gts.Language, error) {
@@ -102,12 +109,22 @@ func (p *ParserImpl) ParseFileAuto(path string) (*gts.Tree, []byte, *gts.Languag
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	parser := gts.NewParser(lang)
+	ext := filepath.Ext(cleanPath)
+	parser := p.parserForExt(ext, lang)
 	tree, err := parser.Parse(src)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("parse error: %w", err)
 	}
 	return tree, src, lang, nil
+}
+
+func (p *ParserImpl) parserForExt(ext string, lang *gts.Language) *gts.Parser {
+	if cached, ok := p.parsers[ext]; ok {
+		return cached
+	}
+	parser := gts.NewParser(lang)
+	p.parsers[ext] = parser
+	return parser
 }
 
 func (p *ParserImpl) ParseIncremental(oldTree *gts.Tree, src []byte) (*gts.Tree, error) {

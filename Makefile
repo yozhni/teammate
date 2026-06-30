@@ -1,6 +1,8 @@
-.PHONY: test unit integration bench spike multi-spike clean build
+.PHONY: test unit integration integration-indexer bench spike multi-spike clean build
 
-test: unit integration
+test:
+	@echo "Running all tests..."
+	go test ./... -v -count=1
 
 unit:
 	@echo "Running unit tests..."
@@ -9,6 +11,12 @@ unit:
 integration:
 	@echo "Running integration tests..."
 	go test ./tests/integration/ -v -count=1
+
+integration-indexer:
+	@echo "Running indexer integration tests (requires Ollama)..."
+	go test ./internal/index/ -v -count=1 -run TestIndexer
+
+integration-all: integration integration-indexer
 
 bench:
 	@echo "Running benchmarks..."
@@ -32,4 +40,8 @@ build:
 
 clean:
 	@echo "Cleaning..."
-	rm -rf bin/
+	rm -rf bin/ .teammate/
+
+clean-testdata:
+	@echo "Cleaning test data cache..."
+	rm -rf tests/testdata/cobra tests/testdata/gin

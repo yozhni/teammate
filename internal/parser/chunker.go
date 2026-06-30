@@ -61,6 +61,22 @@ func extractName(node *gts.Node, src []byte, lang *gts.Language) string {
 			return child.Text(src)
 		}
 	}
+	for i := 0; i < node.ChildCount(); i++ {
+		child := node.Child(i)
+		if child == nil {
+			continue
+		}
+		for j := 0; j < child.ChildCount(); j++ {
+			grandchild := child.Child(j)
+			if grandchild == nil {
+				continue
+			}
+			gcType := grandchild.Type(lang)
+			if strings.Contains(gcType, "identifier") || strings.Contains(gcType, "name") {
+				return grandchild.Text(src)
+			}
+		}
+	}
 	return ""
 }
 
@@ -77,12 +93,30 @@ func ExtractChunks(tree *gts.Tree, src []byte, lang *gts.Language) []Chunk {
 		chunkType := classifyNodeType(nodeType)
 
 		if chunkType != "" {
+			startByte := child.StartByte()
+			startRow := int(child.StartPoint().Row)
+
+			// Walk backward to collect doc comments
+			for j := i - 1; j >= 0; j-- {
+				prev := root.Child(j)
+				if prev == nil {
+					break
+				}
+				prevType := prev.Type(lang)
+				if prevType == "comment" || prevType == "line_comment" || prevType == "block_comment" || strings.Contains(prevType, "comment") {
+					startByte = prev.StartByte()
+					startRow = int(prev.StartPoint().Row)
+				} else {
+					break
+				}
+			}
+
 			chunks = append(chunks, Chunk{
 				Type:      chunkType,
 				Name:      extractName(child, src, lang),
-				StartRow:  int(child.StartPoint().Row),
+				StartRow:  startRow,
 				EndRow:    int(child.EndPoint().Row),
-				StartByte: child.StartByte(),
+				StartByte: startByte,
 				EndByte:   child.EndByte(),
 			})
 		}

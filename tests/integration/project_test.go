@@ -2,13 +2,13 @@ package integration
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/yozhni/teammate/internal/parser"
+	"github.com/yozhni/teammate/tests/testhelper"
 )
 
 var testProjects = []struct {
@@ -25,17 +25,7 @@ func TestParseRealProject(t *testing.T) {
 
 	for _, proj := range testProjects {
 		t.Run(proj.name, func(t *testing.T) {
-			dir := t.TempDir()
-
-			t.Logf("Cloning %s...", proj.name)
-			cmd := exec.Command("git", "clone", "--depth", "1", proj.url, filepath.Join(dir, proj.name))
-			cmd.Stdout = os.Stdout
-			cmd.Stderr = os.Stderr
-			if err := cmd.Run(); err != nil {
-				t.Fatalf("clone failed: %v", err)
-			}
-
-			projectDir := filepath.Join(dir, proj.name)
+			projectDir := testhelper.EnsureRepo(t, proj.name, proj.url)
 
 			var totalTime time.Duration
 			var fileCount int
@@ -100,17 +90,7 @@ func TestCacheIncrementalOnRealProject(t *testing.T) {
 	cache := parser.NewTreeCache()
 
 	proj := testProjects[0] // cobra
-	dir := t.TempDir()
-
-	t.Logf("Cloning %s...", proj.name)
-	cmd := exec.Command("git", "clone", "--depth", "1", proj.url, filepath.Join(dir, proj.name))
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("clone failed: %v", err)
-	}
-
-	projectDir := filepath.Join(dir, proj.name)
+	projectDir := testhelper.EnsureRepo(t, proj.name, proj.url)
 
 	// First pass: populate cache
 	var firstPassTime time.Duration

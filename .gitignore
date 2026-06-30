@@ -5,6 +5,10 @@ bin/
 # Test data (cloned on-demand)
 testdata/projects/
 
+# Test data cache (cloned on-demand, not committed)
+tests/testdata/cobra/
+tests/testdata/gin/
+
 # OS files
 .DS_Store
 Thumbs.db

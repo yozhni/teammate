@@ -1,6 +1,7 @@
 package unit
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -327,5 +328,71 @@ func TestParseTypeScript(t *testing.T) {
 	}
 	if counts[parser.ChunkTypeDecl] < 1 {
 		t.Errorf("expected at least 1 TS interface/class, got %d", counts[parser.ChunkTypeDecl])
+	}
+}
+
+func TestExtractChunks_IncludesDocComments(t *testing.T) {
+	p := parser.New()
+
+	src := []byte(`// GetUser retrieves a user by ID from the database.
+// Returns error if user not found.
+func GetUser(id int) (*User, error) {
+	return nil, nil
+}
+
+// User represents a system user.
+type User struct {
+	ID   int
+	Name string
+}
+`)
+	tree, err := p.Parse(src)
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+
+	lang := p.Lang()
+	chunks := parser.ExtractChunks(tree, src, lang)
+
+	if len(chunks) < 2 {
+		t.Fatalf("expected at least 2 chunks, got %d", len(chunks))
+	}
+
+	// Find the function chunk
+	var funcChunk *parser.Chunk
+	for i := range chunks {
+		if chunks[i].Name == "GetUser" {
+			funcChunk = &chunks[i]
+			break
+		}
+	}
+	if funcChunk == nil {
+		t.Fatal("GetUser chunk not found")
+	}
+
+	// Verify the chunk starts at the doc comment, not the func keyword
+	chunkText := string(src[funcChunk.StartByte:funcChunk.EndByte])
+	if !strings.Contains(chunkText, "// GetUser retrieves") {
+		t.Errorf("chunk should include doc comment, got: %s", chunkText[:100])
+	}
+	if !strings.Contains(chunkText, "func GetUser") {
+		t.Errorf("chunk should include function body, got: %s", chunkText[:100])
+	}
+
+	// Find the type chunk
+	var typeChunk *parser.Chunk
+	for i := range chunks {
+		if chunks[i].Name == "User" {
+			typeChunk = &chunks[i]
+			break
+		}
+	}
+	if typeChunk == nil {
+		t.Fatal("User chunk not found")
+	}
+
+	typeText := string(src[typeChunk.StartByte:typeChunk.EndByte])
+	if !strings.Contains(typeText, "// User represents") {
+		t.Errorf("type chunk should include doc comment, got: %s", typeText[:100])
 	}
 }

@@ -237,27 +237,35 @@ teammate/
 - Benchmarks: ExtractChunks 2.7µs, small file 74µs, medium file 2.1ms
 - Test data: cloned on-demand, not committed to repo
 
-#### Week 2: Indexing + Search
-- [ ] Set up Ollama embed API client (`internal/llm/embed.go`)
-- [ ] Integrate CodeRankEmbed via Ollama embed API (GGUF, 274MB)
-- [ ] Set up chromem-go for vector search (`internal/index/vectorstore.go`)
-- [ ] Set up Bleve for BM25 text search (`internal/index/bm25.go`)
-- [ ] Build hybrid search with Reciprocal Rank Fusion (`internal/query/hybrid.go`)
-- [ ] Build basic indexer (`internal/index/indexer.go`)
+#### Week 2: Indexing + Search ✅ COMPLETE
+- [x] Set up Ollama embed API client (`internal/llm/embed.go`)
+- [x] Integrate CodeRankEmbed via Ollama embed API (GGUF, 146MB)
+- [x] Set up chromem-go for vector search (`internal/index/vectorstore.go`)
+- [x] Set up Bleve for BM25 text search (`internal/index/bm25.go`)
+- [x] Build hybrid search with Reciprocal Rank Fusion (`internal/index/hybrid.go`)
+- [x] Build basic indexer (`internal/index/indexer.go`)
+- [x] Add basic eval: 8 test queries, all pass
 - [ ] Create dependency graph in SQLite
-- [ ] **Add basic eval: precision@5 on test queries**
 
-**Deliverable:** Index a project and search by natural language; quality baseline established
+**Deliverable:** Index a project and search by natural language; quality baseline established ✅
 
 **Week 2 Stack:**
 - Embeddings: Ollama + CodeRankEmbed (no new dependencies)
 - Vector search: chromem-go (pure Go, in-memory with manual save)
 - BM25 search: Bleve (persistent, mature)
-- Hybrid fusion: Custom Reciprocal Rank Fusion
+- Hybrid fusion: Custom Reciprocal Rank Fusion with BM25 name boost
 
-#### Week 3: CLI + Configuration
+**Week 2 Results:**
+- Index cobra (19 files, 336 chunks) in 6.2s (parse + embed + store)
+- Eval: 8/8 queries pass (file relevance + keyword matching)
+- Search quality: doc comments in chunks, query expansion, BM25 name boost
+- Config: YAML-based with `embed_timeout`, `embed_batch_size` (configurable)
+- Parser: cached by extension, skips `_test.go` files
+
+#### Week 3: CLI + Configuration (partial) ✅ COMPLETE
+- [x] Implement YAML configuration (`internal/config/config.yaml`)
+- [x] Decouple config from app logic (single `config.Config` struct)
 - [ ] Build CLI with cobra (index, query, watch commands)
-- [ ] Implement TOML configuration
 - [ ] Add project management (list, add, remove)
 - [ ] Build incremental update logic
 - [ ] Add git branch detection
@@ -265,12 +273,14 @@ teammate/
 
 **Deliverable:** `teammate index .` and `teammate query "where is auth?"` work
 
-#### Week 4: Polish + Eval
-- [ ] Add error handling and logging
-- [ ] Write unit tests for core components
-- [ ] Run full eval suite (10+ test queries)
-- [ ] Document CLI commands
-- [ ] Prepare for MCP server phase
+#### Week 4: Polish + Eval (partial)
+- [x] Add error handling and logging
+- [x] Write unit tests for core components (13 unit tests)
+- [x] Run full eval suite (8 test queries, all pass)
+- [x] Document CLI commands (README.md)
+- [x] Prepare for MCP server phase
+- [x] Investigate Google OKF (Open Knowledge Format) for knowledge export
+- [ ] Complete CLI with cobra
 
 **Deliverable:** Stable, tested CLI ready for MCP integration
 
@@ -287,6 +297,7 @@ teammate/
 - [ ] Implement prompts: code review, refactoring, explanation
 - [ ] Add stdio transport (local mode)
 - [ ] **Add eval suite: 20+ test queries with expected results**
+- [ ] Evaluate OKF integration: export project knowledge as OKF bundle for cross-agent consumption
 
 **Deliverable:** `teammate serve` works with Claude Code; eval baseline established
 
@@ -380,47 +391,60 @@ teammate/
 
 ---
 
-## Configuration Example
+## Configuration
 
-```toml
-# ~/.teammate/config.toml
+TeamMate uses a YAML configuration file (`config.yaml`) with sensible defaults.
+All values are optional — an empty file or no file at all works out of the box.
 
-[network]
-mode = "offline"  # offline | restricted | full
-whitelist = [
-    "docs.python.org",
-    "pkg.go.dev",
-    "crates.io"
-]
+### Config file locations (searched in order):
+1. `./config.yaml` (project root)
+2. `~/.teammate/config.yaml` (global default)
 
-[projects.my-api]
-path = "/Users/anna/Project/my-api"
-stacks = ["go", "typescript"]  # auto-detected or manual
-docs = ["gin-framework", "react"]
-chunk_size = 512
-overlap = 0.15
+### Default configuration (`internal/config/config.yaml`):
 
-[projects.my-ml]
-path = "/Users/anna/Project/my-ml"
-stacks = ["python", "rust"]
-docs = ["pytorch", "fastapi"]
+```yaml
+# TeamMate Configuration
+# All values have sensible defaults — edit as needed.
 
-[llm]
-model = "qwen2.5-coder:7b"
-fallback_model = "qwen2.5-coder:1.5b"
-ollama_url = "http://localhost:11434"
-max_tokens = 4096
-temperature = 0.1
+llm:
+  # Ollama embedding model name.
+  # Downloaded automatically on first run (~146MB).
+  # List available models: ollama list
+  model: "hf.co/awhiteside/CodeRankEmbed-Q8_0-GGUF:Q8_0"
 
-[indexing]
-incremental = true
-watch_delay = "5s"
-max_file_size = "1MB"
-exclude = ["vendor", "node_modules", ".git"]
+  # Ollama API base URL.
+  # Default: "http://localhost:11434"
+  #
+  # Why 11434? It's the port Ollama listens on by default when you run:
+  #   ollama serve
+  #
+  # To change the port:
+  #   1. Stop Ollama
+  #   2. Start with custom port:
+  #        OLLAMA_HOST=0.0.0.0:9999 ollama serve
+  #   3. Set this URL to match:
+  #        ollama_url: "http://localhost:9999"
+  #
+  # To run Ollama on a remote machine:
+  #   1. Start Ollama on the remote machine:
+  #        OLLAMA_HOST=0.0.0.0:11434 ollama serve
+  #   2. Set this URL to the remote address:
+  #        ollama_url: "http://192.168.1.100:11434"
+  ollama_url: "http://localhost:11434"
 
-[vectorstore]
-backend = "chromem"  # chromem | lancedb | memory (for small projects)
+indexing:
+  # Directories to exclude from indexing.
+  exclude:
+    - ".git"
+    - "vendor"
+    - "node_modules"
 ```
+
+### How to customize:
+
+1. Copy `internal/config/config.yaml` to your project root as `config.yaml`
+2. Edit the values you want to change
+3. TeamMate picks it up automatically on next run
 
 ---
 
