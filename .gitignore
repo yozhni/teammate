@@ -2,12 +2,12 @@
 bin/
 *.exe
 
-# Test data (cloned on-demand)
+# Test data (cloned on-demand, not committed)
 testdata/projects/
-
-# Test data cache (cloned on-demand, not committed)
 tests/testdata/cobra/
 tests/testdata/gin/
+tests/eval/tests/testdata/
+tests/integration/tests/testdata/
 
 # OS files
 .DS_Store
