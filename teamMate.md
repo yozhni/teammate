@@ -102,76 +102,46 @@ TeamMate is an open-source, local-first code companion that understands your pro
 teammate/
 ├── go.mod
 ├── go.sum
-├── main.go                    # CLI entry point
 ├── Makefile                   # Build + test commands
+├── README.md
+├── teamMate.md                # This file
+├── llms.txt                   # Agent-readable project summary
 ├── cmd/
-│   ├── root.go               # Root command (cobra)
-│   ├── init.go               # Project initialization
-│   ├── index.go              # Index command
-│   ├── query.go              # Query command
-│   ├── watch.go              # Watch command
-│   ├── serve.go              # MCP server command
-│   ├── project.go            # Project management
-│   ├── config.go             # Config management
-│   ├── spike/                # AST parsing spike
-│   │   ├── main.go
-│   │   └── testdata/
-│   │       ├── sample.go
-│   │       ├── sample.py
-│   │       ├── sample.js
-│   │       └── large_sample.go
-│   └── update.go             # Library doc updates
+│   └── spike/                 # AST parsing spike (working prototype)
+│       └── main.go
 ├── internal/
 │   ├── parser/
-│   │   ├── treesitter.go     # Multi-language parser (gotreesitter)
-│   │   ├── chunker.go        # Heuristic-based AST chunking
-│   │   ├── cache.go          # Tree cache with incremental parsing
-│   │   ├── config.go         # Parser config (thresholds)
-│   │   ├── helpers.go        # Utilities
-│   │   ├── testdata/         # Test fixtures
-│   │   │   ├── sample.go
-│   │   │   ├── sample.py
-│   │   │   ├── sample.js
-│   │   │   └── large_sample.go
-│   │   └── languages/        # (removed — using heuristic chunker)
+│   │   ├── treesitter.go      # Multi-language parser (gotreesitter)
+│   │   ├── chunker.go         # Heuristic-based AST chunking
+│   │   ├── cache.go           # Tree cache with LRU eviction
+│   │   ├── config.go          # Parser config (thresholds)
+│   │   └── references.go      # Reference extraction (calls, imports, types)
 │   ├── index/
-│   │   ├── indexer.go        # Main indexer
-│   │   ├── embeddings.go     # Embedding generation (onnxer)
-│   │   ├── vectorstore.go    # chromem-go wrapper
-│   │   ├── bm25.go           # Bleve BM25 index
-│   │   ├── graph.go          # Dependency graph (SQLite)
-│   │   └── incremental.go    # Incremental update logic
-│   ├── query/
-│   │   ├── router.go         # Query routing
-│   │   ├── hybrid.go         # Hybrid search (vector + BM25)
-│   │   └── context.go        # Context assembly
-│   ├── agent/
-│   │   ├── agent.go          # Core agent logic
-│   │   ├── filewatcher.go    # File watching (fsnotify)
-│   │   └── gitmonitor.go     # Git branch detection (go-git)
+│   │   ├── indexer.go         # Main indexer pipeline
+│   │   ├── vectorstore.go     # chromem-go wrapper
+│   │   ├── bm25.go            # Bleve BM25 index
+│   │   ├── hybrid.go          # Hybrid search (RRF + name boost)
+│   │   └── backup.go          # Backup/restore manager
+│   ├── graph/
+│   │   ├── store.go           # SQLite graph storage
+│   │   ├── builder.go         # Graph construction from chunks/refs
+│   │   └── query.go           # Graph query API
 │   ├── llm/
-│   │   ├── client.go         # Ollama client
-│   │   └── prompts.go        # Prompt templates
-│   ├── mcp/
-│   │   ├── server.go         # MCP server setup
-│   │   ├── tools.go          # MCP tools (query, search, index)
-│   │   ├── resources.go      # MCP resources
-│   │   └── prompts.go        # MCP prompt templates
-│   ├── config/
-│   │   ├── config.go         # Config struct
-│   │   ├── loader.go         # TOML loader
-│   │   └── defaults.go       # Default values
-│   └── network/
-│       ├── firewall.go       # Internet blocking
-│       └── whitelist.go      # URL whitelist
+│   │   └── embed.go           # Ollama embed API client
+│   └── config/
+│       ├── config.go          # Config struct (YAML)
+│       └── config.yaml        # Default config
 ├── tests/
 │   ├── unit/
-│   │   └── parser_test.go
-│   └── integration/
-│       └── project_test.go
-├── docs/
-├── benchmarks/
-└── README.md
+│   │   └── parser_test.go     # Parser unit tests
+│   ├── integration/
+│   │   └── project_test.go    # Real project tests (cobra, gin)
+│   ├── eval/
+│   │   └── eval_test.go       # Eval queries (8 test cases)
+│   └── testhelper/
+│       ├── ollama.go          # Ollama lifecycle management
+│       └── repo.go            # Test repo cloning/caching
+└── config.yaml                # User config (optional)
 ```
 
 ---
@@ -233,7 +203,7 @@ teammate/
 - Parse time: Go cobra avg 2ms, gin avg 0.9ms; Python/JS/TS all under 10ms
 - Heuristic chunker: pattern matches `"function"`, `"class"`, `"import"`, `"var"` in node type names
 - Incremental parsing: cache with mtime invalidation, 2x speedup on second pass
-- Tests: 15 unit (Go/Python/JS/TS) + 2 integration (cobra, gin)
+- Tests: 7 packages, all passing (graph, index, llm, parser, eval, integration, unit)
 - Benchmarks: ExtractChunks 2.7µs, small file 74µs, medium file 2.1ms
 - Test data: cloned on-demand, not committed to repo
 
@@ -245,7 +215,8 @@ teammate/
 - [x] Build hybrid search with Reciprocal Rank Fusion (`internal/index/hybrid.go`)
 - [x] Build basic indexer (`internal/index/indexer.go`)
 - [x] Add basic eval: 8 test queries, all pass
-- [ ] Create dependency graph in SQLite
+- [x] Create dependency graph in SQLite (`internal/graph/`)
+- [x] Add quality tests for graph, builder, query, references (18 new tests)
 
 **Deliverable:** Index a project and search by natural language; quality baseline established ✅
 
@@ -254,6 +225,7 @@ teammate/
 - Vector search: chromem-go (pure Go, in-memory with manual save)
 - BM25 search: Bleve (persistent, mature)
 - Hybrid fusion: Custom Reciprocal Rank Fusion with BM25 name boost
+- Dependency graph: SQLite with nodes, edges, packages tables
 
 **Week 2 Results:**
 - Index cobra (19 files, 336 chunks) in 6.2s (parse + embed + store)
@@ -261,6 +233,9 @@ teammate/
 - Search quality: doc comments in chunks, query expansion, BM25 name boost
 - Config: YAML-based with `embed_timeout`, `embed_batch_size` (configurable)
 - Parser: cached by extension, skips `_test.go` files
+- Dependency graph: tracks function calls, type references, imports (internal + external)
+- Graph queries: FindCallers, FindCallees, FindImplementations, SearchNodes
+- Quality tests: 18 new tests validating data correctness (store, builder, query, references)
 
 #### Week 3: CLI + Configuration (partial) ✅ COMPLETE
 - [x] Implement YAML configuration (`internal/config/config.yaml`)
@@ -276,6 +251,7 @@ teammate/
 #### Week 4: Polish + Eval (partial)
 - [x] Add error handling and logging
 - [x] Write unit tests for core components (13 unit tests)
+- [x] Add quality tests for graph data correctness (18 new tests)
 - [x] Run full eval suite (8 test queries, all pass)
 - [x] Document CLI commands (README.md)
 - [x] Prepare for MCP server phase

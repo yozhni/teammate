@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/yozhni/teammate/internal/config"
+	"github.com/yozhni/teammate/internal/graph"
 	"github.com/yozhni/teammate/internal/llm"
 	"github.com/yozhni/teammate/internal/parser"
 )
@@ -31,6 +32,9 @@ type Indexer struct {
 	indexPath    string
 	rrfK         int
 	embedBatchSize int
+	graphStore   *graph.Store
+	graphBuilder *graph.Builder
+	graphQuery   *graph.Query
 }
 
 func NewIndexer(cfg *config.Config) (*Indexer, error) {
@@ -67,6 +71,17 @@ func NewIndexer(cfg *config.Config) (*Indexer, error) {
 		embedBatchSize = 32
 	}
 
+	graphStorePath := filepath.Join(indexPath, "graph.db")
+	if err := os.MkdirAll(indexPath, 0700); err != nil {
+		return nil, fmt.Errorf("create index directory: %w", err)
+	}
+	graphStore, err := graph.NewStore(graphStorePath)
+	if err != nil {
+		return nil, fmt.Errorf("create graph store: %w", err)
+	}
+	graphBuilder := graph.NewBuilder(graphStore)
+	graphQuery := graph.NewQuery(graphStore)
+
 	return &Indexer{
 		parser:         p,
 		embedder:       embedder,
@@ -78,6 +93,9 @@ func NewIndexer(cfg *config.Config) (*Indexer, error) {
 		indexPath:      indexPath,
 		rrfK:           defaultRRFK,
 		embedBatchSize: embedBatchSize,
+		graphStore:     graphStore,
+		graphBuilder:   graphBuilder,
+		graphQuery:     graphQuery,
 	}, nil
 }
 
@@ -181,6 +199,13 @@ func (idx *Indexer) indexFile(ctx context.Context, path string, texts *[]string,
 
 	chunks := parser.ExtractChunks(tree, src, lang)
 
+	refs := parser.ExtractReferences(tree, src, lang, path)
+
+	err = idx.graphBuilder.BuildFromFile(chunks, refs, path)
+	if err != nil {
+		return fmt.Errorf("build graph: %w", err)
+	}
+
 	for i, chunk := range chunks {
 		text := string(src[chunk.StartByte:chunk.EndByte])
 		id := fmt.Sprintf("%s:%d", path, i)
@@ -238,6 +263,21 @@ func (idx *Indexer) Load() error {
 	}
 
 	return nil
+}
+
+func (idx *Indexer) Close() error {
+	if idx.graphStore != nil {
+		return idx.graphStore.Close()
+	}
+	return nil
+}
+
+func (idx *Indexer) GraphQuery() *graph.Query {
+	return idx.graphQuery
+}
+
+func (idx *Indexer) GraphBuilder() *graph.Builder {
+	return idx.graphBuilder
 }
 
 func min(a, b int) int {

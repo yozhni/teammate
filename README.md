@@ -156,9 +156,11 @@ make test
 teammate/
 ├── cmd/spike/           # CLI spike (working prototype)
 ├── internal/
-│   ├── parser/          # AST parser + chunker + cache
+│   ├── parser/          # AST parser + chunker + cache + references
 │   ├── index/           # Vector store + BM25 + indexer
-│   └── llm/             # Ollama embed client
+│   ├── graph/           # Dependency graph (SQLite)
+│   ├── llm/             # Ollama embed client
+│   └── config/          # YAML configuration
 ├── tests/
 │   ├── unit/            # Unit tests
 │   ├── integration/     # Integration tests (real projects)
@@ -170,9 +172,11 @@ teammate/
 
 1. **Parse** — tree-sitter parses code into AST (supports 205 languages)
 2. **Chunk** — heuristic pattern matching extracts functions, types, imports with doc comments
-3. **Embed** — CodeRankEmbed via Ollama generates vector embeddings
-4. **Store** — vectors stored in chromem-go, text indexed in Bleve
-5. **Search** — hybrid search merges vector similarity + BM25 text matching with name boost
+3. **Extract** — references extracted (function calls, type references, imports)
+4. **Embed** — CodeRankEmbed via Ollama generates vector embeddings
+5. **Store** — vectors stored in chromem-go, text indexed in Bleve, graph in SQLite
+6. **Search** — hybrid search merges vector similarity + BM25 text matching with name boost
+7. **Query** — dependency graph enables impact analysis and code navigation
 
 ## Configuration
 
@@ -207,6 +211,7 @@ All values have sensible defaults — edit as needed.
 
 - ✅ Week 1: AST parser, chunker, multi-language support, test infrastructure
 - ✅ Week 2: Indexing + search (Ollama, chromem-go, Bleve, hybrid search)
+- ✅ Week 2 (extra): Dependency graph in SQLite + quality tests
 - ✅ Week 3 (partial): YAML configuration system, decoupled config from app
 - 🔄 Week 4: CLI with cobra (in progress)
 
@@ -217,6 +222,14 @@ All values have sensible defaults — edit as needed.
 - BM25 name match boost (1.5x) for better relevance
 - Snippet size increased to 500 chars for better text matching
 - Relaxed eval expectations (file relevance + keywords, not strict chunk matching)
+
+### Dependency Graph Features
+
+- Track function calls, type references, and imports
+- SQLite storage with indexes for fast queries
+- Query API: FindCallers, FindCallees, FindImplementations, SearchNodes
+- Internal + external dependency tracking
+- Integrated with indexer (built during indexing)
 
 ## License
 
