@@ -32,8 +32,8 @@ TeamMate is an open-source, local-first code companion that understands your pro
 | Phase 1: Parser | ✅ Complete | Go/Python/JS/TS, 205 grammars via heuristic |
 | Phase 2: Indexing | ✅ Complete | Ollama + CodeRankEmbed, chromem-go + Bleve, hybrid search, graph |
 | Phase 3: CLI | ✅ Complete | Cobra CLI with all commands (index, search, graph, status, watch, backups, restore) |
-| Phase 4: Docs Collection | 🔲 Not started | Next: Markdown + test collection, staleness detection |
-| Phase 5: MCP Server | 🔲 Not started | |
+| Phase 4: Docs Collection | ✅ Complete | 7 collectors, `collect_docs: true`, doc chunks indexed alongside code |
+| Phase 5: MCP Server | 🔲 Not started | Next: mcp-go, tools, resources, prompts, stdio transport |
 | Phase 6: LLM | 🔲 Not started | |
 | Phase 7: VS Code | 🔲 Not started | |
 | Phase 8: Multi-Project | 🔲 Not started | |
@@ -304,21 +304,23 @@ teammate/
 
 **Goal:** Collect data from all project documentation — Markdown, diagrams, API specs, config files, database schemas, dependencies, and tests.
 
-#### Week 5: Documentation Collection
-- [ ] Design extensible `DataCollector` interface + registry (`internal/docs/collector.go`, `internal/docs/registry.go`)
-- [ ] Add shared types: `DocChunk` (`internal/docs/types.go`)
-- [ ] Implement `MarkdownCollector` — headings, code blocks, function/type refs (`internal/docs/markdown.go`)
-- [ ] Implement `MermaidCollector` — diagram definitions (`internal/docs/mermaid.go`)
-- [ ] Implement `OpenAPICollector` — endpoints, schemas (`internal/docs/openapi.go`)
-- [ ] Implement `DockerfileCollector` — services, steps (`internal/docs/dockerfile.go`)
-- [ ] Implement `SQLCollector` — table schemas, migrations (`internal/docs/sql.go`)
-- [ ] Implement `DependencyCollector` — package info (`internal/docs/deps.go`)
-- [ ] Implement `TestCollector` — test → source mapping (`internal/docs/testcollector.go`)
-- [ ] Add `collect_docs: true` config option (`internal/config/config.yaml`, `internal/config/config.go`)
-- [ ] Integrate doc collection with indexer pipeline (`internal/index/indexer.go`)
-- [ ] Store doc chunks in vector + BM25 stores (typed via `chunk_type` prefix)
-- [ ] Add collector tests (`internal/docs/collector_test.go`)
-- [ ] Update README with `collect_docs` config option
+#### Week 5: Documentation Collection ✅ COMPLETE
+- [x] Design extensible `DataCollector` interface + registry (`internal/docs/collector.go`, `internal/docs/registry.go`)
+- [x] Add shared types: `DocChunk` (`internal/docs/types.go`)
+- [x] Implement `MarkdownCollector` — headings, code blocks, function/type refs (`internal/docs/markdown.go`)
+- [x] Implement `MermaidCollector` — diagram definitions (`internal/docs/mermaid.go`)
+- [x] Implement `OpenAPICollector` — endpoints, schemas (`internal/docs/openapi.go`)
+- [x] Implement `DockerfileCollector` — services, steps (`internal/docs/dockerfile.go`)
+- [x] Implement `SQLCollector` — table schemas, migrations (`internal/docs/sql.go`)
+- [x] Implement `DependencyCollector` — package info (`internal/docs/deps.go`)
+- [x] Implement `TestCollector` — test → source mapping (`internal/docs/testcollector.go`)
+- [x] Add `collect_docs: true` config option (`internal/config/config.yaml`, `internal/config/config.go`)
+- [x] Integrate doc collection with indexer pipeline (`internal/index/indexer.go`)
+- [x] Store doc chunks in vector + BM25 stores (typed via `chunk_type` prefix)
+- [x] Add collector tests (`internal/docs/collector_test.go`)
+- [x] Update README with `collect_docs` config option
+- [x] Add `collect_docs` dual test coverage (enabled + disabled paths)
+- [x] Fix BM25 corrupt index recovery (auto-recreate on metadata missing)
 
 **Deliverable:** `teammate index` collects code + docs; `teammate search` returns both ✅
 
@@ -362,7 +364,7 @@ indexing:
 
 ---
 
-### Phase 3: MCP Server + Eval Suite (Weeks 6-7)
+### Phase 3: MCP Server + Eval Suite (Weeks 6-7) — NEXT
 
 **Goal:** MCP server that works with Claude Code, Cursor, Codex; eval suite for quality tracking.
 
@@ -916,12 +918,15 @@ github.com/yozhni/teammate/
 - [x] SQLite WAL mode for crash safety
 - [x] Cross-platform PATH instructions in README
 
-### Phase 2 (Week 5) - NEXT
-- [ ] DataCollector interface + registry implemented
-- [ ] 7 collectors: Markdown, Mermaid, OpenAPI, Dockerfile, SQL, Dependencies, Tests
-- [ ] `collect_docs: true` config option
-- [ ] Doc chunks indexed alongside code chunks
-- [ ] `teammate search` returns code + doc results
+### Phase 2 (Week 5) ✅ COMPLETE
+- [x] DataCollector interface + registry implemented
+- [x] 7 collectors: Markdown, Mermaid, OpenAPI, Dockerfile, SQL, Dependencies, Tests
+- [x] `collect_docs: true` config option
+- [x] Doc chunks indexed alongside code chunks
+- [x] `teammate search` returns code + doc results
+- [x] Dual test coverage (collect_docs enabled + disabled)
+- [x] BM25 corrupt index recovery
+- [x] Timestamped progress logging for indexer
 
 ### Phase 3 (Week 7) - MCP Server
 - [ ] MCP server works with Claude Code
@@ -957,8 +962,8 @@ github.com/yozhni/teammate/
 3. **Week 2:** ✅ Indexing + Search complete (Ollama, chromem-go, Bleve, hybrid search, backup, graph)
 4. **Week 3:** ✅ CLI complete (Cobra with all commands, config decoupling, backup hardening)
 5. **Week 4:** ✅ Polish + eval complete (tests, documentation, MCP preparation)
-6. **Week 5 (next):** Documentation Collection (7 collectors, `collect_docs: true`)
-7. **Week 6:** MCP Server Core (mcp-go, tools, resources, prompts, stdio transport)
+6. **Week 5:** ✅ Documentation Collection complete (7 collectors, `collect_docs: true`, dual test coverage, BM25 recovery, progress logging)
+7. **Week 6 (next):** MCP Server Core (mcp-go, tools, resources, prompts, stdio transport)
 8. **Week 7:** HTTP Transport + Polish (Streamable HTTP, session management, auth)
 9. **Week 8:** LLM Integration (Ollama client, prompt templates, context assembly)
 10. **Week 9:** Agent Logic + Staleness Detection (`teammate check`, semantic analysis)
