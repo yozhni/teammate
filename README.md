@@ -133,6 +133,39 @@ make build-cli
 
 The heuristic chunker works by pattern-matching on tree-sitter node type names, automatically supporting any language with a tree-sitter grammar.
 
+## Documentation Collection
+
+TeamMate indexes documentation alongside code.  **AST parsers** are used where available for accuracy. **Regex** is used for line-based formats where no mature parser exists.
+
+| Collector | Parser | Rationale |
+|-----------|--------|-----------|
+| Markdown | goldmark (AST) | Handles nested backticks, inline code, links |
+| go.mod | `golang.org/x/mod/modfile` | Official Go module parser |
+| OpenAPI | yaml.v3 AST | Walks YAML tree structure |
+| SQL | gotreesitter SQL grammar | Pure Go, multi-dialect, handles DDL |
+| Mermaid | Regex | Line-based format, no parser exists |
+| Dockerfile | Regex | Line-based format |
+| Makefile | Regex | Line-based format |
+| Tests | Regex | Simple function name patterns |
+
+
+
+Enable documentation collection in `config.yaml`:
+
+```yaml
+indexing:
+  collect_docs: true   # Index all documentation (default: true)
+```
+
+Supported documentation types:
+- **Markdown** — headings, code blocks, function/type references
+- **Mermaid/PlantUML** — diagram definitions, nodes, edges
+- **OpenAPI/GraphQL** — endpoints, schemas, types
+- **SQL** — table schemas, columns, foreign keys
+- **Config files** — Docker services, CI steps, Makefile targets
+- **Dependencies** — package names, versions from go.mod, package.json, pom.xml
+- **Tests** — test-to-source function mapping
+
 ## Development
 
 ### Run Tests
@@ -176,6 +209,7 @@ teammate/
 │   ├── index/           # Vector store + BM25 + indexer
 │   ├── graph/           # Dependency graph (SQLite)
 │   ├── llm/             # Ollama embed client
+│   ├── docs/            # Documentation collectors (Markdown, SQL, etc.)
 │   └── config/          # YAML configuration
 ├── tests/
 │   ├── unit/            # Unit tests
@@ -210,6 +244,7 @@ All values have sensible defaults — edit as needed.
 | `indexing.backup_path` | `.teammate/backups` | Where to store backup files |
 | `indexing.max_backups` | `1` | Maximum number of backups to keep |
 | `indexing.backup_version` | `0.0.1` | Backup format version (increment to force new backups) |
+| `indexing.collect_docs` | `true` | Index documentation alongside code (Markdown, diagrams, API specs, etc.) |
 
 ### Why these defaults?
 

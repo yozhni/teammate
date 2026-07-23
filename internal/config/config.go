@@ -81,6 +81,12 @@ type IndexingConfig struct {
 	// Old backups with earlier versions are superseded.
 	// Default: "0.0.1"
 	BackupVersion string `yaml:"backup_version"`
+
+	// CollectDocs enables collecting documentation alongside code.
+	// When true, indexes Markdown, diagrams, API specs, configs, schemas, dependencies.
+	// Recommended: run `teammate check` before enabling to review staleness.
+	// Default: true
+	CollectDocs bool `yaml:"collect_docs"`
 }
 
 // DefaultConfig returns the embedded default configuration.

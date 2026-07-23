@@ -55,6 +55,14 @@ func NewBleveIndex(path string) (*BleveIndex, error) {
 	var err error
 	if _, statErr := os.Stat(path); statErr == nil {
 		index, err = bleve.Open(path)
+		if err != nil {
+			// Corrupt or incompatible index — delete and recreate
+			os.RemoveAll(path)
+			if mkErr := os.MkdirAll(filepath.Dir(path), 0700); mkErr != nil {
+				return nil, fmt.Errorf("create bm25 dir: %w", mkErr)
+			}
+			index, err = bleve.New(path, mapping)
+		}
 	} else {
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 			return nil, fmt.Errorf("create bm25 dir: %w", err)

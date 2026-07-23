@@ -300,77 +300,64 @@ teammate/
 
 ---
 
-### Phase 2: Documentation Collection + Staleness Detection (Week 5)
+### Phase 2: Documentation Collection (Week 5)
 
-**Goal:** Collect data from Markdown and test files; detect stale documentation and missing tests.
+**Goal:** Collect data from all project documentation — Markdown, diagrams, API specs, config files, database schemas, dependencies, and tests.
 
-#### Week 5: Documentation Collection + Staleness Detection
-- [ ] Design extensible `DocCollector` interface (`internal/docs/collector.go`)
-- [ ] Implement `MarkdownCollector` — extract headings, code blocks, function/type references (`internal/docs/markdown.go`)
-- [ ] Implement `TestCollector` — map test functions to source functions (`internal/docs/testcollector.go`)
-- [ ] Implement `StalenessChecker` — compare code vs docs/tests, flag mismatches (`internal/docs/staleness.go`)
-- [ ] Add shared types: `DocChunk`, `StalenessResult`, `StalenessSeverity` (`internal/docs/types.go`)
-- [ ] Add config flags: `collect_docs`, `collect_tests`, `doc_patterns`, `doc_exclude` (`internal/config/config.yaml`)
-- [ ] Add `DocsConfig` struct to `IndexingConfig` (`internal/config/config.go`)
-- [ ] Add `teammate check [path]` CLI command (`cmd/teammate/check.go`)
+#### Week 5: Documentation Collection
+- [ ] Design extensible `DataCollector` interface + registry (`internal/docs/collector.go`, `internal/docs/registry.go`)
+- [ ] Add shared types: `DocChunk` (`internal/docs/types.go`)
+- [ ] Implement `MarkdownCollector` — headings, code blocks, function/type refs (`internal/docs/markdown.go`)
+- [ ] Implement `MermaidCollector` — diagram definitions (`internal/docs/mermaid.go`)
+- [ ] Implement `OpenAPICollector` — endpoints, schemas (`internal/docs/openapi.go`)
+- [ ] Implement `DockerfileCollector` — services, steps (`internal/docs/dockerfile.go`)
+- [ ] Implement `SQLCollector` — table schemas, migrations (`internal/docs/sql.go`)
+- [ ] Implement `DependencyCollector` — package info (`internal/docs/deps.go`)
+- [ ] Implement `TestCollector` — test → source mapping (`internal/docs/testcollector.go`)
+- [ ] Add `collect_docs: true` config option (`internal/config/config.yaml`, `internal/config/config.go`)
 - [ ] Integrate doc collection with indexer pipeline (`internal/index/indexer.go`)
-- [ ] Store doc chunks in vector + BM25 stores (same as code chunks)
-- [ ] Add staleness detection tests (`internal/docs/staleness_test.go`)
+- [ ] Store doc chunks in vector + BM25 stores (typed via `chunk_type` prefix)
 - [ ] Add collector tests (`internal/docs/collector_test.go`)
-- [ ] Update README with new command and config options
+- [ ] Update README with `collect_docs` config option
 
-**Deliverable:** `teammate check` reports stale docs and missing tests ✅
+**Deliverable:** `teammate index` collects code + docs; `teammate search` returns both ✅
 
 **Week 5 Design:**
 
-**DocCollector Interface (extensible):**
+**DataCollector Interface (extensible, self-registration):**
 ```go
-type DocCollector interface {
+type DataCollector interface {
     Name() string
-    SupportedExtensions() []string
-    Collect(filePath string, content []byte) ([]DocChunk, error)
-    IsEnabled() bool
+    Extensions() []string
+    Collect(path string, content []byte) ([]DocChunk, error)
+}
+
+// Self-registration via init()
+func init() { Register(&MarkdownCollector{}) }
+```
+
+**DocChunk (compatible with existing pipeline):**
+```go
+type DocChunk struct {
+    Source    string            // file path relative to root
+    ChunkType string            // "doc_markdown", "doc_diagram", "doc_api", etc.
+    Name      string            // section/endpoint/table name
+    Content   string            // extracted text for embedding
+    LineStart int
+    LineEnd   int
+    Metadata  map[string]string
 }
 ```
 
-**Staleness Rules:**
-1. **Missing test:** Exported function has no corresponding test function
-2. **Signature mismatch:** Function signature in docs differs from actual code
-3. **Dead reference:** Doc references function/type that doesn't exist in code
-4. **Test file mismatch:** Test file name doesn't match source file naming convention
+**Storage: Shared stores, typed chunks**
+- Code chunks: `chunk_type = "function"`, `"type"`, etc.
+- Doc chunks: `chunk_type = "doc_markdown"`, `"doc_diagram"`, etc.
+- Query can filter by type if needed
 
-**Config additions:**
+**Config:**
 ```yaml
 indexing:
-  docs:
-    collect_docs: false      # Index markdown files
-    collect_tests: false     # Index test files
-    doc_patterns:            # File patterns to include
-      - "README.md"
-      - "docs/**/*.md"
-      - "*.md"
-    doc_exclude:             # Dirs to skip
-      - ".git"
-      - "vendor"
-      - "node_modules"
-      - "testdata"
-```
-
-**CLI output:**
-```
-$ teammate check .
-
-Checking documentation staleness...
-
-⚠ Warning: Exported function 'ParseFile' has no test coverage
-  → internal/parser/treesitter.go:45
-
-⚠ Warning: README.md references 'teammate init' but command not found
-  → README.md:23
-
-✓ All documentation is up to date
-
-Exit code: 0 (clean) or 1 (warnings found)
+  collect_docs: true   # Index all documentation (Markdown, diagrams, API specs, etc.)
 ```
 
 ---
@@ -415,13 +402,16 @@ Exit code: 0 (clean) or 1 (warnings found)
 
 **Deliverable:** `teammate query "explain the auth flow"` returns LLM-generated answer
 
-#### Week 9: Agent Logic
+#### Week 9: Agent Logic + Staleness Detection
 - [ ] Add file path + line number references in responses
 - [ ] Build verification step (check if referenced code exists)
 - [ ] Add internet blocking enforcement
+- [ ] Add `teammate check [path]` CLI command (`cmd/teammate/check.go`)
+- [ ] Implement staleness detection: missing tests, dead references, signature mismatches
+- [ ] LLM-powered semantic analysis for doc-code consistency
 - [ ] **Run full eval suite, compare to baseline**
 
-**Deliverable:** Intelligent responses with accurate code references
+**Deliverable:** Intelligent responses with accurate code references; `teammate check` reports stale docs ✅
 
 ---
 
@@ -927,12 +917,11 @@ github.com/yozhni/teammate/
 - [x] Cross-platform PATH instructions in README
 
 ### Phase 2 (Week 5) - NEXT
-- [ ] DocCollector interface implemented
-- [ ] MarkdownCollector extracts headings, code blocks, function refs
-- [ ] TestCollector maps tests to source functions
-- [ ] StalenessChecker detects missing tests and signature mismatches
-- [ ] `teammate check` CLI command works
-- [ ] Config flags for doc collection added
+- [ ] DataCollector interface + registry implemented
+- [ ] 7 collectors: Markdown, Mermaid, OpenAPI, Dockerfile, SQL, Dependencies, Tests
+- [ ] `collect_docs: true` config option
+- [ ] Doc chunks indexed alongside code chunks
+- [ ] `teammate search` returns code + doc results
 
 ### Phase 3 (Week 7) - MCP Server
 - [ ] MCP server works with Claude Code
@@ -940,11 +929,13 @@ github.com/yozhni/teammate/
 - [ ] stdio and HTTP transports functional
 - [ ] Full eval suite (20+ queries) passing
 
-### Phase 4 (Week 9) - LLM Integration
+### Phase 4 (Week 9) - LLM + Staleness
 - [ ] LLM responses include accurate file references
 - [ ] No hallucinated functions/types
 - [ ] Works offline with no internet
 - [ ] Fallback model works on low-RAM machines
+- [ ] `teammate check` CLI command works
+- [ ] Staleness detection: missing tests, dead references, signature mismatches
 
 ### Phase 5 (Week 11) - VS Code Extension
 - [ ] VS Code extension published
@@ -966,15 +957,15 @@ github.com/yozhni/teammate/
 3. **Week 2:** ✅ Indexing + Search complete (Ollama, chromem-go, Bleve, hybrid search, backup, graph)
 4. **Week 3:** ✅ CLI complete (Cobra with all commands, config decoupling, backup hardening)
 5. **Week 4:** ✅ Polish + eval complete (tests, documentation, MCP preparation)
-6. **Week 5 (next):** Documentation Collection + Staleness Detection (Markdown, tests, `teammate check`)
+6. **Week 5 (next):** Documentation Collection (7 collectors, `collect_docs: true`)
 7. **Week 6:** MCP Server Core (mcp-go, tools, resources, prompts, stdio transport)
 8. **Week 7:** HTTP Transport + Polish (Streamable HTTP, session management, auth)
 9. **Week 8:** LLM Integration (Ollama client, prompt templates, context assembly)
-10. **Week 9:** Agent Logic (file references, verification, internet blocking)
+10. **Week 9:** Agent Logic + Staleness Detection (`teammate check`, semantic analysis)
 11. **Week 10-11:** VS Code Extension
 12. **Week 12:** Multi-Project Ecosystem + Release
 
 ---
 
-*Last Updated: July 23, 2026*
+*Last Updated: July 24, 2026*
 *Author: TeamMate Team*

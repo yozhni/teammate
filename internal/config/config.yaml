@@ -69,3 +69,9 @@ indexing:
   # Old backups with earlier versions are superseded.
   # Default: "0.0.1"
   backup_version: "0.0.1"
+
+  # Collect documentation alongside code.
+  # When true, indexes Markdown, diagrams, API specs, configs, schemas, dependencies.
+  # Recommended: run `teammate check` before enabling to review staleness.
+  # Default: true
+  collect_docs: true

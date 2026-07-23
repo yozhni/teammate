@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/yozhni/teammate/internal/config"
+	"github.com/yozhni/teammate/internal/docs"
 	"github.com/yozhni/teammate/internal/graph"
 	"github.com/yozhni/teammate/internal/llm"
 	"github.com/yozhni/teammate/internal/parser"
@@ -175,6 +176,65 @@ func (idx *Indexer) IndexProject(ctx context.Context, root string) (*IndexStats,
 		stats.Chunks = len(allTexts)
 	}
 
+	// Collect documentation if enabled
+	if idx.config.Indexing.CollectDocs {
+		docChunks := idx.collectDocs(root)
+		if len(docChunks) > 0 {
+			var docTexts []string
+			var docIDs []string
+			var docMeta []map[string]string
+
+			for i, chunk := range docChunks {
+				id := fmt.Sprintf("doc:%s:%d", chunk.Source, i)
+				docTexts = append(docTexts, chunk.Content)
+				docIDs = append(docIDs, id)
+
+				meta := map[string]string{
+					"file_path":  chunk.Source,
+					"chunk_type": chunk.ChunkType,
+					"chunk_name": chunk.Name,
+					"line_start": fmt.Sprintf("%d", chunk.LineStart),
+					"line_end":   fmt.Sprintf("%d", chunk.LineEnd),
+					"snippet":    chunk.Content[:min(500, len(chunk.Content))],
+				}
+				for k, v := range chunk.Metadata {
+					meta[k] = v
+				}
+				docMeta = append(docMeta, meta)
+			}
+
+			// Embed doc chunks
+			var docEmbeddings [][]float32
+			batchSize := idx.embedBatchSize
+			for i := 0; i < len(docTexts); i += batchSize {
+				end := i + batchSize
+				if end > len(docTexts) {
+					end = len(docTexts)
+				}
+				batch, err := idx.embedder.Embed(ctx, docTexts[i:end])
+				if err != nil {
+					stats.Errors = append(stats.Errors, fmt.Sprintf("embed docs (batch %d-%d): %v", i, end, err))
+					continue
+				}
+				docEmbeddings = append(docEmbeddings, batch...)
+			}
+
+			if len(docEmbeddings) == len(docTexts) {
+				if err := idx.vector.Add(ctx, docIDs, docEmbeddings, docMeta); err != nil {
+					stats.Errors = append(stats.Errors, fmt.Sprintf("vector add docs: %v", err))
+				}
+
+				for i, id := range docIDs {
+					if err := idx.bm25.Add(ctx, id, docTexts[i], docMeta[i]); err != nil {
+						stats.Errors = append(stats.Errors, fmt.Sprintf("bm25 add doc %s: %v", id, err))
+					}
+				}
+			}
+
+			stats.Chunks += len(docTexts)
+		}
+	}
+
 	stats.Duration = time.Since(start)
 	return stats, nil
 }
@@ -285,4 +345,97 @@ func min(a, b int) int {
 		return a
 	}
 	return b
+}
+
+func (idx *Indexer) collectDocs(root string) []docs.DocChunk {
+	var allChunks []docs.DocChunk
+
+	// Build extension -> collector mapping
+	extToCollectors := make(map[string][]docs.DataCollector)
+	for _, c := range docs.All() {
+		for _, ext := range c.Extensions() {
+			extToCollectors[ext] = append(extToCollectors[ext], c)
+		}
+	}
+
+	// Walk project for doc files
+	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() {
+			return nil
+		}
+
+		for _, exclude := range idx.config.Indexing.ExcludeDirs {
+			if strings.Contains(path, exclude) {
+				return nil
+			}
+		}
+
+		// Check if any collector handles this file
+		base := filepath.Base(path)
+		var collectors []docs.DataCollector
+
+		// Check by full filename (for patterns like "Dockerfile", "Makefile")
+		if cs, ok := extToCollectors[base]; ok {
+			collectors = append(collectors, cs...)
+		}
+
+		// Check by extension
+		ext := filepath.Ext(path)
+		if ext != "" {
+			if cs, ok := extToCollectors[ext]; ok {
+				collectors = append(collectors, cs...)
+			}
+		}
+
+		// Check by filename contains (for go.mod, package.json, etc.)
+		for _, c := range docs.All() {
+			for _, pattern := range c.Extensions() {
+				if !strings.Contains(pattern, ".") && base == pattern {
+					// Already matched by full filename above
+					continue
+				}
+				if strings.Contains(base, pattern) {
+					// Avoid duplicates
+					found := false
+					for _, existing := range collectors {
+						if existing.Name() == c.Name() {
+							found = true
+							break
+						}
+					}
+					if !found {
+						collectors = append(collectors, c)
+					}
+				}
+			}
+		}
+
+		if len(collectors) == 0 {
+			return nil
+		}
+
+		// Read file content
+		content, err := os.ReadFile(path)
+		if err != nil {
+			return nil
+		}
+
+		// Collect from each matching collector
+		relPath, _ := filepath.Rel(root, path)
+		for _, c := range collectors {
+			chunks, err := c.Collect(relPath, content)
+			if err != nil {
+				continue
+			}
+			allChunks = append(allChunks, chunks...)
+		}
+
+		return nil
+	})
+
+	if err != nil {
+		return nil
+	}
+
+	return allChunks
 }

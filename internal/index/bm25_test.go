@@ -2,6 +2,7 @@ package index
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -120,5 +121,54 @@ func TestBleveIndex_LoadNonExistent(t *testing.T) {
 
 	if len(results) != 0 {
 		t.Errorf("expected 0 results from fresh index, got %d", len(results))
+	}
+}
+
+func TestBleveIndex_CorruptIndexRecovery(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "bm25")
+
+	// Create a valid index, then corrupt it by removing metadata
+	idx, err := NewBleveIndex(path)
+	if err != nil {
+		t.Fatalf("NewBleveIndex() error: %v", err)
+	}
+
+	err = idx.Add(context.Background(), "doc1", "func Login() {}", map[string]string{
+		"file_path": "auth.go", "chunk_type": "function", "chunk_name": "Login",
+	})
+	if err != nil {
+		t.Fatalf("Add() error: %v", err)
+	}
+	idx.Close()
+
+	// Corrupt the index: remove the metadata file
+	metadataPath := filepath.Join(path, "index_meta.json")
+	if err := os.Remove(metadataPath); err != nil {
+		t.Fatalf("Remove index_meta.json: %v", err)
+	}
+
+	// Now try to open the corrupt index — this currently fails
+	idx2, err := NewBleveIndex(path)
+	if err != nil {
+		t.Fatalf("NewBleveIndex() should recover from corrupt index, got error: %v", err)
+	}
+	defer idx2.Close()
+
+	// Should be able to add and query after recovery
+	err = idx2.Add(context.Background(), "doc2", "func Query() {}", map[string]string{
+		"file_path": "db.go", "chunk_type": "function", "chunk_name": "Query",
+	})
+	if err != nil {
+		t.Fatalf("Add() after recovery error: %v", err)
+	}
+
+	results, err := idx2.Query(context.Background(), "Query", 5)
+	if err != nil {
+		t.Fatalf("Query() after recovery error: %v", err)
+	}
+
+	if len(results) < 1 {
+		t.Errorf("expected at least 1 result after recovery, got %d", len(results))
 	}
 }

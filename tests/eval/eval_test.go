@@ -97,6 +97,7 @@ func TestEvalQueries(t *testing.T) {
 	cfg := config.DefaultConfig()
 	cfg.Indexing.IndexPath = filepath.Join(t.TempDir(), "index")
 	cfg.Indexing.BackupPath = filepath.Join(t.TempDir(), "backups")
+	cfg.Indexing.CollectDocs = false // Disable doc collection for code-focused eval
 
 	idx, err := index.NewIndexer(cfg)
 	if err != nil {
@@ -128,6 +129,94 @@ func TestEvalQueries(t *testing.T) {
 			evalResults(t, results, q)
 		})
 	}
+}
+
+func TestEvalQueries_WithDocs(t *testing.T) {
+	if !testhelper.OllamaRunning() {
+		t.Skip("WARNING: Ollama not running, skipping eval test")
+	}
+
+	projectDir := testhelper.EnsureRepo(t, "cobra", "https://github.com/spf13/cobra.git")
+
+	cfg := config.DefaultConfig()
+	cfg.Indexing.IndexPath = filepath.Join(t.TempDir(), "index")
+	cfg.Indexing.BackupPath = filepath.Join(t.TempDir(), "backups")
+	cfg.Indexing.CollectDocs = true
+
+	idx, err := index.NewIndexer(cfg)
+	if err != nil {
+		t.Fatalf("NewIndexer() error: %v", err)
+	}
+
+	stats, err := idx.IndexProject(context.Background(), projectDir)
+	if err != nil {
+		t.Fatalf("IndexProject() error: %v", err)
+	}
+	t.Logf("Indexed %d files, %d chunks in %v", stats.Files, stats.Chunks, stats.Duration)
+
+	if stats.Chunks == 0 {
+		t.Error("no chunks indexed")
+	}
+
+	docCountTotal := 0
+	for _, q := range evalQueries {
+		t.Run(q.Query, func(t *testing.T) {
+			results, err := idx.Search(context.Background(), q.Query, 10)
+			if err != nil {
+				t.Fatalf("Search() error: %v", err)
+			}
+
+			if len(results) == 0 {
+				t.Error("no results returned")
+				return
+			}
+
+			docCount := 0
+			codeCount := 0
+			for _, r := range results {
+				if strings.HasPrefix(r.ChunkType, "doc_") {
+					docCount++
+				} else {
+					codeCount++
+				}
+			}
+			docCountTotal += docCount
+
+			t.Logf("Query: %s", q.Query)
+			for i, r := range results {
+				snippet := r.Snippet
+				if len(snippet) > 80 {
+					snippet = snippet[:80] + "..."
+				}
+				t.Logf("  %d. %s:%d-%d [%s] %s (score: %.4f) snippet=%q",
+					i+1, filepath.Base(r.FilePath), r.LineStart, r.LineEnd, r.ChunkType, r.ChunkName, r.Score, snippet)
+			}
+
+			if codeCount == 0 {
+				t.Error("expected at least one code result alongside doc results")
+			}
+
+			for _, kw := range q.ExpectedKeywords {
+				found := false
+				for _, r := range results {
+					if strings.Contains(strings.ToLower(r.ChunkName), strings.ToLower(kw)) ||
+						strings.Contains(strings.ToLower(r.FilePath), strings.ToLower(kw)) ||
+						strings.Contains(strings.ToLower(r.Snippet), strings.ToLower(kw)) {
+						found = true
+						break
+					}
+				}
+				if !found {
+					t.Errorf("keyword %q not found in any result", kw)
+				}
+			}
+		})
+	}
+
+	if docCountTotal == 0 {
+		t.Error("expected at least one doc chunk across all queries when CollectDocs=true")
+	}
+	t.Logf("total doc chunks found across all queries: %d", docCountTotal)
 }
 
 func evalResults(t *testing.T, results []index.Result, q EvalQuery) {
