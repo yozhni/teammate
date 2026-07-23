@@ -99,9 +99,11 @@ func (idx *Indexer) IndexProject(ctx context.Context, root string) (*IndexStats,
 	start := time.Now()
 	stats := &IndexStats{}
 
+	logElapsed(start, "Backing up previous index...")
 	if _, err := idx.backup.Backup(); err != nil {
 		return nil, fmt.Errorf("backup before index: %w", err)
 	}
+	logElapsed(start, "Backup complete.")
 
 	var files []string
 	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
@@ -129,6 +131,9 @@ func (idx *Indexer) IndexProject(ctx context.Context, root string) (*IndexStats,
 	if err != nil {
 		return nil, fmt.Errorf("walk directory: %w", err)
 	}
+	logElapsed(start, "Found %d source files.", len(files))
+
+	logElapsed(start, "Parsing files and building graph...")
 
 	var allTexts []string
 	var allIDs []string
@@ -147,22 +152,16 @@ func (idx *Indexer) IndexProject(ctx context.Context, root string) (*IndexStats,
 		}
 		stats.Files++
 	}
+	logElapsed(start, "Parsed %d files, %d code chunks.", stats.Files, len(allTexts))
 
 	if len(allTexts) > 0 {
-		var allEmbeddings [][]float32
-		batchSize := idx.embedBatchSize
-		for i := 0; i < len(allTexts); i += batchSize {
-			end := i + batchSize
-			if end > len(allTexts) {
-				end = len(allTexts)
-			}
-			batch, err := idx.embedder.Embed(ctx, allTexts[i:end])
-			if err != nil {
-				return nil, fmt.Errorf("embed chunks (batch %d-%d): %w", i, end, err)
-			}
-			allEmbeddings = append(allEmbeddings, batch...)
+		logElapsed(start, "Embedding %d code chunks (%d per batch)...", len(allTexts), idx.embedBatchSize)
+		allEmbeddings, err := embedWithProgress(ctx, idx.embedder, allTexts, idx.embedBatchSize, "Embedded", start)
+		if err != nil {
+			return nil, fmt.Errorf("embed chunks: %w", err)
 		}
 
+		logElapsed(start, "Storing code chunks in vector + BM25...")
 		if err := idx.vector.Add(ctx, allIDs, allEmbeddings, allMeta); err != nil {
 			return nil, fmt.Errorf("add to vector store: %w", err)
 		}
@@ -174,11 +173,14 @@ func (idx *Indexer) IndexProject(ctx context.Context, root string) (*IndexStats,
 		}
 
 		stats.Chunks = len(allTexts)
+		logElapsed(start, "Code index complete.")
 	}
 
 	// Collect documentation if enabled
 	if idx.config.Indexing.CollectDocs {
+		logElapsed(start, "Collecting documentation...")
 		docChunks := idx.collectDocs(root)
+		logElapsed(start, "Found %d doc chunks.", len(docChunks))
 		if len(docChunks) > 0 {
 			var docTexts []string
 			var docIDs []string
@@ -204,22 +206,14 @@ func (idx *Indexer) IndexProject(ctx context.Context, root string) (*IndexStats,
 			}
 
 			// Embed doc chunks
-			var docEmbeddings [][]float32
-			batchSize := idx.embedBatchSize
-			for i := 0; i < len(docTexts); i += batchSize {
-				end := i + batchSize
-				if end > len(docTexts) {
-					end = len(docTexts)
-				}
-				batch, err := idx.embedder.Embed(ctx, docTexts[i:end])
-				if err != nil {
-					stats.Errors = append(stats.Errors, fmt.Sprintf("embed docs (batch %d-%d): %v", i, end, err))
-					continue
-				}
-				docEmbeddings = append(docEmbeddings, batch...)
+			logElapsed(start, "Embedding %d doc chunks (%d per batch)...", len(docTexts), idx.embedBatchSize)
+			docEmbeddings, err := embedWithProgress(ctx, idx.embedder, docTexts, idx.embedBatchSize, "Embedded", start)
+			if err != nil {
+				stats.Errors = append(stats.Errors, fmt.Sprintf("embed docs: %v", err))
 			}
 
 			if len(docEmbeddings) == len(docTexts) {
+				logElapsed(start, "Storing doc chunks in vector + BM25...")
 				if err := idx.vector.Add(ctx, docIDs, docEmbeddings, docMeta); err != nil {
 					stats.Errors = append(stats.Errors, fmt.Sprintf("vector add docs: %v", err))
 				}
@@ -345,6 +339,36 @@ func min(a, b int) int {
 		return a
 	}
 	return b
+}
+
+func logElapsed(start time.Time, format string, args ...interface{}) {
+	elapsed := time.Since(start)
+	minutes := int(elapsed.Minutes())
+	seconds := int(elapsed.Seconds()) % 60
+	ms := int(elapsed.Milliseconds()) % 1000
+	prefix := fmt.Sprintf("[%02d:%02d.%03d] ", minutes, seconds, ms)
+	fmt.Fprintf(os.Stderr, prefix+format+"\n", args...)
+}
+
+func embedWithProgress(ctx context.Context, embedder llm.Embedder, texts []string, batchSize int, label string, start time.Time) ([][]float32, error) {
+	var allEmbeddings [][]float32
+	totalBatches := (len(texts) + batchSize - 1) / batchSize
+	for i := 0; i < len(texts); i += batchSize {
+		end := i + batchSize
+		if end > len(texts) {
+			end = len(texts)
+		}
+		batchNum := i/batchSize + 1
+		if batchNum%10 == 0 || batchNum == totalBatches {
+			logElapsed(start, "  %s %d/%d chunks...", label, end, len(texts))
+		}
+		batch, err := embedder.Embed(ctx, texts[i:end])
+		if err != nil {
+			return nil, err
+		}
+		allEmbeddings = append(allEmbeddings, batch...)
+	}
+	return allEmbeddings, nil
 }
 
 func (idx *Indexer) collectDocs(root string) []docs.DocChunk {
