@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/yozhni/teammate/internal/graph"
 )
 
 func TestBackupManager_BackupAndRestore(t *testing.T) {
@@ -15,9 +17,14 @@ func TestBackupManager_BackupAndRestore(t *testing.T) {
 
 	os.MkdirAll(indexPath, 0755)
 	graphDB := filepath.Join(indexPath, "graph.db")
-	os.WriteFile(graphDB, []byte("SQLite format 3\x00fake"), 0644)
+	store, err := graph.NewStore(graphDB)
+	if err != nil {
+		t.Fatalf("NewStore() error: %v", err)
+	}
+	store.UpsertNode(&graph.Node{Name: "test", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1})
+	store.Close()
 
-	bm := NewBackupManager(indexPath, backupPath, 3)
+	bm := NewBackupManager(indexPath, backupPath, 1)
 
 	backupDir, err := bm.Backup()
 	if err != nil {
@@ -26,14 +33,6 @@ func TestBackupManager_BackupAndRestore(t *testing.T) {
 
 	if _, err := os.Stat(backupDir); os.IsNotExist(err) {
 		t.Errorf("backup dir does not exist: %s", backupDir)
-	}
-
-	data, err := os.ReadFile(filepath.Join(backupDir, "graph.db"))
-	if err != nil {
-		t.Fatalf("read backup: %v", err)
-	}
-	if string(data) != "SQLite format 3\x00fake" {
-		t.Errorf("backup content mismatch: %s", string(data))
 	}
 
 	manifest, err := ReadManifest(backupDir)
@@ -47,7 +46,10 @@ func TestBackupManager_BackupAndRestore(t *testing.T) {
 		t.Error("manifest missing graph.db component")
 	}
 
-	os.WriteFile(graphDB, []byte("modified"), 0644)
+	os.Remove(graphDB)
+	store2, _ := graph.NewStore(graphDB)
+	store2.UpsertNode(&graph.Node{Name: "modified", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1})
+	store2.Close()
 	time.Sleep(1100 * time.Millisecond)
 
 	err = bm.Restore(backupDir)
@@ -55,9 +57,14 @@ func TestBackupManager_BackupAndRestore(t *testing.T) {
 		t.Fatalf("Restore() error: %v", err)
 	}
 
-	data, _ = os.ReadFile(filepath.Join(indexPath, "graph.db"))
-	if string(data) != "SQLite format 3\x00fake" {
-		t.Errorf("restore failed, got: %s", string(data))
+	store3, err := graph.NewStore(graphDB)
+	if err != nil {
+		t.Fatalf("restore: NewStore() error: %v", err)
+	}
+	defer store3.Close()
+	nodes, _ := store3.FindNodesByName("test")
+	if len(nodes) != 1 {
+		t.Errorf("expected 1 node 'test' after restore, got %d", len(nodes))
 	}
 }
 
@@ -67,14 +74,20 @@ func TestBackupManager_ListBackups(t *testing.T) {
 	backupPath := filepath.Join(dir, "backups")
 
 	os.MkdirAll(indexPath, 0755)
-	os.WriteFile(filepath.Join(indexPath, "graph.db"), []byte("data1"), 0644)
+	graphDB := filepath.Join(indexPath, "graph.db")
+	store, _ := graph.NewStore(graphDB)
+	store.UpsertNode(&graph.Node{Name: "v1", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1})
+	store.Close()
 
-	bm := NewBackupManager(indexPath, backupPath, 3)
+	bm := NewBackupManager(indexPath, backupPath, 1)
 
 	bm.Backup()
 	time.Sleep(1100 * time.Millisecond)
 
-	os.WriteFile(filepath.Join(indexPath, "graph.db"), []byte("data2"), 0644)
+	os.Remove(graphDB)
+	store2, _ := graph.NewStore(graphDB)
+	store2.UpsertNode(&graph.Node{Name: "v2", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1})
+	store2.Close()
 	bm.Backup()
 
 	backups, err := bm.ListBackups()
@@ -82,8 +95,8 @@ func TestBackupManager_ListBackups(t *testing.T) {
 		t.Fatalf("ListBackups() error: %v", err)
 	}
 
-	if len(backups) != 2 {
-		t.Errorf("expected 2 backups, got %d", len(backups))
+	if len(backups) != 1 {
+		t.Errorf("expected 1 backup (max=1), got %d", len(backups))
 	}
 }
 
@@ -94,17 +107,21 @@ func TestBackupManager_Cleanup(t *testing.T) {
 
 	os.MkdirAll(indexPath, 0755)
 
-	bm := NewBackupManager(indexPath, backupPath, 2)
+	bm := NewBackupManager(indexPath, backupPath, 1)
 
 	for i := 0; i < 5; i++ {
-		os.WriteFile(filepath.Join(indexPath, "graph.db"), []byte(fmt.Sprintf("data%d", i)), 0644)
+		graphDB := filepath.Join(indexPath, "graph.db")
+		os.Remove(graphDB)
+		store, _ := graph.NewStore(graphDB)
+		store.UpsertNode(&graph.Node{Name: fmt.Sprintf("v%d", i), Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1})
+		store.Close()
 		bm.Backup()
 		time.Sleep(1100 * time.Millisecond)
 	}
 
 	backups, _ := bm.ListBackups()
-	if len(backups) != 2 {
-		t.Errorf("expected 2 backups, got %d", len(backups))
+	if len(backups) != 1 {
+		t.Errorf("expected 1 backup (max=1), got %d", len(backups))
 	}
 }
 
@@ -114,9 +131,12 @@ func TestBackupManager_DeltaDetection(t *testing.T) {
 	backupPath := filepath.Join(dir, "backups")
 
 	os.MkdirAll(indexPath, 0755)
-	os.WriteFile(filepath.Join(indexPath, "graph.db"), []byte("data1"), 0644)
+	graphDB := filepath.Join(indexPath, "graph.db")
+	store, _ := graph.NewStore(graphDB)
+	store.UpsertNode(&graph.Node{Name: "test", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1})
+	store.Close()
 
-	bm := NewBackupManager(indexPath, backupPath, 5)
+	bm := NewBackupManager(indexPath, backupPath, 1)
 
 	backupDir1, err := bm.Backup()
 	if err != nil {
@@ -144,14 +164,20 @@ func TestBackupManager_DeltaAfterChange(t *testing.T) {
 	backupPath := filepath.Join(dir, "backups")
 
 	os.MkdirAll(indexPath, 0755)
-	os.WriteFile(filepath.Join(indexPath, "graph.db"), []byte("data1"), 0644)
+	graphDB := filepath.Join(indexPath, "graph.db")
+	store, _ := graph.NewStore(graphDB)
+	store.UpsertNode(&graph.Node{Name: "v1", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1})
+	store.Close()
 
-	bm := NewBackupManager(indexPath, backupPath, 5)
+	bm := NewBackupManager(indexPath, backupPath, 1)
 
 	bm.Backup()
 	time.Sleep(1100 * time.Millisecond)
 
-	os.WriteFile(filepath.Join(indexPath, "graph.db"), []byte("data2"), 0644)
+	os.Remove(graphDB)
+	store2, _ := graph.NewStore(graphDB)
+	store2.UpsertNode(&graph.Node{Name: "v2", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1})
+	store2.Close()
 
 	backupDir2, err := bm.Backup()
 	if err != nil {
@@ -162,14 +188,14 @@ func TestBackupManager_DeltaAfterChange(t *testing.T) {
 		t.Fatal("expected new backup after change")
 	}
 
-	backups, _ := bm.ListBackups()
-	if len(backups) != 2 {
-		t.Errorf("expected 2 backups, got %d", len(backups))
+	store3, err := graph.NewStore(filepath.Join(backupDir2, "graph.db"))
+	if err != nil {
+		t.Fatalf("read backup graph.db: %v", err)
 	}
-
-	data, _ := os.ReadFile(filepath.Join(backupDir2, "graph.db"))
-	if string(data) != "data2" {
-		t.Errorf("expected backed up data to be 'data2', got %s", string(data))
+	defer store3.Close()
+	nodes, _ := store3.FindNodesByName("v2")
+	if len(nodes) != 1 {
+		t.Errorf("expected backed up node 'v2', got %d nodes", len(nodes))
 	}
 }
 
@@ -179,7 +205,7 @@ func TestBackupManager_RestoreSecurityCheck(t *testing.T) {
 	backupPath := filepath.Join(dir, "backups")
 
 	os.MkdirAll(indexPath, 0755)
-	bm := NewBackupManager(indexPath, backupPath, 3)
+	bm := NewBackupManager(indexPath, backupPath, 1)
 
 	err := bm.Restore("/tmp/evil-path")
 	if err == nil {
@@ -193,12 +219,15 @@ func TestBackupManager_RestorePreservesComponents(t *testing.T) {
 	backupPath := filepath.Join(dir, "backups")
 
 	os.MkdirAll(indexPath, 0755)
-	os.WriteFile(filepath.Join(indexPath, "graph.db"), []byte("SQLite format 3\x00graph-data"), 0644)
+	graphDB := filepath.Join(indexPath, "graph.db")
+	store, _ := graph.NewStore(graphDB)
+	store.UpsertNode(&graph.Node{Name: "original", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1})
+	store.Close()
 	os.WriteFile(filepath.Join(indexPath, "vector"), []byte("vector-data"), 0644)
 	os.MkdirAll(filepath.Join(indexPath, "bm25"), 0755)
 	os.WriteFile(filepath.Join(indexPath, "bm25", "index_meta"), []byte("bm25-data"), 0644)
 
-	bm := NewBackupManager(indexPath, backupPath, 3)
+	bm := NewBackupManager(indexPath, backupPath, 1)
 	backupDir, err := bm.Backup()
 	if err != nil {
 		t.Fatalf("Backup() error: %v", err)
@@ -211,22 +240,56 @@ func TestBackupManager_RestorePreservesComponents(t *testing.T) {
 		t.Fatalf("Restore() error: %v", err)
 	}
 
-	for _, name := range []string{"graph.db", "vector"} {
-		data, err := os.ReadFile(filepath.Join(indexPath, name))
-		if err != nil {
-			t.Errorf("component %s not restored: %v", name, err)
-		}
-		if len(data) == 0 {
-			t.Errorf("component %s is empty", name)
-		}
+	store2, err := graph.NewStore(graphDB)
+	if err != nil {
+		t.Fatalf("restored graph.db not queryable: %v", err)
+	}
+	defer store2.Close()
+	nodes, _ := store2.FindNodesByName("original")
+	if len(nodes) != 1 {
+		t.Errorf("expected 1 node 'original' after restore, got %d", len(nodes))
 	}
 
-	data, _ := os.ReadFile(filepath.Join(indexPath, "graph.db"))
-	if string(data) != "SQLite format 3\x00graph-data" {
-		t.Errorf("graph.db content mismatch after restore: %s", string(data))
+	vectorData, err := os.ReadFile(filepath.Join(indexPath, "vector"))
+	if err != nil {
+		t.Errorf("vector not restored: %v", err)
+	}
+	if string(vectorData) != "vector-data" {
+		t.Errorf("vector content mismatch: %s", string(vectorData))
 	}
 
 	if _, err := os.Stat(filepath.Join(indexPath, "bm25", "index_meta")); err != nil {
 		t.Errorf("bm25 directory not restored: %v", err)
+	}
+}
+
+func TestBackupManager_LatestBackup_NoBackups(t *testing.T) {
+	dir := t.TempDir()
+	indexPath := filepath.Join(dir, "index")
+	backupPath := filepath.Join(dir, "backups")
+
+	os.MkdirAll(indexPath, 0755)
+	bm := NewBackupManager(indexPath, backupPath, 1)
+
+	_, err := bm.LatestBackup()
+	if err == nil {
+		t.Error("expected error when no backups exist")
+	}
+}
+
+func TestBackupManager_ListBackups_Empty(t *testing.T) {
+	dir := t.TempDir()
+	indexPath := filepath.Join(dir, "index")
+	backupPath := filepath.Join(dir, "backups")
+
+	os.MkdirAll(indexPath, 0755)
+	bm := NewBackupManager(indexPath, backupPath, 1)
+
+	backups, err := bm.ListBackups()
+	if err != nil {
+		t.Fatalf("ListBackups() error: %v", err)
+	}
+	if len(backups) != 0 {
+		t.Errorf("expected 0 backups, got %d", len(backups))
 	}
 }

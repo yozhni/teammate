@@ -14,13 +14,6 @@ import (
 	"github.com/yozhni/teammate/internal/parser"
 )
 
-const (
-	defaultIndexPath  = ".teammate/index"
-	defaultBackupPath = ".teammate/backups"
-	defaultMaxBackups = 5
-	defaultRRFK       = 60
-)
-
 type Indexer struct {
 	parser       parser.Parser
 	embedder     llm.Embedder
@@ -28,7 +21,7 @@ type Indexer struct {
 	bm25         BM25Index
 	cache        *parser.TreeCache
 	config       *config.Config
-	backup       *BackupManager
+	backup       BackupService
 	indexPath    string
 	rrfK         int
 	embedBatchSize int
@@ -43,14 +36,9 @@ func NewIndexer(cfg *config.Config) (*Indexer, error) {
 		return nil, fmt.Errorf("create vector store: %w", err)
 	}
 
+	config.ResolveDefaults(cfg)
+
 	indexPath := cfg.Indexing.IndexPath
-	if indexPath == "" {
-		indexPath = defaultIndexPath
-	}
-	backupPath := cfg.Indexing.BackupPath
-	if backupPath == "" {
-		backupPath = defaultBackupPath
-	}
 
 	bm25Path := filepath.Join(indexPath, "bm25")
 	bm25, err := NewBleveIndex(bm25Path)
@@ -66,11 +54,7 @@ func NewIndexer(cfg *config.Config) (*Indexer, error) {
 	p := parser.New()
 	cache := parser.NewTreeCache()
 
-	maxBackups := cfg.Indexing.MaxBackups
-	if maxBackups <= 0 {
-		maxBackups = defaultMaxBackups
-	}
-	backup := NewBackupManager(indexPath, backupPath, maxBackups)
+	backup := NewBackupManager(indexPath, cfg.Indexing.BackupPath, cfg.Indexing.MaxBackups)
 
 	embedBatchSize := cfg.LLM.EmbedBatchSize
 	if embedBatchSize <= 0 {
@@ -97,7 +81,7 @@ func NewIndexer(cfg *config.Config) (*Indexer, error) {
 		config:         cfg,
 		backup:         backup,
 		indexPath:      indexPath,
-		rrfK:           defaultRRFK,
+		rrfK:           cfg.Indexing.RRFK,
 		embedBatchSize: embedBatchSize,
 		graphStore:     graphStore,
 		graphBuilder:   graphBuilder,

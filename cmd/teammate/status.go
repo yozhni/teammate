@@ -31,6 +31,8 @@ func newStatusCmd() *cobra.Command {
 				absRoot = root
 			}
 
+			config.ResolveDefaults(cfg)
+
 			fmt.Println("Configuration:")
 			configPath := config.FindConfigFile(absRoot)
 			if configPath != "" {
@@ -40,9 +42,9 @@ func newStatusCmd() *cobra.Command {
 			}
 			fmt.Printf("  Model: %s\n", cfg.LLM.Model)
 			fmt.Printf("  Ollama URL: %s\n", cfg.LLM.OllamaURL)
-			fmt.Printf("  Index path: %s\n", cfg.Indexing.IndexPath)
 
-			fullIndexPath, _ := resolveIndexPath(cfg, absRoot)
+			fullIndexPath := filepath.Join(absRoot, cfg.Indexing.IndexPath)
+			fmt.Printf("  Index path: %s\n", fullIndexPath)
 
 			if _, err := os.Stat(filepath.Join(fullIndexPath, "vector")); os.IsNotExist(err) {
 				fmt.Println("\nIndex: not found (run 'teammate index' first)")

@@ -21,6 +21,36 @@ import (
 //go:embed config.yaml
 var defaultConfig []byte
 
+const (
+	// DefaultIndexPath is the default directory for storing index files.
+	DefaultIndexPath = ".teammate/index"
+
+	// DefaultBackupPath is the default directory for storing backups.
+	DefaultBackupPath = ".teammate/backups"
+
+	// DefaultMaxBackups is the default number of backups to keep.
+	DefaultMaxBackups = 1
+
+	// DefaultRRFK is the default k parameter for Reciprocal Rank Fusion.
+	DefaultRRFK = 60
+)
+
+// ResolveDefaults fills in empty config fields with their default values.
+func ResolveDefaults(cfg *Config) {
+	if cfg.Indexing.IndexPath == "" {
+		cfg.Indexing.IndexPath = DefaultIndexPath
+	}
+	if cfg.Indexing.BackupPath == "" {
+		cfg.Indexing.BackupPath = DefaultBackupPath
+	}
+	if cfg.Indexing.MaxBackups <= 0 {
+		cfg.Indexing.MaxBackups = DefaultMaxBackups
+	}
+	if cfg.Indexing.RRFK <= 0 {
+		cfg.Indexing.RRFK = DefaultRRFK
+	}
+}
+
 // Config is the top-level configuration.
 type Config struct {
 	LLM      LLMConfig     `yaml:"llm"`
@@ -68,8 +98,13 @@ type IndexingConfig struct {
 
 	// MaxBackups is the maximum number of backups to keep.
 	// Older backups are deleted when this limit is exceeded.
-	// Default: 3
+	// Default: 1
 	MaxBackups int `yaml:"max_backups"`
+
+	// RRFK is the k parameter for Reciprocal Rank Fusion.
+	// Higher values give more weight to lower-ranked results.
+	// Default: 60
+	RRFK int `yaml:"rrf_k"`
 }
 
 // DefaultConfig returns the embedded default configuration.

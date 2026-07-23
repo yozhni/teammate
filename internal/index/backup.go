@@ -9,17 +9,34 @@ import (
 	"time"
 )
 
+var indexComponents = []string{"graph.db", "vector", "bm25"}
+
+type BackupService interface {
+	Backup() (string, error)
+	Restore(dir string) error
+	LatestBackup() (string, error)
+	ListBackups() ([]string, error)
+	BackupSize(dir string) (int64, error)
+}
+
 type BackupManager struct {
 	indexPath  string
 	backupPath string
 	maxBackups int
+	copier     *FileCopier
+	validator  *SQLiteValidator
 }
 
 func NewBackupManager(indexPath, backupPath string, maxBackups int) *BackupManager {
+	if maxBackups <= 0 {
+		maxBackups = 1
+	}
 	return &BackupManager{
 		indexPath:  indexPath,
 		backupPath: backupPath,
 		maxBackups: maxBackups,
+		copier:     &FileCopier{},
+		validator:  &SQLiteValidator{},
 	}
 }
 
@@ -50,8 +67,7 @@ func (b *BackupManager) Backup() (string, error) {
 		Components: make(map[string]ComponentInfo),
 	}
 
-	components := []string{"graph.db", "vector", "bm25"}
-	for _, name := range components {
+	for _, name := range indexComponents {
 		src := filepath.Join(b.indexPath, name)
 		dst := filepath.Join(dest, name)
 
@@ -75,11 +91,11 @@ func (b *BackupManager) Backup() (string, error) {
 		}
 
 		if info.IsDir {
-			if err := copyDir(src, dst); err != nil {
+			if err := b.copier.CopyDir(src, dst); err != nil {
 				return "", fmt.Errorf("backup %s: %w", name, err)
 			}
 		} else {
-			if err := copyFile(src, dst); err != nil {
+			if err := b.copier.CopyFile(src, dst); err != nil {
 				return "", fmt.Errorf("backup %s: %w", name, err)
 			}
 		}
@@ -109,8 +125,7 @@ func (b *BackupManager) Backup() (string, error) {
 }
 
 func (b *BackupManager) needsBackup(prev *BackupManifest) bool {
-	components := []string{"graph.db", "vector", "bm25"}
-	for _, name := range components {
+	for _, name := range indexComponents {
 		src := filepath.Join(b.indexPath, name)
 		info, err := componentInfo(src)
 		if err != nil {
@@ -154,12 +169,12 @@ func (b *BackupManager) Restore(backupDir string) error {
 	tempDir := cleanBackup + ".restore-tmp"
 	os.RemoveAll(tempDir)
 
-	if err := copyDir(cleanBackup, tempDir); err != nil {
+	if err := b.copier.CopyDir(cleanBackup, tempDir); err != nil {
 		os.RemoveAll(tempDir)
 		return fmt.Errorf("copy to temp: %w", err)
 	}
 
-	if err := validateRestore(tempDir); err != nil {
+	if err := b.validator.ValidateGraphDB(tempDir); err != nil {
 		os.RemoveAll(tempDir)
 		return fmt.Errorf("validate restore: %w", err)
 	}
@@ -173,23 +188,6 @@ func (b *BackupManager) Restore(backupDir string) error {
 		return fmt.Errorf("move restored index: %w", err)
 	}
 
-	return nil
-}
-
-func validateRestore(dir string) error {
-	graphDB := filepath.Join(dir, "graph.db")
-	if _, err := os.Stat(graphDB); err == nil {
-		f, err := os.Open(graphDB)
-		if err != nil {
-			return fmt.Errorf("open graph.db: %w", err)
-		}
-		header := make([]byte, 16)
-		n, _ := f.Read(header)
-		f.Close()
-		if n < 16 || string(header[:16]) != "SQLite format 3\x00" {
-			return fmt.Errorf("graph.db: not a valid SQLite file")
-		}
-	}
 	return nil
 }
 
@@ -269,40 +267,4 @@ func (b *BackupManager) cleanup() {
 	for i := b.maxBackups; i < len(dirs); i++ {
 		os.RemoveAll(filepath.Join(b.backupPath, dirs[i]))
 	}
-}
-
-func copyDir(src, dst string) error {
-	return filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-
-		rel, err := filepath.Rel(src, path)
-		if err != nil {
-			return err
-		}
-
-		dest := filepath.Join(dst, rel)
-
-		if info.IsDir() {
-			return os.MkdirAll(dest, 0700)
-		}
-
-		return copyFile(path, dest)
-	})
-}
-
-func copyFile(src, dst string) error {
-	data, err := os.ReadFile(src)
-	if err != nil {
-		return err
-	}
-	info, err := os.Stat(src)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(dst), 0700); err != nil {
-		return err
-	}
-	return os.WriteFile(dst, data, info.Mode())
 }

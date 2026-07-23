@@ -56,5 +56,10 @@ indexing:
 
   # Maximum number of backups to keep.
   # Older backups are deleted when this limit is exceeded.
-  # Default: 3
-  # max_backups: 3
+  # Default: 1
+  max_backups: 1
+
+  # Reciprocal Rank Fusion k parameter.
+  # Higher values give more weight to lower-ranked results.
+  # Default: 60
+  rrf_k: 60

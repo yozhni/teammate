@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"github.com/spf13/cobra"
+	"github.com/yozhni/teammate/internal/config"
 	"github.com/yozhni/teammate/internal/index"
 )
 
@@ -21,8 +22,11 @@ func newBackupsCmd() *cobra.Command {
 				return fmt.Errorf("load config: %w", err)
 			}
 
+			config.ResolveDefaults(cfg)
 			root, _ := os.Getwd()
-			indexPath, backupPath := resolveIndexPath(cfg, root)
+			absRoot, _ := filepath.Abs(root)
+			indexPath := filepath.Join(absRoot, cfg.Indexing.IndexPath)
+			backupPath := filepath.Join(absRoot, cfg.Indexing.BackupPath)
 
 			bm := index.NewBackupManager(indexPath, backupPath, cfg.Indexing.MaxBackups)
 
@@ -51,29 +55,10 @@ func newBackupsCmd() *cobra.Command {
 					suffix = " (latest)"
 				}
 
-				fmt.Fprintf(os.Stderr, "  %s  %s%s\n", b, formatSize(size), suffix)
+				fmt.Fprintf(os.Stderr, "  %s  %d bytes%s\n", b, size, suffix)
 			}
 
 			return nil
 		},
-	}
-}
-
-func formatSize(bytes int64) string {
-	const (
-		KB = 1024
-		MB = KB * 1024
-		GB = MB * 1024
-	)
-
-	switch {
-	case bytes >= GB:
-		return fmt.Sprintf("%.1f GB", float64(bytes)/float64(GB))
-	case bytes >= MB:
-		return fmt.Sprintf("%.1f MB", float64(bytes)/float64(MB))
-	case bytes >= KB:
-		return fmt.Sprintf("%.1f KB", float64(bytes)/float64(KB))
-	default:
-		return fmt.Sprintf("%d B", bytes)
 	}
 }
