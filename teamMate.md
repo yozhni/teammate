@@ -32,10 +32,11 @@ TeamMate is an open-source, local-first code companion that understands your pro
 | Phase 1: Parser | ✅ Complete | Go/Python/JS/TS, 205 grammars via heuristic |
 | Phase 2: Indexing | ✅ Complete | Ollama + CodeRankEmbed, chromem-go + Bleve, hybrid search, graph |
 | Phase 3: CLI | ✅ Complete | Cobra CLI with all commands (index, search, graph, status, watch, backups, restore) |
-| Phase 4: MCP Server | 🔲 Not started | Next: mcp-go server |
-| Phase 5: LLM | 🔲 Not started | |
-| Phase 6: VS Code | 🔲 Not started | |
-| Phase 7: Multi-Project | 🔲 Not started | |
+| Phase 4: Docs Collection | 🔲 Not started | Next: Markdown + test collection, staleness detection |
+| Phase 5: MCP Server | 🔲 Not started | |
+| Phase 6: LLM | 🔲 Not started | |
+| Phase 7: VS Code | 🔲 Not started | |
+| Phase 8: Multi-Project | 🔲 Not started | |
 
 ---
 
@@ -299,11 +300,86 @@ teammate/
 
 ---
 
-### Phase 2: MCP Server + Eval Suite (Weeks 5-6)
+### Phase 2: Documentation Collection + Staleness Detection (Week 5)
+
+**Goal:** Collect data from Markdown and test files; detect stale documentation and missing tests.
+
+#### Week 5: Documentation Collection + Staleness Detection
+- [ ] Design extensible `DocCollector` interface (`internal/docs/collector.go`)
+- [ ] Implement `MarkdownCollector` — extract headings, code blocks, function/type references (`internal/docs/markdown.go`)
+- [ ] Implement `TestCollector` — map test functions to source functions (`internal/docs/testcollector.go`)
+- [ ] Implement `StalenessChecker` — compare code vs docs/tests, flag mismatches (`internal/docs/staleness.go`)
+- [ ] Add shared types: `DocChunk`, `StalenessResult`, `StalenessSeverity` (`internal/docs/types.go`)
+- [ ] Add config flags: `collect_docs`, `collect_tests`, `doc_patterns`, `doc_exclude` (`internal/config/config.yaml`)
+- [ ] Add `DocsConfig` struct to `IndexingConfig` (`internal/config/config.go`)
+- [ ] Add `teammate check [path]` CLI command (`cmd/teammate/check.go`)
+- [ ] Integrate doc collection with indexer pipeline (`internal/index/indexer.go`)
+- [ ] Store doc chunks in vector + BM25 stores (same as code chunks)
+- [ ] Add staleness detection tests (`internal/docs/staleness_test.go`)
+- [ ] Add collector tests (`internal/docs/collector_test.go`)
+- [ ] Update README with new command and config options
+
+**Deliverable:** `teammate check` reports stale docs and missing tests ✅
+
+**Week 5 Design:**
+
+**DocCollector Interface (extensible):**
+```go
+type DocCollector interface {
+    Name() string
+    SupportedExtensions() []string
+    Collect(filePath string, content []byte) ([]DocChunk, error)
+    IsEnabled() bool
+}
+```
+
+**Staleness Rules:**
+1. **Missing test:** Exported function has no corresponding test function
+2. **Signature mismatch:** Function signature in docs differs from actual code
+3. **Dead reference:** Doc references function/type that doesn't exist in code
+4. **Test file mismatch:** Test file name doesn't match source file naming convention
+
+**Config additions:**
+```yaml
+indexing:
+  docs:
+    collect_docs: false      # Index markdown files
+    collect_tests: false     # Index test files
+    doc_patterns:            # File patterns to include
+      - "README.md"
+      - "docs/**/*.md"
+      - "*.md"
+    doc_exclude:             # Dirs to skip
+      - ".git"
+      - "vendor"
+      - "node_modules"
+      - "testdata"
+```
+
+**CLI output:**
+```
+$ teammate check .
+
+Checking documentation staleness...
+
+⚠ Warning: Exported function 'ParseFile' has no test coverage
+  → internal/parser/treesitter.go:45
+
+⚠ Warning: README.md references 'teammate init' but command not found
+  → README.md:23
+
+✓ All documentation is up to date
+
+Exit code: 0 (clean) or 1 (warnings found)
+```
+
+---
+
+### Phase 3: MCP Server + Eval Suite (Weeks 6-7)
 
 **Goal:** MCP server that works with Claude Code, Cursor, Codex; eval suite for quality tracking.
 
-#### Week 5: MCP Server Core
+#### Week 6: MCP Server Core
 - [ ] Set up mcp-go server
 - [ ] Implement tools: query, search, index, dependencies
 - [ ] Implement resources: project info, file content, dependency graph
@@ -314,7 +390,7 @@ teammate/
 
 **Deliverable:** `teammate serve` works with Claude Code; eval baseline established
 
-#### Week 6: HTTP Transport + Polish
+#### Week 7: HTTP Transport + Polish
 - [ ] Add Streamable HTTP transport (remote mode)
 - [ ] Add session management
 - [ ] Add authentication (API key)
@@ -326,11 +402,11 @@ teammate/
 
 ---
 
-### Phase 3: LLM Integration (Weeks 7-8)
+### Phase 4: LLM Integration (Weeks 8-9)
 
 **Goal:** Query the indexed codebase using natural language with local LLM.
 
-#### Week 7: Ollama Integration
+#### Week 8: Ollama Integration
 - [ ] Build Ollama client
 - [ ] Create prompt templates for code queries
 - [ ] Add context assembly (relevant chunks + dependency graph)
@@ -339,7 +415,7 @@ teammate/
 
 **Deliverable:** `teammate query "explain the auth flow"` returns LLM-generated answer
 
-#### Week 8: Agent Logic
+#### Week 9: Agent Logic
 - [ ] Add file path + line number references in responses
 - [ ] Build verification step (check if referenced code exists)
 - [ ] Add internet blocking enforcement
@@ -349,17 +425,17 @@ teammate/
 
 ---
 
-### Phase 4: VS Code Extension (Weeks 9-10)
+### Phase 5: VS Code Extension (Weeks 10-11)
 
 **Goal:** VS Code extension with chat panel.
 
-#### Week 9: Extension Core
+#### Week 10: Extension Core
 - [ ] Create VS Code extension with chat panel
 - [ ] Add CodeLens integration ("Ask about this function")
 - [ ] Implement hover provider for context-aware docs
 - [ ] Add real-time diagnostics
 
-#### Week 10: Webview + Polish
+#### Week 11: Webview + Polish
 - [ ] Build webview panel with React
 - [ ] Add syntax highlighting for code responses
 - [ ] Implement copy/paste for code snippets
@@ -369,21 +445,15 @@ teammate/
 
 ---
 
-### Phase 5: Multi-Project Ecosystem (Weeks 11-12)
+### Phase 6: Multi-Project Ecosystem (Week 12)
 
 **Goal:** Support multiple projects with cross-project dependencies.
 
-#### Week 11: Ecosystem Manager
+#### Week 12: Ecosystem Manager + Release
 - [ ] Build project discovery (scan directories for projects)
 - [ ] Implement cross-project dependency graph
 - [ ] Add ecosystem-wide search
-- [ ] Build project switching UI
-
-#### Week 12: Library Documentation + Release Prep
 - [ ] Add library doc embedding (Go stdlib, Python docs, etc.)
-- [ ] Implement doc update mechanism
-- [ ] Build library-aware context assembly
-- [ ] Add `teammate update docs` command
 - [ ] **Run final eval suite**
 - [ ] Write documentation
 - [ ] Prepare GitHub release
@@ -856,7 +926,15 @@ github.com/yozhni/teammate/
 - [x] SQLite WAL mode for crash safety
 - [x] Cross-platform PATH instructions in README
 
-### Phase 2 (Week 6) - NEXT
+### Phase 2 (Week 5) - NEXT
+- [ ] DocCollector interface implemented
+- [ ] MarkdownCollector extracts headings, code blocks, function refs
+- [ ] TestCollector maps tests to source functions
+- [ ] StalenessChecker detects missing tests and signature mismatches
+- [ ] `teammate check` CLI command works
+- [ ] Config flags for doc collection added
+
+### Phase 3 (Week 7)
 - [ ] MCP server works with Claude Code
 - [ ] MCP server works with Cursor
 - [ ] stdio and HTTP transports functional
@@ -888,12 +966,13 @@ github.com/yozhni/teammate/
 3. **Week 2:** ✅ Indexing + Search complete (Ollama, chromem-go, Bleve, hybrid search, backup, graph)
 4. **Week 3:** ✅ CLI complete (Cobra with all commands, config decoupling, backup hardening)
 5. **Week 4:** ✅ Polish + eval complete (tests, documentation, MCP preparation)
-6. **Week 5 (next):** MCP Server Core (mcp-go, tools, resources, prompts, stdio transport)
-7. **Week 6:** HTTP Transport + Polish (Streamable HTTP, session management, auth)
-8. **Week 7:** LLM Integration (Ollama client, prompt templates, context assembly)
-9. **Week 8:** Agent Logic (file references, verification, internet blocking)
-10. **Week 9-10:** VS Code Extension
-11. **Week 11-12:** Multi-Project Ecosystem
+6. **Week 5 (next):** Documentation Collection + Staleness Detection (Markdown, tests, `teammate check`)
+7. **Week 6:** MCP Server Core (mcp-go, tools, resources, prompts, stdio transport)
+8. **Week 7:** HTTP Transport + Polish (Streamable HTTP, session management, auth)
+9. **Week 8:** LLM Integration (Ollama client, prompt templates, context assembly)
+10. **Week 9:** Agent Logic (file references, verification, internet blocking)
+11. **Week 10-11:** VS Code Extension
+12. **Week 12:** Multi-Project Ecosystem + Release
 
 ---
 
