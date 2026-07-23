@@ -13,3 +13,9 @@
 - Run `govulncheck ./...` before releases
 - Use table-driven tests
 - Document exported types and functions
+
+## Git Rules
+
+- Never commit or push without explicit user request
+- Always ask before running `git commit` or `git push`
+- Show `git status` and `git diff` before committing when asked

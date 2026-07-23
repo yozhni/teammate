@@ -32,9 +32,9 @@ The parser meets the <10ms target for typical Go files (<50KB). For production u
 
 ## Commands
 ```bash
-# Run spike on a file
-./bin/spike <file.go>
+# Run benchmarks
+make bench
 
-# Run benchmark
-./bin/bench2
+# Run specific parser benchmarks
+go test -bench=BenchmarkParse -benchmem ./internal/parser/...
 ```

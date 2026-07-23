@@ -20,23 +20,28 @@ type BackupService interface {
 }
 
 type BackupManager struct {
-	indexPath  string
-	backupPath string
-	maxBackups int
-	copier     *FileCopier
-	validator  *SQLiteValidator
+	indexPath     string
+	backupPath    string
+	maxBackups    int
+	backupVersion string
+	copier        *FileCopier
+	validator     *SQLiteValidator
 }
 
-func NewBackupManager(indexPath, backupPath string, maxBackups int) *BackupManager {
+func NewBackupManager(indexPath, backupPath string, maxBackups int, backupVersion string) *BackupManager {
 	if maxBackups <= 0 {
 		maxBackups = 1
 	}
+	if backupVersion == "" {
+		backupVersion = "0.0.1"
+	}
 	return &BackupManager{
-		indexPath:  indexPath,
-		backupPath: backupPath,
-		maxBackups: maxBackups,
-		copier:     &FileCopier{},
-		validator:  &SQLiteValidator{},
+		indexPath:     indexPath,
+		backupPath:    backupPath,
+		maxBackups:    maxBackups,
+		backupVersion: backupVersion,
+		copier:        &FileCopier{},
+		validator:     &SQLiteValidator{},
 	}
 }
 
@@ -49,7 +54,7 @@ func (b *BackupManager) Backup() (string, error) {
 	if latest != "" {
 		prevManifest, err := ReadManifest(latest)
 		if err == nil && prevManifest != nil {
-			if !b.needsBackup(prevManifest) {
+			if prevManifest.Version == b.backupVersion && !b.needsBackup(prevManifest) {
 				return latest, nil
 			}
 		}
@@ -63,6 +68,7 @@ func (b *BackupManager) Backup() (string, error) {
 	}
 
 	manifest := &BackupManifest{
+		Version:    b.backupVersion,
 		Timestamp:  time.Now(),
 		Components: make(map[string]ComponentInfo),
 	}
@@ -79,8 +85,12 @@ func (b *BackupManager) Backup() (string, error) {
 		changed := latest == ""
 		if !changed {
 			prevManifest, _ := ReadManifest(latest)
-			if prev, ok := prevManifest.Components[name]; ok {
-				changed = !info.MTime.Equal(prev.MTime) || info.Size != prev.Size
+			if prevManifest != nil && prevManifest.Version == b.backupVersion {
+				if prev, ok := prevManifest.Components[name]; ok {
+					changed = !info.MTime.Equal(prev.MTime) || info.Size != prev.Size
+				} else {
+					changed = true
+				}
 			} else {
 				changed = true
 			}

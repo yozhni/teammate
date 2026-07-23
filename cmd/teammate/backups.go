@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 
 	"github.com/spf13/cobra"
-	"github.com/yozhni/teammate/internal/config"
 	"github.com/yozhni/teammate/internal/index"
 )
 
@@ -22,13 +21,12 @@ func newBackupsCmd() *cobra.Command {
 				return fmt.Errorf("load config: %w", err)
 			}
 
-			config.ResolveDefaults(cfg)
 			root, _ := os.Getwd()
 			absRoot, _ := filepath.Abs(root)
 			indexPath := filepath.Join(absRoot, cfg.Indexing.IndexPath)
 			backupPath := filepath.Join(absRoot, cfg.Indexing.BackupPath)
 
-			bm := index.NewBackupManager(indexPath, backupPath, cfg.Indexing.MaxBackups)
+			bm := index.NewBackupManager(indexPath, backupPath, cfg.Indexing.MaxBackups, cfg.Indexing.BackupVersion)
 
 			backups, err := bm.ListBackups()
 			if err != nil {

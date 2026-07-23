@@ -48,11 +48,11 @@ indexing:
 
   # Where to store the index files.
   # Default: ".teammate/index"
-  # index_path: ".teammate/index"
+  index_path: ".teammate/index"
 
   # Where to store backup files before re-indexing.
   # Default: ".teammate/backups"
-  # backup_path: ".teammate/backups"
+  backup_path: ".teammate/backups"
 
   # Maximum number of backups to keep.
   # Older backups are deleted when this limit is exceeded.
@@ -63,3 +63,9 @@ indexing:
   # Higher values give more weight to lower-ranked results.
   # Default: 60
   rrf_k: 60
+
+  # Backup format version.
+  # Increment when backup format changes to force new backups.
+  # Old backups with earlier versions are superseded.
+  # Default: "0.0.1"
+  backup_version: "0.0.1"

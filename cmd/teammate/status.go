@@ -31,8 +31,6 @@ func newStatusCmd() *cobra.Command {
 				absRoot = root
 			}
 
-			config.ResolveDefaults(cfg)
-
 			fmt.Println("Configuration:")
 			configPath := config.FindConfigFile(absRoot)
 			if configPath != "" {

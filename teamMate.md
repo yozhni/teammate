@@ -147,7 +147,7 @@ teammate/
 │   ├── llm/
 │   │   └── embed.go           # Ollama embed API client
 │   └── config/
-│       ├── config.go          # Config struct (YAML) with ResolveDefaults
+│       ├── config.go          # Config struct (YAML)
 │       ├── config.yaml        # Default config (documented)
 │       └── config_test.go     # Config tests
 ├── tests/
@@ -276,7 +276,7 @@ teammate/
 
 **Week 3 Results:**
 - CLI: 9 commands (root, index, search, graph, status, watch, backups, restore, help)
-- Config: Decoupled with `ResolveDefaults()`, all defaults documented in config.yaml
+- Config: Decoupled with defaults from embedded config.yaml
 - Backup: Delta detection, atomic restore, manifest.json per backup
 - BM25: Persisted index (was in-memory), Save() no-op, Close() added
 - SQLite: WAL mode enabled, checkpoint on open
@@ -292,7 +292,7 @@ teammate/
 - [x] Prepare for MCP server phase
 - [x] Investigate Google OKF (Open Knowledge Format) for knowledge export
 - [x] Backup system hardening (delta detection, atomic restore, manifest)
-- [x] Config decoupling (ResolveDefaults, constants, all defaults documented)
+- [x] Config decoupling (constants, all defaults documented)
 - [x] SQLite WAL mode for crash safety
 - [x] CLI tests with testhelper utilities
 
@@ -921,7 +921,7 @@ github.com/yozhni/teammate/
 - [x] Auto-detect project stack (via gotreesitter)
 - [x] Basic eval baseline established
 - [x] Full CLI with all commands (index, search, graph, status, watch, backups, restore)
-- [x] Config decoupling with ResolveDefaults()
+- [x] Config decoupling with defaults from embedded config.yaml
 - [x] Backup system with delta detection, atomic restore, manifest
 - [x] SQLite WAL mode for crash safety
 - [x] Cross-platform PATH instructions in README
@@ -934,23 +934,23 @@ github.com/yozhni/teammate/
 - [ ] `teammate check` CLI command works
 - [ ] Config flags for doc collection added
 
-### Phase 3 (Week 7)
+### Phase 3 (Week 7) - MCP Server
 - [ ] MCP server works with Claude Code
 - [ ] MCP server works with Cursor
 - [ ] stdio and HTTP transports functional
 - [ ] Full eval suite (20+ queries) passing
 
-### Phase 3 (Week 8)
+### Phase 4 (Week 9) - LLM Integration
 - [ ] LLM responses include accurate file references
 - [ ] No hallucinated functions/types
 - [ ] Works offline with no internet
 - [ ] Fallback model works on low-RAM machines
 
-### Phase 4 (Week 10)
+### Phase 5 (Week 11) - VS Code Extension
 - [ ] VS Code extension published
 - [ ] Cross-platform (macOS, Linux, Windows)
 
-### Phase 5 (Week 12)
+### Phase 6 (Week 12) - Multi-Project + Release
 - [ ] Support 5+ projects simultaneously
 - [ ] Cross-project dependency tracking
 - [ ] Library documentation embedded

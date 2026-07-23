@@ -36,8 +36,6 @@ func NewIndexer(cfg *config.Config) (*Indexer, error) {
 		return nil, fmt.Errorf("create vector store: %w", err)
 	}
 
-	config.ResolveDefaults(cfg)
-
 	indexPath := cfg.Indexing.IndexPath
 
 	bm25Path := filepath.Join(indexPath, "bm25")
@@ -54,7 +52,7 @@ func NewIndexer(cfg *config.Config) (*Indexer, error) {
 	p := parser.New()
 	cache := parser.NewTreeCache()
 
-	backup := NewBackupManager(indexPath, cfg.Indexing.BackupPath, cfg.Indexing.MaxBackups)
+	backup := NewBackupManager(indexPath, cfg.Indexing.BackupPath, cfg.Indexing.MaxBackups, cfg.Indexing.BackupVersion)
 
 	embedBatchSize := cfg.LLM.EmbedBatchSize
 	if embedBatchSize <= 0 {

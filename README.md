@@ -208,11 +208,14 @@ All values have sensible defaults — edit as needed.
 | `indexing.exclude` | `.git`, `vendor`, `node_modules` | Directories to skip during indexing |
 | `indexing.index_path` | `.teammate/index` | Where to store index files |
 | `indexing.backup_path` | `.teammate/backups` | Where to store backup files |
+| `indexing.max_backups` | `1` | Maximum number of backups to keep |
+| `indexing.backup_version` | `0.0.1` | Backup format version (increment to force new backups) |
 
 ### Why these defaults?
 
 - **`embed_timeout: 5m`** — Model cold start can take 30-60s on first run. Large projects (50+ chunks) may take minutes to embed.
 - **`embed_batch_size: 32`** — Balances request count vs. timeout risk. Ollama handles 32 embeddings quickly (~2-5s).
+- **`backup_version: 0.0.1`** — Increment this when backup format changes. Old backups with earlier versions are superseded automatically.
 
 ## Security
 

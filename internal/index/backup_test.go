@@ -24,7 +24,7 @@ func TestBackupManager_BackupAndRestore(t *testing.T) {
 	store.UpsertNode(&graph.Node{Name: "test", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1})
 	store.Close()
 
-	bm := NewBackupManager(indexPath, backupPath, 1)
+	bm := NewBackupManager(indexPath, backupPath, 1, "0.0.1")
 
 	backupDir, err := bm.Backup()
 	if err != nil {
@@ -79,7 +79,7 @@ func TestBackupManager_ListBackups(t *testing.T) {
 	store.UpsertNode(&graph.Node{Name: "v1", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1})
 	store.Close()
 
-	bm := NewBackupManager(indexPath, backupPath, 1)
+	bm := NewBackupManager(indexPath, backupPath, 1, "0.0.1")
 
 	bm.Backup()
 	time.Sleep(1100 * time.Millisecond)
@@ -107,7 +107,7 @@ func TestBackupManager_Cleanup(t *testing.T) {
 
 	os.MkdirAll(indexPath, 0755)
 
-	bm := NewBackupManager(indexPath, backupPath, 1)
+	bm := NewBackupManager(indexPath, backupPath, 1, "0.0.1")
 
 	for i := 0; i < 5; i++ {
 		graphDB := filepath.Join(indexPath, "graph.db")
@@ -136,7 +136,7 @@ func TestBackupManager_DeltaDetection(t *testing.T) {
 	store.UpsertNode(&graph.Node{Name: "test", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1})
 	store.Close()
 
-	bm := NewBackupManager(indexPath, backupPath, 1)
+	bm := NewBackupManager(indexPath, backupPath, 1, "0.0.1")
 
 	backupDir1, err := bm.Backup()
 	if err != nil {
@@ -169,7 +169,7 @@ func TestBackupManager_DeltaAfterChange(t *testing.T) {
 	store.UpsertNode(&graph.Node{Name: "v1", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1})
 	store.Close()
 
-	bm := NewBackupManager(indexPath, backupPath, 1)
+	bm := NewBackupManager(indexPath, backupPath, 1, "0.0.1")
 
 	bm.Backup()
 	time.Sleep(1100 * time.Millisecond)
@@ -205,7 +205,7 @@ func TestBackupManager_RestoreSecurityCheck(t *testing.T) {
 	backupPath := filepath.Join(dir, "backups")
 
 	os.MkdirAll(indexPath, 0755)
-	bm := NewBackupManager(indexPath, backupPath, 1)
+	bm := NewBackupManager(indexPath, backupPath, 1, "0.0.1")
 
 	err := bm.Restore("/tmp/evil-path")
 	if err == nil {
@@ -227,7 +227,7 @@ func TestBackupManager_RestorePreservesComponents(t *testing.T) {
 	os.MkdirAll(filepath.Join(indexPath, "bm25"), 0755)
 	os.WriteFile(filepath.Join(indexPath, "bm25", "index_meta"), []byte("bm25-data"), 0644)
 
-	bm := NewBackupManager(indexPath, backupPath, 1)
+	bm := NewBackupManager(indexPath, backupPath, 1, "0.0.1")
 	backupDir, err := bm.Backup()
 	if err != nil {
 		t.Fatalf("Backup() error: %v", err)
@@ -269,7 +269,7 @@ func TestBackupManager_LatestBackup_NoBackups(t *testing.T) {
 	backupPath := filepath.Join(dir, "backups")
 
 	os.MkdirAll(indexPath, 0755)
-	bm := NewBackupManager(indexPath, backupPath, 1)
+	bm := NewBackupManager(indexPath, backupPath, 1, "0.0.1")
 
 	_, err := bm.LatestBackup()
 	if err == nil {
@@ -283,7 +283,7 @@ func TestBackupManager_ListBackups_Empty(t *testing.T) {
 	backupPath := filepath.Join(dir, "backups")
 
 	os.MkdirAll(indexPath, 0755)
-	bm := NewBackupManager(indexPath, backupPath, 1)
+	bm := NewBackupManager(indexPath, backupPath, 1, "0.0.1")
 
 	backups, err := bm.ListBackups()
 	if err != nil {
@@ -291,5 +291,132 @@ func TestBackupManager_ListBackups_Empty(t *testing.T) {
 	}
 	if len(backups) != 0 {
 		t.Errorf("expected 0 backups, got %d", len(backups))
+	}
+}
+
+func TestBackupManager_BackupWithNoManifest(t *testing.T) {
+	dir := t.TempDir()
+	indexPath := filepath.Join(dir, "index")
+	backupPath := filepath.Join(dir, "backups")
+
+	os.MkdirAll(indexPath, 0755)
+	graphDB := filepath.Join(indexPath, "graph.db")
+	store, _ := graph.NewStore(graphDB)
+	store.UpsertNode(&graph.Node{Name: "test", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1})
+	store.Close()
+
+	bm := NewBackupManager(indexPath, backupPath, 1, "0.0.1")
+
+	// Create an old backup WITHOUT manifest.json
+	oldBackup := filepath.Join(backupPath, "20260101-000000")
+	os.MkdirAll(oldBackup, 0755)
+	os.WriteFile(filepath.Join(oldBackup, "graph.db"), []byte("old-data"), 0644)
+
+	// Backup should NOT panic, should create new backup
+	backupDir, err := bm.Backup()
+	if err != nil {
+		t.Fatalf("Backup() error: %v", err)
+	}
+
+	if backupDir == oldBackup {
+		t.Error("expected new backup, not the old one without manifest")
+	}
+
+	// Verify new backup has manifest with version
+	manifest, err := ReadManifest(backupDir)
+	if err != nil {
+		t.Fatalf("ReadManifest() error: %v", err)
+	}
+	if manifest == nil {
+		t.Fatal("manifest is nil")
+	}
+	if manifest.Version != "0.0.1" {
+		t.Errorf("expected version '0.0.1', got '%s'", manifest.Version)
+	}
+}
+
+func TestBackupManager_BackupWithOldVersion(t *testing.T) {
+	dir := t.TempDir()
+	indexPath := filepath.Join(dir, "index")
+	backupPath := filepath.Join(dir, "backups")
+
+	os.MkdirAll(indexPath, 0755)
+	graphDB := filepath.Join(indexPath, "graph.db")
+	store, _ := graph.NewStore(graphDB)
+	store.UpsertNode(&graph.Node{Name: "v1", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1})
+	store.Close()
+
+	bm := NewBackupManager(indexPath, backupPath, 1, "0.0.1")
+
+	// Create a backup with old version (0.0.0)
+	oldBackup := filepath.Join(backupPath, "20260101-000000")
+	os.MkdirAll(oldBackup, 0755)
+	os.WriteFile(filepath.Join(oldBackup, "graph.db"), []byte("old-data"), 0644)
+	oldManifest := &BackupManifest{
+		Version:    "0.0.0",
+		Components: make(map[string]ComponentInfo),
+	}
+	oldManifest.Components["graph.db"] = ComponentInfo{
+		Size:     8,
+		MTime:    time.Now(),
+		BackedUp: true,
+		IsDir:    false,
+	}
+	WriteManifest(oldBackup, oldManifest)
+
+	// Modify the index
+	os.Remove(graphDB)
+	store2, _ := graph.NewStore(graphDB)
+	store2.UpsertNode(&graph.Node{Name: "v2", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1})
+	store2.Close()
+
+	// Backup should create new backup (old version ignored)
+	backupDir, err := bm.Backup()
+	if err != nil {
+		t.Fatalf("Backup() error: %v", err)
+	}
+
+	if backupDir == oldBackup {
+		t.Error("expected new backup, not the old version 0 backup")
+	}
+
+	// Verify new backup has correct version
+	manifest, _ := ReadManifest(backupDir)
+	if manifest == nil {
+		t.Fatal("manifest is nil")
+	}
+	if manifest.Version != "0.0.1" {
+		t.Errorf("expected version '0.0.1', got '%s'", manifest.Version)
+	}
+}
+
+func TestBackupManager_BackupWithCurrentVersionNoChange(t *testing.T) {
+	dir := t.TempDir()
+	indexPath := filepath.Join(dir, "index")
+	backupPath := filepath.Join(dir, "backups")
+
+	os.MkdirAll(indexPath, 0755)
+	graphDB := filepath.Join(indexPath, "graph.db")
+	store, _ := graph.NewStore(graphDB)
+	store.UpsertNode(&graph.Node{Name: "test", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1})
+	store.Close()
+
+	bm := NewBackupManager(indexPath, backupPath, 1, "0.0.1")
+
+	// First backup
+	backupDir1, err := bm.Backup()
+	if err != nil {
+		t.Fatalf("first Backup() error: %v", err)
+	}
+
+	// Second backup (nothing changed)
+	backupDir2, err := bm.Backup()
+	if err != nil {
+		t.Fatalf("second Backup() error: %v", err)
+	}
+
+	// Should return same backup (no new backup created)
+	if backupDir1 != backupDir2 {
+		t.Errorf("expected same backup when nothing changed, got %s and %s", backupDir1, backupDir2)
 	}
 }

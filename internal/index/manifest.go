@@ -9,6 +9,7 @@ import (
 )
 
 type BackupManifest struct {
+	Version    string                 `json:"version"`
 	Timestamp  time.Time                `json:"timestamp"`
 	Components map[string]ComponentInfo `json:"components"`
 }

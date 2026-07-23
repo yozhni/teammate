@@ -1,5 +1,7 @@
 # Week 0, Day 1-2: AST Parsing Spike Results
 
+> **Historical:** This spike was completed in Week 0. All "What Needs Work" items have been addressed.
+
 ## Target
 - Parse a 500-line Go file
 - Extract functions, types, imports
@@ -22,20 +24,29 @@
 - Variables: var declarations
 
 ## What Needs Work
-- Import extraction: split into individual imports
-- Variable names: extract all names from var blocks
-- Error recovery: handle malformed files gracefully
+- ~~Import extraction: split into individual imports~~ ✅ Done (Week 1)
+- ~~Variable names: extract all names from var blocks~~ ✅ Done (Week 1)
+- ~~Error recovery: handle malformed files gracefully~~ ✅ Done (Week 1)
 
 ## Files
 ```
 internal/parser/
-├── treesitter.go    # Parser wrapper
-├── chunker.go       # AST extraction
+├── treesitter.go    # Parser wrapper (multi-language)
+├── chunker.go       # Heuristic AST extraction
+├── cache.go         # Tree cache with LRU eviction
+├── config.go        # Parser config (thresholds)
+├── references.go    # Reference extraction (calls, imports, types)
 └── parser_test.go   # Benchmarks
 ```
 
 ## Run It
 ```bash
-go build -o bin/spike ./cmd/spike/
-./bin/spike <file.go>
+# Build CLI
+make build-cli
+
+# Run index
+./teammate index .
+
+# Run tests
+make test
 ```

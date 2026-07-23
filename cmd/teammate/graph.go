@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 
 	"github.com/spf13/cobra"
-	"github.com/yozhni/teammate/internal/config"
 	"github.com/yozhni/teammate/internal/index"
 )
 
@@ -31,7 +30,6 @@ func newGraphCmd() *cobra.Command {
 				return fmt.Errorf("load config: %w", err)
 			}
 
-			config.ResolveDefaults(cfg)
 			absRoot, _ := filepath.Abs(root)
 			cfg.Indexing.IndexPath = filepath.Join(absRoot, cfg.Indexing.IndexPath)
 

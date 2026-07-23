@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 
 	"github.com/spf13/cobra"
-	"github.com/yozhni/teammate/internal/config"
 	"github.com/yozhni/teammate/internal/index"
 	"github.com/yozhni/teammate/internal/parser"
 )
@@ -37,7 +36,6 @@ func newIndexCmd() *cobra.Command {
 				return fmt.Errorf("resolve path: %w", err)
 			}
 
-			config.ResolveDefaults(cfg)
 			cfg.Indexing.IndexPath = filepath.Join(absRoot, cfg.Indexing.IndexPath)
 			cfg.Indexing.BackupPath = filepath.Join(absRoot, cfg.Indexing.BackupPath)
 
