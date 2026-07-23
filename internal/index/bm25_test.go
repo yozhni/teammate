@@ -2,11 +2,13 @@ package index
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 )
 
 func TestBleveIndex_AddAndQuery(t *testing.T) {
-	idx, err := NewBleveIndex()
+	path := filepath.Join(t.TempDir(), "bm25")
+	idx, err := NewBleveIndex(path)
 	if err != nil {
 		t.Fatalf("NewBleveIndex() error: %v", err)
 	}
@@ -49,7 +51,8 @@ func TestBleveIndex_AddAndQuery(t *testing.T) {
 }
 
 func TestBleveIndex_EmptyQuery(t *testing.T) {
-	idx, err := NewBleveIndex()
+	path := filepath.Join(t.TempDir(), "bm25")
+	idx, err := NewBleveIndex(path)
 	if err != nil {
 		t.Fatalf("NewBleveIndex() error: %v", err)
 	}
@@ -61,5 +64,61 @@ func TestBleveIndex_EmptyQuery(t *testing.T) {
 
 	if len(results) != 0 {
 		t.Errorf("expected 0 results, got %d", len(results))
+	}
+}
+
+func TestBleveIndex_PersistAndReload(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "bm25")
+
+	idx, err := NewBleveIndex(path)
+	if err != nil {
+		t.Fatalf("NewBleveIndex() error: %v", err)
+	}
+
+	err = idx.Add(context.Background(), "doc1", "func Login(user string) error { return nil }", map[string]string{
+		"file_path": "auth.go", "chunk_type": "function", "chunk_name": "Login",
+	})
+	if err != nil {
+		t.Fatalf("Add() error: %v", err)
+	}
+
+	idx.Close()
+
+	idx2, err := NewBleveIndex(path)
+	if err != nil {
+		t.Fatalf("NewBleveIndex() reload error: %v", err)
+	}
+	defer idx2.Close()
+
+	results, err := idx2.Query(context.Background(), "Login", 2)
+	if err != nil {
+		t.Fatalf("Query() error: %v", err)
+	}
+
+	if len(results) != 1 {
+		t.Fatalf("expected 1 result after reload, got %d", len(results))
+	}
+
+	if results[0].ChunkName != "Login" {
+		t.Errorf("expected Login, got %s", results[0].ChunkName)
+	}
+}
+
+func TestBleveIndex_LoadNonExistent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "nonexistent", "bm25")
+	idx, err := NewBleveIndex(path)
+	if err != nil {
+		t.Fatalf("NewBleveIndex() error: %v", err)
+	}
+	defer idx.Close()
+
+	results, err := idx.Query(context.Background(), "anything", 5)
+	if err != nil {
+		t.Fatalf("Query() error: %v", err)
+	}
+
+	if len(results) != 0 {
+		t.Errorf("expected 0 results from fresh index, got %d", len(results))
 	}
 }

@@ -63,6 +63,8 @@ func NewStore(dbPath string) (*Store, error) {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
 
+	db.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
+
 	store := &Store{db: db}
 	if err := store.migrate(); err != nil {
 		db.Close()

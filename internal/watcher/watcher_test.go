@@ -1,0 +1,235 @@
+package watcher
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+)
+
+func TestShouldHandle(t *testing.T) {
+	tests := []struct {
+		name     string
+		path     string
+		expected bool
+	}{
+		{"go file", "main.go", true},
+		{"python file", "script.py", true},
+		{"javascript file", "app.js", true},
+		{"typescript file", "index.ts", true},
+		{"rust file", "lib.rs", true},
+		{"java file", "Main.java", true},
+		{"text file", "readme.txt", false},
+		{"markdown file", "doc.md", false},
+		{"go file in git", ".git/main.go", false},
+		{"go file in vendor", "vendor/github.com/foo.go", false},
+		{"go file in node_modules", "node_modules/pkg/index.js", false},
+		{"test file", "main_test.go", true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := shouldHandle(tt.path)
+			if result != tt.expected {
+				t.Errorf("shouldHandle(%q) = %v, want %v", tt.path, result, tt.expected)
+			}
+		})
+	}
+}
+
+func TestDebounceGroupsEvents(t *testing.T) {
+	dir := t.TempDir()
+
+	w, err := New(dir, 100*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.watcher.Close()
+
+	var (
+		mu      sync.Mutex
+		count   int
+		handler = func(path string) {
+			mu.Lock()
+			count++
+			mu.Unlock()
+		}
+	)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	go w.Watch(ctx, handler)
+
+	time.Sleep(50 * time.Millisecond)
+
+	for i := 0; i < 5; i++ {
+		os.WriteFile(filepath.Join(dir, "test.go"), []byte("package main"), 0644)
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	time.Sleep(300 * time.Millisecond)
+
+	mu.Lock()
+	if count != 1 {
+		t.Errorf("expected 1 handler call, got %d", count)
+	}
+	mu.Unlock()
+}
+
+func TestDebounceResetsTimer(t *testing.T) {
+	dir := t.TempDir()
+
+	w, err := New(dir, 100*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.watcher.Close()
+
+	var (
+		mu      sync.Mutex
+		count   int
+		handler = func(path string) {
+			mu.Lock()
+			count++
+			mu.Unlock()
+		}
+	)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	go w.Watch(ctx, handler)
+
+	time.Sleep(50 * time.Millisecond)
+
+	os.WriteFile(filepath.Join(dir, "test.go"), []byte("package main"), 0644)
+	time.Sleep(80 * time.Millisecond)
+
+	os.WriteFile(filepath.Join(dir, "test.go"), []byte("package main\n// updated"), 0644)
+	time.Sleep(300 * time.Millisecond)
+
+	mu.Lock()
+	if count != 1 {
+		t.Errorf("expected 1 handler call, got %d", count)
+	}
+	mu.Unlock()
+}
+
+func TestExcludedDirsIgnored(t *testing.T) {
+	dir := t.TempDir()
+
+	gitDir := filepath.Join(dir, ".git")
+	os.Mkdir(gitDir, 0755)
+
+	vendorDir := filepath.Join(dir, "vendor")
+	os.Mkdir(vendorDir, 0755)
+
+	w, err := New(dir, 50*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.watcher.Close()
+
+	var (
+		mu      sync.Mutex
+		count   int
+		handler = func(path string) {
+			mu.Lock()
+			count++
+			mu.Unlock()
+		}
+	)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	go w.Watch(ctx, handler)
+
+	time.Sleep(50 * time.Millisecond)
+
+	os.WriteFile(filepath.Join(gitDir, "config.go"), []byte("package git"), 0644)
+	os.WriteFile(filepath.Join(vendorDir, "lib.go"), []byte("package vendor"), 0644)
+
+	time.Sleep(200 * time.Millisecond)
+
+	mu.Lock()
+	if count != 0 {
+		t.Errorf("expected 0 handler calls for excluded dirs, got %d", count)
+	}
+	mu.Unlock()
+}
+
+func TestContextCancellation(t *testing.T) {
+	dir := t.TempDir()
+
+	w, err := New(dir, 50*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.watcher.Close()
+
+	handler := func(path string) {}
+
+	ctx, cancel := context.WithCancel(context.Background())
+
+	done := make(chan error)
+	go func() {
+		done <- w.Watch(ctx, handler)
+	}()
+
+	time.Sleep(50 * time.Millisecond)
+
+	cancel()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("expected nil error, got %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Watch did not return after context cancellation")
+	}
+}
+
+func TestSupportedExtensions(t *testing.T) {
+	dir := t.TempDir()
+
+	w, err := New(dir, 50*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.watcher.Close()
+
+	var (
+		mu      sync.Mutex
+		paths   []string
+		handler = func(path string) {
+			mu.Lock()
+			paths = append(paths, path)
+			mu.Unlock()
+		}
+	)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	go w.Watch(ctx, handler)
+
+	time.Sleep(50 * time.Millisecond)
+
+	os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main"), 0644)
+	os.WriteFile(filepath.Join(dir, "script.py"), []byte("print('hello')"), 0644)
+	os.WriteFile(filepath.Join(dir, "app.js"), []byte("console.log('hello')"), 0644)
+	os.WriteFile(filepath.Join(dir, "readme.txt"), []byte("# Hello"), 0644)
+
+	time.Sleep(200 * time.Millisecond)
+
+	mu.Lock()
+	if len(paths) != 3 {
+		t.Errorf("expected 3 handler calls for supported extensions, got %d", len(paths))
+	}
+	mu.Unlock()
+}

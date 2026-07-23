@@ -1,0 +1,66 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/spf13/cobra"
+	"github.com/yozhni/teammate/internal/index"
+	"github.com/yozhni/teammate/internal/parser"
+	"github.com/yozhni/teammate/internal/watcher"
+)
+
+func newWatchCmd() *cobra.Command {
+	var debounce time.Duration
+
+	cmd := &cobra.Command{
+		Use:   "watch [path]",
+		Short: "Watch for file changes and re-index automatically",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			root := "."
+			if len(args) > 0 {
+				root = args[0]
+			}
+
+			cleanPath, err := parser.ValidatePath(root)
+			if err != nil {
+				return fmt.Errorf("invalid path: %w", err)
+			}
+
+			cfg, err := loadConfig()
+			if err != nil {
+				return fmt.Errorf("load config: %w", err)
+			}
+
+			idx, err := index.NewIndexer(cfg)
+			if err != nil {
+				return fmt.Errorf("create indexer: %w", err)
+			}
+			defer idx.Close()
+
+			absRoot, err := filepath.Abs(cleanPath)
+			if err != nil {
+				return fmt.Errorf("resolve path: %w", err)
+			}
+
+			fmt.Fprintf(os.Stderr, "Watching %s (debounce: %s)...\n", absRoot, debounce)
+
+			w, err := watcher.New(absRoot, debounce)
+			if err != nil {
+				return fmt.Errorf("create watcher: %w", err)
+			}
+
+			return w.Watch(cmd.Context(), func(path string) {
+				fmt.Fprintf(os.Stderr, "Change detected: %s\n", path)
+				fmt.Fprintf(os.Stderr, "Re-indexing %s...\n", path)
+			})
+		},
+	}
+
+	cmd.Flags().DurationVar(&debounce, "debounce", 500*time.Millisecond, "debounce duration for file changes")
+
+	return cmd
+}

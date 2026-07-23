@@ -1,4 +1,4 @@
-.PHONY: test unit integration integration-indexer bench spike multi-spike clean build
+.PHONY: test unit integration integration-indexer bench spike multi-spike clean build build-cli
 
 test:
 	@echo "Running all tests..."
@@ -37,6 +37,10 @@ multi-spike: build
 build:
 	@echo "Building..."
 	go build -o bin/spike ./cmd/spike/
+
+build-cli:
+	@echo "Building teammate..."
+	go build -o bin/teammate ./cmd/teammate/
 
 clean:
 	@echo "Cleaning..."

@@ -357,3 +357,31 @@ func TestStore_UpsertNode_PreventsDuplicates(t *testing.T) {
 		t.Errorf("expected 1 node, got %d", stats.NodeCount)
 	}
 }
+
+func TestStore_WALCheckpoint(t *testing.T) {
+	tmpDir := t.TempDir()
+	dbPath := filepath.Join(tmpDir, "test.db")
+
+	store, err := NewStore(dbPath)
+	if err != nil {
+		t.Fatalf("NewStore failed: %v", err)
+	}
+
+	store.UpsertNode(&Node{Name: "func1", Kind: NodeFunction, FilePath: "a.go", StartLine: 1, EndLine: 10})
+	store.Close()
+
+	store2, err := NewStore(dbPath)
+	if err != nil {
+		t.Fatalf("NewStore (reopen) failed: %v", err)
+	}
+	defer store2.Close()
+
+	stats, err := store2.GetStats()
+	if err != nil {
+		t.Fatalf("GetStats failed: %v", err)
+	}
+
+	if stats.NodeCount != 1 {
+		t.Errorf("expected 1 node after reopen, got %d", stats.NodeCount)
+	}
+}

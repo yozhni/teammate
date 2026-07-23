@@ -14,8 +14,9 @@ import (
 type BM25Index interface {
 	Add(ctx context.Context, id string, text string, metadoc map[string]string) error
 	Query(ctx context.Context, queryStr string, topK int) ([]Result, error)
-	Save(path string) error
-	Load(path string) error
+	Save(path string) (*BleveIndex, error)
+	Load(path string) (*BleveIndex, error)
+	Close() error
 }
 
 type BleveIndex struct {
@@ -46,15 +47,24 @@ func expandQuery(queryStr string) string {
 	return strings.Join(expanded, " ")
 }
 
-func NewBleveIndex() (*BleveIndex, error) {
+func NewBleveIndex(path string) (*BleveIndex, error) {
 	mapping := bleve.NewIndexMapping()
 	mapping.DefaultAnalyzer = "en"
 
-	index, err := bleve.NewMemOnly(mapping)
-	if err != nil {
-		return nil, fmt.Errorf("create index: %w", err)
+	var index bleve.Index
+	var err error
+	if _, statErr := os.Stat(path); statErr == nil {
+		index, err = bleve.Open(path)
+	} else {
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			return nil, fmt.Errorf("create bm25 dir: %w", err)
+		}
+		index, err = bleve.New(path, mapping)
 	}
-	return &BleveIndex{index: index}, nil
+	if err != nil {
+		return nil, fmt.Errorf("create bm25 index: %w", err)
+	}
+	return &BleveIndex{index: index, path: path}, nil
 }
 
 func (b *BleveIndex) Add(ctx context.Context, id string, text string, metadoc map[string]string) error {
@@ -98,27 +108,26 @@ func (b *BleveIndex) Query(ctx context.Context, queryStr string, topK int) ([]Re
 	return results, nil
 }
 
-func (b *BleveIndex) Save(path string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return fmt.Errorf("create dir: %w", err)
-	}
-	return b.index.Close()
+func (b *BleveIndex) Save(path string) (*BleveIndex, error) {
+	return b, nil
 }
 
 func (b *BleveIndex) Close() error {
 	return b.index.Close()
 }
 
-func (b *BleveIndex) Load(path string) error {
+func (b *BleveIndex) Load(path string) (*BleveIndex, error) {
 	if _, err := os.Stat(path); os.IsNotExist(err) {
-		return nil
+		return b, nil
 	}
+	b.index.Close()
 	index, err := bleve.Open(path)
 	if err != nil {
-		return fmt.Errorf("open index: %w", err)
+		return nil, fmt.Errorf("open index: %w", err)
 	}
 	b.index = index
-	return nil
+	b.path = path
+	return b, nil
 }
 
 func fieldString(fields map[string]interface{}, key string) string {

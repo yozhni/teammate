@@ -53,3 +53,8 @@ indexing:
   # Where to store backup files before re-indexing.
   # Default: ".teammate/backups"
   # backup_path: ".teammate/backups"
+
+  # Maximum number of backups to keep.
+  # Older backups are deleted when this limit is exceeded.
+  # Default: 3
+  # max_backups: 3

@@ -1,6 +1,7 @@
 # Binaries
 bin/
 *.exe
+teammate
 
 # Test data (cloned on-demand, not committed)
 testdata/projects/

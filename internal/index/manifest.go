@@ -1,0 +1,58 @@
+package index
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+type BackupManifest struct {
+	Timestamp  time.Time                `json:"timestamp"`
+	Components map[string]ComponentInfo `json:"components"`
+}
+
+type ComponentInfo struct {
+	Size     int64     `json:"size_bytes"`
+	MTime    time.Time `json:"mtime"`
+	BackedUp bool      `json:"backed_up"`
+	IsDir    bool      `json:"is_dir"`
+}
+
+func WriteManifest(backupDir string, manifest *BackupManifest) error {
+	data, err := json.MarshalIndent(manifest, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal manifest: %w", err)
+	}
+	path := filepath.Join(backupDir, "manifest.json")
+	return os.WriteFile(path, data, 0644)
+}
+
+func ReadManifest(backupDir string) (*BackupManifest, error) {
+	path := filepath.Join(backupDir, "manifest.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("read manifest: %w", err)
+	}
+	var m BackupManifest
+	if err := json.Unmarshal(data, &m); err != nil {
+		return nil, fmt.Errorf("parse manifest: %w", err)
+	}
+	return &m, nil
+}
+
+func componentInfo(path string) (ComponentInfo, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return ComponentInfo{}, err
+	}
+	return ComponentInfo{
+		Size:  info.Size(),
+		MTime: info.ModTime(),
+		IsDir: info.IsDir(),
+	}, nil
+}

@@ -43,7 +43,17 @@ func NewIndexer(cfg *config.Config) (*Indexer, error) {
 		return nil, fmt.Errorf("create vector store: %w", err)
 	}
 
-	bm25, err := NewBleveIndex()
+	indexPath := cfg.Indexing.IndexPath
+	if indexPath == "" {
+		indexPath = defaultIndexPath
+	}
+	backupPath := cfg.Indexing.BackupPath
+	if backupPath == "" {
+		backupPath = defaultBackupPath
+	}
+
+	bm25Path := filepath.Join(indexPath, "bm25")
+	bm25, err := NewBleveIndex(bm25Path)
 	if err != nil {
 		return nil, fmt.Errorf("create bm25 index: %w", err)
 	}
@@ -56,15 +66,11 @@ func NewIndexer(cfg *config.Config) (*Indexer, error) {
 	p := parser.New()
 	cache := parser.NewTreeCache()
 
-	indexPath := cfg.Indexing.IndexPath
-	if indexPath == "" {
-		indexPath = defaultIndexPath
+	maxBackups := cfg.Indexing.MaxBackups
+	if maxBackups <= 0 {
+		maxBackups = defaultMaxBackups
 	}
-	backupPath := cfg.Indexing.BackupPath
-	if backupPath == "" {
-		backupPath = defaultBackupPath
-	}
-	backup := NewBackupManager(indexPath, backupPath, defaultMaxBackups)
+	backup := NewBackupManager(indexPath, backupPath, maxBackups)
 
 	embedBatchSize := cfg.LLM.EmbedBatchSize
 	if embedBatchSize <= 0 {
@@ -243,9 +249,11 @@ func (idx *Indexer) Save() error {
 		return fmt.Errorf("save vector store: %w", err)
 	}
 
-	if err := idx.bm25.Save(bm25Path); err != nil {
+	newBM25, err := idx.bm25.Save(bm25Path)
+	if err != nil {
 		return fmt.Errorf("save bm25 index: %w", err)
 	}
+	idx.bm25 = newBM25
 
 	return nil
 }
@@ -258,18 +266,28 @@ func (idx *Indexer) Load() error {
 		return fmt.Errorf("load vector store: %w", err)
 	}
 
-	if err := idx.bm25.Load(bm25Path); err != nil {
+	newBM25, err := idx.bm25.Load(bm25Path)
+	if err != nil {
 		return fmt.Errorf("load bm25 index: %w", err)
 	}
+	idx.bm25 = newBM25
 
 	return nil
 }
 
 func (idx *Indexer) Close() error {
-	if idx.graphStore != nil {
-		return idx.graphStore.Close()
+	var firstErr error
+	if idx.bm25 != nil {
+		if err := idx.bm25.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
 	}
-	return nil
+	if idx.graphStore != nil {
+		if err := idx.graphStore.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
 }
 
 func (idx *Indexer) GraphQuery() *graph.Query {

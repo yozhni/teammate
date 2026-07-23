@@ -65,6 +65,11 @@ type IndexingConfig struct {
 	// BackupPath is where to store backup files before re-indexing.
 	// Default: ".teammate/backups"
 	BackupPath string `yaml:"backup_path"`
+
+	// MaxBackups is the maximum number of backups to keep.
+	// Older backups are deleted when this limit is exceeded.
+	// Default: 3
+	MaxBackups int `yaml:"max_backups"`
 }
 
 // DefaultConfig returns the embedded default configuration.

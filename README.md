@@ -56,16 +56,32 @@ teammate search "authentication logic"
 teammate query "where is the database connection?"
 ```
 
+## Running the CLI
+
+Ensure Go is in your PATH:
+
+- **macOS/Linux (Brew):** `eval "$(/opt/homebrew/bin/brew shellenv)"` — add to `~/.zshrc` or `~/.bashrc`
+- **macOS/Linux (manual):** `export PATH=$PATH:$(go env GOPATH)/bin`
+- **Windows (PowerShell):** `$env:Path += ";$(go env GOPATH)\bin"`
+
+Build and run:
+
+```bash
+make build-cli
+./teammate --help
+```
+
 ## CLI Commands
 
 | Command | Description |
 |---------|-------------|
-| `teammate init` | Initialize a new project |
 | `teammate index .` | Index the current directory |
-| `teammate query "..."` | Ask a question about your code |
 | `teammate search "..."` | Search for code by natural language |
+| `teammate graph <func>` | Show callers, callees, and implementations of a function |
+| `teammate status` | Show index status and config |
 | `teammate watch` | Watch for file changes and re-index |
-| `teammate serve` | Start MCP server |
+| `teammate backups` | List backups |
+| `teammate restore [timestamp]` | Restore index from a specific backup (latest if omitted) |
 
 ## Architecture
 
