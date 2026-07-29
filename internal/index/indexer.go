@@ -25,6 +25,7 @@ type Indexer struct {
 	backup       BackupService
 	indexPath    string
 	rrfK         int
+	codeWeight   float64
 	embedBatchSize int
 	graphStore   *graph.Store
 	graphBuilder *graph.Builder
@@ -81,6 +82,7 @@ func NewIndexer(cfg *config.Config) (*Indexer, error) {
 		backup:         backup,
 		indexPath:      indexPath,
 		rrfK:           cfg.Indexing.RRFK,
+		codeWeight:     cfg.Ranking.CodeWeight,
 		embedBatchSize: embedBatchSize,
 		graphStore:     graphStore,
 		graphBuilder:   graphBuilder,
@@ -273,7 +275,7 @@ func (idx *Indexer) Search(ctx context.Context, query string, topK int) ([]Resul
 		return nil, fmt.Errorf("embed query: %w", err)
 	}
 
-	searcher := NewHybridSearcher(idx.vector, idx.bm25, idx.rrfK)
+	searcher := NewHybridSearcher(idx.vector, idx.bm25, idx.rrfK, idx.codeWeight)
 	return searcher.Search(ctx, query, embeddings[0], topK)
 }
 

@@ -32,16 +32,10 @@ ollama pull hf.co/awhiteside/CodeRankEmbed-Q8_0-GGUF:Q8_0
 ### Install TeamMate
 
 ```bash
-go install github.com/yozhni/teammate/cmd/spike@latest
+go install github.com/yozhni/teammate/cmd/teammate@latest
 ```
 
-Or build from source:
-
-```bash
-git clone https://github.com/yozhni/teammate.git
-cd teammate
-make build
-```
+This installs the `teammate` binary to `$GOPATH/bin` which is in your PATH by default.
 
 ## Quick Start
 
@@ -82,6 +76,7 @@ make build-cli
 | `teammate watch` | Watch for file changes and re-index |
 | `teammate backups` | List backups |
 | `teammate restore [timestamp]` | Restore index from a specific backup (latest if omitted) |
+| `teammate serve` | Start MCP server for LLM integration (stdio) |
 
 ## Architecture
 
@@ -166,6 +161,54 @@ Supported documentation types:
 - **Dependencies** — package names, versions from go.mod, package.json, pom.xml
 - **Tests** — test-to-source function mapping
 
+## MCP Server
+
+TeamMate includes an MCP (Model Context Protocol) server that exposes search, graph, and project data to LLM applications.
+
+### Start the MCP server
+
+```bash
+# Index your project first
+teammate index .
+
+# Start MCP server (stdio mode)
+teammate serve
+```
+
+### Available Tools
+
+| Tool | Description |
+|------|-------------|
+| `search` | Search indexed code and documentation by natural language |
+| `find_definition` | Find where a function, type, or variable is defined |
+| `find_references` | Find all usages/references of a function, type, or variable |
+| `search_nodes` | Search functions and types by name pattern |
+| `read_file` | Read file content with optional line range |
+| `list_files` | List project files, optionally filtered by extension |
+| `get_structure` | Get AST structure of a file (functions, types, imports) |
+| `get_callers` | Find all functions that call a given function |
+| `get_callees` | Find all functions that a given function calls |
+| `get_implementors` | Find all types that implement a given interface |
+| `get_dependencies` | Get package dependencies (all, external, or internal) |
+| `get_node_context` | Get full context for a function: callers + callees |
+| `status` | Get project index statistics |
+
+### Available Resources
+
+| Resource | Description |
+|----------|-------------|
+| `project://info` | Project metadata and index statistics |
+| `project://graph` | Full dependency graph as JSON |
+| `project://search/{query}` | Search results for a query |
+
+### Available Prompts
+
+| Prompt | Description |
+|--------|-------------|
+| `code_review` | Review code for issues, improvements, and best practices |
+| `explain` | Explain what a function or file does |
+| `refactor` | Suggest refactoring for a code section |
+
 ## Development
 
 ### Run Tests
@@ -182,7 +225,12 @@ make test
 
 # Benchmarks
 make bench
+
+# Full rebuild + re-index (clean index, build, re-index)
+make re-index
 ```
+
+> **Note:** Some tests involve AST parsing, embedding, and hybrid search which are CPU-intensive. On slower machines or CI environments with limited CPU, tests may take longer to complete. The MCP server tests require Ollama to be running for full coverage.
 
 ### Testing with Ollama
 
@@ -203,18 +251,19 @@ make test
 
 ```
 teammate/
-├── cmd/spike/           # CLI spike (working prototype)
+├── cmd/teammate/          # CLI commands (index, search, serve, etc.)
 ├── internal/
-│   ├── parser/          # AST parser + chunker + cache + references
-│   ├── index/           # Vector store + BM25 + indexer
-│   ├── graph/           # Dependency graph (SQLite)
-│   ├── llm/             # Ollama embed client
-│   ├── docs/            # Documentation collectors (Markdown, SQL, etc.)
-│   └── config/          # YAML configuration
+│   ├── parser/            # AST parser + chunker + cache + references
+│   ├── index/             # Vector store + BM25 + indexer
+│   ├── graph/             # Dependency graph (SQLite)
+│   ├── llm/               # Ollama embed client
+│   ├── docs/              # Documentation collectors (Markdown, SQL, etc.)
+│   ├── mcp/               # MCP server (tools, resources, prompts)
+│   └── config/            # YAML configuration
 ├── tests/
-│   ├── unit/            # Unit tests
-│   ├── integration/     # Integration tests (real projects)
-│   └── eval/            # Evaluation queries
+│   ├── unit/              # Unit tests
+│   ├── integration/       # Integration tests (real projects)
+│   └── eval/              # Evaluation queries
 └── Makefile
 ```
 
@@ -245,6 +294,7 @@ All values have sensible defaults — edit as needed.
 | `indexing.max_backups` | `1` | Maximum number of backups to keep |
 | `indexing.backup_version` | `0.0.1` | Backup format version (increment to force new backups) |
 | `indexing.collect_docs` | `true` | Index documentation alongside code (Markdown, diagrams, API specs, etc.) |
+| `ranking.code_weight` | `1.25` | Boost for code chunks over doc chunks in hybrid search (1.0 = equal, 1.25 = 25% boost) |
 
 ### Why these defaults?
 
@@ -263,11 +313,13 @@ All values have sensible defaults — edit as needed.
 
 ## Current Status
 
-- ✅ Week 1: AST parser, chunker, multi-language support, test infrastructure
+- ✅ Week 0-1: AST parser, chunker, multi-language support, test infrastructure
 - ✅ Week 2: Indexing + search (Ollama, chromem-go, Bleve, hybrid search)
 - ✅ Week 2 (extra): Dependency graph in SQLite + quality tests
-- ✅ Week 3 (partial): YAML configuration system, decoupled config from app
-- 🔄 Week 4: CLI with cobra (in progress)
+- ✅ Week 3: CLI with cobra, YAML configuration system, decoupled config from app
+- ✅ Week 4: Error handling, unit tests, quality tests, eval suite, documentation
+- ✅ Week 5: Documentation collection (Markdown, Mermaid, OpenAPI, SQL, Dockerfile, etc.)
+- ✅ Week 6: MCP server core (13 tools, 3 resources, 3 prompts)
 
 ### Search Quality Features
 

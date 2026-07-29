@@ -19,3 +19,16 @@
 - Never commit or push without explicit user request
 - Always ask before running `git commit` or `git push`
 - Show `git status` and `git diff` before committing when asked
+- Never run `git restore`, `git checkout`, `git reset`, or `git stash` without explicit user approval — these can discard work permanently
+
+## Installation Rules
+
+- Never install packages, tools, or dependencies without explicit user approval
+- Always ask before running `npm install`, `go get`, `pip install`, `brew install`, or similar
+- Never modify system paths or configurations without explicit user request
+
+## Workflow Rules
+
+- Never start immediate fixes — always plan changes first, then ask for review, then implement if allowed
+- Do not comfort the user — be fair and honest when something is wrong
+- Do not guess — find proof for problem first in code (tests, logs, output) before claiming a fix

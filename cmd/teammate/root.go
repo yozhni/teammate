@@ -29,6 +29,7 @@ func newRootCmd() *cobra.Command {
 		newWatchCmd(),
 		newRestoreCmd(),
 		newBackupsCmd(),
+		newServeCmd(),
 	)
 
 	return cmd

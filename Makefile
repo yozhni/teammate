@@ -1,4 +1,4 @@
-.PHONY: test unit integration integration-indexer bench spike multi-spike clean build build-cli
+.PHONY: test unit integration integration-indexer bench spike multi-spike clean build build-cli install mcp-inspector re-index
 
 test:
 	@echo "Running all tests..."
@@ -42,10 +42,71 @@ build-cli:
 	@echo "Building teammate..."
 	go build -o bin/teammate ./cmd/teammate/
 
+install:
+	@echo "Installing teammate..."
+	go install ./cmd/teammate/
+	@GOPATH_BIN=$$(go env GOPATH)/bin; \
+	if ! echo "$$PATH" | tr ':' '\n' | grep -qx "$$GOPATH_BIN"; then \
+		SHELL_RC=""; \
+		if [ -f "$$HOME/.zshrc" ]; then SHELL_RC="$$HOME/.zshrc"; \
+		elif [ -f "$$HOME/.bashrc" ]; then SHELL_RC="$$HOME/.bashrc"; \
+		elif [ -f "$$HOME/.bash_profile" ]; then SHELL_RC="$$HOME/.bash_profile"; fi; \
+		if [ -n "$$SHELL_RC" ]; then \
+			if ! grep -q 'go env GOPATH' "$$SHELL_RC" 2>/dev/null; then \
+				echo '' >> "$$SHELL_RC"; \
+				echo '# Go GOPATH bin' >> "$$SHELL_RC"; \
+				echo 'export PATH=$$PATH:$$(go env GOPATH)/bin' >> "$$SHELL_RC"; \
+				echo "Added $$GOPATH_BIN to PATH in $$SHELL_RC"; \
+				echo "Run: source $$SHELL_RC"; \
+			else \
+				echo "Add to PATH: export PATH=\$$PATH:$$GOPATH_BIN"; \
+			fi; \
+		else \
+			echo "Add to PATH: export PATH=\$$PATH:$$GOPATH_BIN"; \
+		fi; \
+	fi
+
 clean:
 	@echo "Cleaning..."
 	rm -rf bin/ .teammate/
 
+re-index: build-cli
+	@echo "Re-indexing..."
+	rm -rf .teammate/index
+	./bin/teammate index .
+
 clean-testdata:
 	@echo "Cleaning test data cache..."
 	rm -rf tests/testdata/cobra tests/testdata/gin
+
+mcp-inspector: build-cli
+	@NODE_VERSION=$$(node --version 2>/dev/null | sed 's/v//'); \
+	if [ -z "$$NODE_VERSION" ]; then \
+		echo "Node.js is not installed."; \
+		echo "Install it from: https://nodejs.org/"; \
+		exit 1; \
+	fi; \
+	MAJOR=$$(echo "$$NODE_VERSION" | cut -d. -f1); \
+	MINOR=$$(echo "$$NODE_VERSION" | cut -d. -f2); \
+	if [ "$$MAJOR" -lt 22 ] || { [ "$$MAJOR" -eq 22 ] && [ "$$MINOR" -lt 7 ]; }; then \
+		echo "Node.js $$NODE_VERSION detected. MCP Inspector requires >= 22.7.5."; \
+		read -p "Upgrade Node.js to v22+? (y/n) " REPLY; \
+		if [ "$$REPLY" = "y" ] || [ "$$REPLY" = "Y" ]; then \
+			if command -v nvm >/dev/null 2>&1; then \
+				nvm install 22; \
+				nvm alias default 22; \
+				nvm use 22; \
+			elif command -v brew >/dev/null 2>&1; then \
+				brew upgrade node; \
+			else \
+				echo "No nvm or brew found. Install Node.js 22+ manually from: https://nodejs.org/"; \
+				exit 1; \
+			fi; \
+		else \
+			echo "Aborted."; \
+			exit 1; \
+		fi; \
+	fi; \
+	echo "Starting MCP Inspector..."; \
+	echo "Open http://localhost:6274 in your browser"; \
+	npx @modelcontextprotocol/inspector ./bin/teammate serve

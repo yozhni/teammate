@@ -279,6 +279,40 @@ func (s *Store) FindNodesByKind(kind NodeKind) ([]*Node, error) {
 	return nodes, nil
 }
 
+func (s *Store) FindNodesByKinds(kinds []NodeKind) ([]*Node, error) {
+	if len(kinds) == 0 {
+		return nil, nil
+	}
+
+	query := "SELECT id, name, kind, file_path, start_line, end_line, package, is_external FROM nodes WHERE kind IN ("
+	args := make([]interface{}, len(kinds))
+	for i, k := range kinds {
+		if i > 0 {
+			query += ", "
+		}
+		query += "?"
+		args[i] = k
+	}
+	query += ")"
+
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query nodes by kinds: %w", err)
+	}
+	defer rows.Close()
+
+	var nodes []*Node
+	for rows.Next() {
+		n := &Node{}
+		if err := rows.Scan(&n.ID, &n.Name, &n.Kind, &n.FilePath, &n.StartLine, &n.EndLine, &n.Package, &n.IsExternal); err != nil {
+			return nil, fmt.Errorf("scan node: %w", err)
+		}
+		nodes = append(nodes, n)
+	}
+
+	return nodes, nil
+}
+
 func (s *Store) FindEdgesBySource(sourceID int64) ([]*Edge, error) {
 	rows, err := s.db.Query(
 		"SELECT id, source_id, target_id, kind, file_path, line_number FROM edges WHERE source_id = ?",

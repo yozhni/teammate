@@ -10,23 +10,27 @@ type HybridSearcher struct {
 	vectorStore VectorStore
 	bm25Index   BM25Index
 	rrfK        int
+	codeWeight  float64
 }
 
-func NewHybridSearcher(vectorStore VectorStore, bm25Index BM25Index, rrfK int) *HybridSearcher {
+func NewHybridSearcher(vectorStore VectorStore, bm25Index BM25Index, rrfK int, codeWeight float64) *HybridSearcher {
 	return &HybridSearcher{
 		vectorStore: vectorStore,
 		bm25Index:   bm25Index,
 		rrfK:        rrfK,
+		codeWeight:  codeWeight,
 	}
 }
 
 func (h *HybridSearcher) Search(ctx context.Context, query string, embedding []float32, topK int) ([]Result, error) {
-	vectorResults, err := h.vectorStore.Query(ctx, embedding, topK)
+	count := h.vectorStore.Count()
+
+	vectorResults, err := h.vectorStore.Query(ctx, embedding, count)
 	if err != nil {
 		return nil, err
 	}
 
-	bm25Results, err := h.bm25Index.Query(ctx, query, topK)
+	bm25Results, err := h.bm25Index.Query(ctx, query, count)
 	if err != nil {
 		return nil, err
 	}
@@ -42,20 +46,26 @@ func (h *HybridSearcher) rrfMerge(vectorResults, bm25Results []Result, query str
 	queryTerms := strings.Fields(strings.ToLower(query))
 
 	for rank, r := range vectorResults {
-		scores[r.ID] += 1.0 / float64(h.rrfK+rank+1)
+		score := 1.0 / float64(h.rrfK+rank+1)
+		if r.ChunkType == "code" {
+			score *= h.codeWeight
+		}
+		scores[r.ID] += score
 		results[r.ID] = r
 	}
 
 	for rank, r := range bm25Results {
 		score := 1.0 / float64(h.rrfK+rank+1)
 
-		// Boost for exact chunk name match with query terms
 		nameLower := strings.ToLower(r.ChunkName)
 		for _, term := range queryTerms {
 			if len(term) > 2 && strings.Contains(nameLower, term) {
-				score *= 1.5
 				break
 			}
+		}
+
+		if r.ChunkType == "code" {
+			score *= h.codeWeight
 		}
 
 		scores[r.ID] += score
@@ -69,14 +79,22 @@ func (h *HybridSearcher) rrfMerge(vectorResults, bm25Results []Result, query str
 	}
 
 	merged := make([]Result, 0, len(scores))
-	for id, score := range scores {
+	ids := make([]string, 0, len(scores))
+	for id := range scores {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
 		r := results[id]
-		r.Score = score
+		r.Score = scores[id]
 		merged = append(merged, r)
 	}
 
-	sort.Slice(merged, func(i, j int) bool {
-		return merged[i].Score > merged[j].Score
+	sort.SliceStable(merged, func(i, j int) bool {
+		if merged[i].Score != merged[j].Score {
+			return merged[i].Score > merged[j].Score
+		}
+		return merged[i].ID < merged[j].ID
 	})
 
 	if len(merged) > topK {

@@ -23,8 +23,17 @@ var defaultConfig []byte
 
 // Config is the top-level configuration.
 type Config struct {
-	LLM      LLMConfig     `yaml:"llm"`
+	LLM      LLMConfig      `yaml:"llm"`
 	Indexing IndexingConfig `yaml:"indexing"`
+	Ranking  RankingConfig  `yaml:"ranking"`
+}
+
+// RankingConfig controls search result ranking.
+type RankingConfig struct {
+	// CodeWeight boosts code chunks over doc chunks in hybrid search.
+	// 1.0 = equal, 1.25 = 25% boost for code, 1.5 = 50% boost.
+	// Default: 1.25
+	CodeWeight float64 `yaml:"code_weight"`
 }
 
 // LLMConfig holds Ollama connection settings.

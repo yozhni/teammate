@@ -71,22 +71,6 @@ func (c *MarkdownCollector) Collect(path string, content []byte) ([]DocChunk, er
 				},
 			})
 
-		case *ast.CodeSpan:
-			ref := extractText(node, content)
-			if len(ref) >= 2 {
-				startLine, endLine := getLineRange(node, content)
-				chunks = append(chunks, DocChunk{
-					Source:    path,
-					ChunkType: "doc_markdown",
-					Name:      ref,
-					Content:   ref,
-					LineStart: startLine,
-					LineEnd:   endLine,
-					Metadata: map[string]string{
-						"section_type": "reference",
-					},
-				})
-			}
 		}
 
 		return ast.WalkContinue, nil

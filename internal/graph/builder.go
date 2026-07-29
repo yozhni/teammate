@@ -37,36 +37,72 @@ func (b *Builder) BuildFromChunks(chunks []parser.Chunk, filePath string, packag
 	return nil
 }
 
-func (b *Builder) BuildFromReferences(refs []parser.Reference, filePath string) error {
+func (b *Builder) BuildFromReferences(refs []parser.Reference, filePath string, chunks []parser.Chunk) error {
 	for _, ref := range refs {
-		sourceNode := &Node{
-			Name:       filepath.Base(filePath),
-			Kind:       NodeFunction,
-			FilePath:   filePath,
-			StartLine:  1,
-			EndLine:    1,
-			Package:    filepath.Dir(filePath),
-			IsExternal: false,
+		sourceName := filepath.Base(filePath)
+		for _, chunk := range chunks {
+			if chunk.StartRow+1 <= ref.StartLine && ref.StartLine <= chunk.EndRow+1 {
+				sourceName = chunk.Name
+				break
+			}
 		}
 
-		sourceID, err := b.store.UpsertNode(sourceNode)
+		existingNodes, err := b.store.FindNodesByName(sourceName)
 		if err != nil {
-			return fmt.Errorf("upsert source node: %w", err)
+			return fmt.Errorf("find source node: %w", err)
+		}
+		var sourceID int64
+		for _, n := range existingNodes {
+			if n.Kind == NodeFunction && n.FilePath == filePath {
+				sourceID = n.ID
+				break
+			}
 		}
 
-		targetNode := &Node{
-			Name:       ref.Name,
-			Kind:       mapRefKind(ref.Kind),
-			FilePath:   ref.FilePath,
-			StartLine:  ref.StartLine,
-			EndLine:    ref.EndLine,
-			Package:    extractPackage(ref.Name),
-			IsExternal: ref.IsExternal,
+		if sourceID == 0 {
+			sourceNode := &Node{
+				Name:       sourceName,
+				Kind:       NodeFunction,
+				FilePath:   filePath,
+				StartLine:  1,
+				EndLine:    1,
+				Package:    extractPackageFromPath(filePath),
+				IsExternal: false,
+			}
+			sourceID, err = b.store.UpsertNode(sourceNode)
+			if err != nil {
+				return fmt.Errorf("upsert source node: %w", err)
+			}
 		}
 
-		targetID, err := b.store.UpsertNode(targetNode)
+		targetKind := mapRefKind(ref.Kind)
+
+		existingTargets, err := b.store.FindNodesByName(ref.Name)
 		if err != nil {
-			return fmt.Errorf("upsert target node: %w", err)
+			return fmt.Errorf("find target node: %w", err)
+		}
+		var targetID int64
+		for _, n := range existingTargets {
+			if n.Kind == targetKind && n.FilePath == ref.FilePath {
+				targetID = n.ID
+				break
+			}
+		}
+
+		if targetID == 0 {
+			targetNode := &Node{
+				Name:       ref.Name,
+				Kind:       targetKind,
+				FilePath:   ref.FilePath,
+				StartLine:  ref.StartLine,
+				EndLine:    ref.EndLine,
+				Package:    extractPackage(ref.Name),
+				IsExternal: ref.IsExternal,
+			}
+			targetID, err = b.store.UpsertNode(targetNode)
+			if err != nil {
+				return fmt.Errorf("upsert target node: %w", err)
+			}
 		}
 
 		edge := &Edge{
@@ -94,7 +130,7 @@ func (b *Builder) BuildFromFile(chunks []parser.Chunk, refs []parser.Reference, 
 		return fmt.Errorf("build chunks: %w", err)
 	}
 
-	err = b.BuildFromReferences(refs, filePath)
+	err = b.BuildFromReferences(refs, filePath, chunks)
 	if err != nil {
 		return fmt.Errorf("build references: %w", err)
 	}

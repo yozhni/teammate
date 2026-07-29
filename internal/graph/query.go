@@ -214,15 +214,15 @@ func (q *Query) FindInternalDependencies(packageName string) ([]*DependencyResul
 }
 
 func (q *Query) SearchNodes(query string) ([]*Node, error) {
-	nodes, err := q.store.FindNodesByKind(NodeFunction)
+	allNodes, err := q.store.FindNodesByKinds([]NodeKind{NodeFunction, NodeType})
 	if err != nil {
-		return nil, fmt.Errorf("find nodes by kind: %w", err)
+		return nil, fmt.Errorf("find nodes: %w", err)
 	}
 
 	var results []*Node
 	query = strings.ToLower(query)
 
-	for _, node := range nodes {
+	for _, node := range allNodes {
 		if strings.Contains(strings.ToLower(node.Name), query) {
 			results = append(results, node)
 		}

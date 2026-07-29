@@ -23,6 +23,7 @@ type Result struct {
 type VectorStore interface {
 	Add(ctx context.Context, ids []string, embeddings [][]float32, metadocs []map[string]string) error
 	Query(ctx context.Context, embedding []float32, topK int) ([]Result, error)
+	Count() int
 	Save(path string) error
 	Load(path string) error
 }
@@ -68,6 +69,10 @@ func (s *ChromemStore) Query(ctx context.Context, embedding []float32, topK int)
 	return results, nil
 }
 
+func (s *ChromemStore) Count() int {
+	return s.coll.Count()
+}
+
 func (s *ChromemStore) Save(path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return fmt.Errorf("create dir: %w", err)
@@ -79,7 +84,13 @@ func (s *ChromemStore) Load(path string) error {
 	if _, err := os.Stat(path); os.IsNotExist(err) {
 		return nil
 	}
-	return s.db.ImportFromFile(path, "")
+	if err := s.db.ImportFromFile(path, ""); err != nil {
+		return err
+	}
+	if coll := s.db.GetCollection("teammate", nil); coll != nil {
+		s.coll = coll
+	}
+	return nil
 }
 
 func parseInt(s string) int {

@@ -47,12 +47,16 @@ func TestBuilderBuildFromReferences(t *testing.T) {
 
 	builder := NewBuilder(store)
 
+	chunks := []parser.Chunk{
+		{Type: parser.ChunkFunction, Name: "main", StartRow: 0, EndRow: 20},
+	}
+
 	refs := []parser.Reference{
 		{Kind: parser.RefCall, Name: "fmt.Println", FilePath: "main.go", StartLine: 5, IsExternal: true},
 		{Kind: parser.RefCall, Name: "helper", FilePath: "main.go", StartLine: 10, IsExternal: false},
 	}
 
-	err = builder.BuildFromReferences(refs, "main.go")
+	err = builder.BuildFromReferences(refs, "main.go", chunks)
 	if err != nil {
 		t.Fatalf("BuildFromReferences failed: %v", err)
 	}
@@ -241,12 +245,16 @@ func TestBuilder_BuildFromReferences_LinksCallersCorrectly(t *testing.T) {
 	builder := NewBuilder(store)
 	query := NewQuery(store)
 
+	chunks := []parser.Chunk{
+		{Type: parser.ChunkFunction, Name: "main", StartRow: 0, EndRow: 30},
+	}
+
 	refs := []parser.Reference{
 		{Kind: parser.RefCall, Name: "Login", FilePath: "main.go", StartLine: 10},
 		{Kind: parser.RefCall, Name: "Login", FilePath: "main.go", StartLine: 25},
 	}
 
-	builder.BuildFromReferences(refs, "main.go")
+	builder.BuildFromReferences(refs, "main.go", chunks)
 
 	loginNodes, _ := store.FindNodesByName("Login")
 	if len(loginNodes) == 0 {
@@ -258,8 +266,8 @@ func TestBuilder_BuildFromReferences_LinksCallersCorrectly(t *testing.T) {
 		t.Errorf("expected 1 caller (same file), got %d", len(callers))
 	}
 
-	if callers[0].Caller.Name != "main.go" {
-		t.Errorf("expected caller name 'main.go', got '%s'", callers[0].Caller.Name)
+	if callers[0].Caller.Name != "main" {
+		t.Errorf("expected caller name 'main', got '%s'", callers[0].Caller.Name)
 	}
 }
 
@@ -267,12 +275,16 @@ func TestBuilder_BuildFromReferences_DistinguishesInternalExternal(t *testing.T)
 	store := newTestStore(t)
 	builder := NewBuilder(store)
 
+	chunks := []parser.Chunk{
+		{Type: parser.ChunkFunction, Name: "main", StartRow: 0, EndRow: 10},
+	}
+
 	refs := []parser.Reference{
 		{Kind: parser.RefCall, Name: "helper", FilePath: "main.go", StartLine: 5, IsExternal: false},
 		{Kind: parser.RefCall, Name: "fmt.Println", FilePath: "main.go", StartLine: 6, IsExternal: true},
 	}
 
-	builder.BuildFromReferences(refs, "main.go")
+	builder.BuildFromReferences(refs, "main.go", chunks)
 
 	helperNodes, _ := store.FindNodesByName("helper")
 	if len(helperNodes) == 0 {
@@ -302,34 +314,49 @@ func TestBuilder_BuildFromFile_IntegratesChunksAndRefs(t *testing.T) {
 	}
 
 	refs := []parser.Reference{
-		{Kind: parser.RefCall, Name: "Login", FilePath: "handler.go", StartLine: 10},
+		{Kind: parser.RefCall, Name: "Helper", FilePath: "handler.go", StartLine: 10},
 	}
 
-	builder.BuildFromFile(chunks, refs, "handler.go")
+	err := builder.BuildFromFile(chunks, refs, "handler.go")
+	if err != nil {
+		t.Fatalf("BuildFromFile failed: %v", err)
+	}
 
 	stats, _ := store.GetStats()
-	if stats.NodeCount < 2 {
-		t.Errorf("expected at least 2 nodes, got %d", stats.NodeCount)
+	t.Logf("Stats: nodes=%d, edges=%d", stats.NodeCount, stats.EdgeCount)
+
+	allNodes, _ := store.FindNodesByName("Login")
+	t.Logf("Login nodes: %d", len(allNodes))
+	for _, n := range allNodes {
+		t.Logf("  Login node: name=%s kind=%s file=%s start=%d end=%d", n.Name, n.Kind, n.FilePath, n.StartLine, n.EndLine)
 	}
 
-	handlerNodes, _ := store.FindNodesByName("handler.go")
-	if len(handlerNodes) == 0 {
-		t.Fatal("handler.go node not found")
+	allNodes, _ = store.FindNodesByName("Helper")
+	t.Logf("Helper nodes: %d", len(allNodes))
+	for _, n := range allNodes {
+		t.Logf("  Helper node: name=%s kind=%s file=%s start=%d end=%d", n.Name, n.Kind, n.FilePath, n.StartLine, n.EndLine)
 	}
 
-	callees, _ := query.FindCallees(handlerNodes[0].ID)
-	if len(callees) == 0 {
-		t.Error("expected handler.go to have callees")
+	helperNodes, _ := store.FindNodesByName("Helper")
+	if len(helperNodes) == 0 {
+		t.Fatal("Helper node not found")
+	}
+
+	callers, _ := query.FindCallers(helperNodes[0].ID)
+	t.Logf("Helper callers: %d", len(callers))
+	if len(callers) == 0 {
+		t.Error("expected Helper to have callers")
 	}
 
 	foundLogin := false
-	for _, c := range callees {
-		if c.Callee.Name == "Login" {
+	for _, c := range callers {
+		t.Logf("  caller: %s at %s", c.Caller.Name, c.CallSite)
+		if c.Caller.Name == "Login" {
 			foundLogin = true
 			break
 		}
 	}
 	if !foundLogin {
-		t.Error("expected Login to be callee of handler.go")
+		t.Error("expected Login to be caller of Helper")
 	}
 }

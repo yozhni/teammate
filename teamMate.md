@@ -389,6 +389,13 @@ indexing:
 
 **Deliverable:** Full MCP server; quality regression detection
 
+#### Future MCP Tools (when dependencies are implemented)
+- [ ] `get_git_status` — git branch, modified files, uncommitted changes (requires go-git or os/exec)
+- [ ] `get_test_coverage` — test coverage per function/file (requires coverage.out parsing)
+- [ ] `get_changelog` — recent commits, file history (requires go-git or os/exec)
+- [ ] `get_metrics` — lines of code, complexity, file sizes (can build now with AST counting)
+- [ ] `get_prerequisites` — task analysis, what needs to be done (requires task analysis)
+
 ---
 
 ### Phase 4: LLM Integration (Weeks 8-9)
@@ -451,6 +458,12 @@ indexing:
 - [ ] Prepare GitHub release
 
 **Deliverable:** Query across multiple projects with library context; release-ready
+
+#### Optional Enhancements
+- [ ] Git integration for MCP (get_git_status, get_changelog)
+- [ ] Test coverage analysis for MCP (get_test_coverage)
+- [ ] Code metrics for MCP (get_metrics)
+- [ ] Task analysis for MCP (get_prerequisites)
 
 ---
 

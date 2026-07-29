@@ -72,9 +72,8 @@ Then run ` + "`go build`" + ` to compile.
 		t.Fatal("expected chunks, got none")
 	}
 
-	// Should have headings and references
+	// Should have headings (code spans are excluded — they produce no line numbers)
 	foundHeading := false
-	foundRef := false
 	for _, chunk := range chunks {
 		if chunk.ChunkType != "doc_markdown" {
 			t.Errorf("expected chunk_type 'doc_markdown', got %q", chunk.ChunkType)
@@ -82,19 +81,13 @@ Then run ` + "`go build`" + ` to compile.
 		if chunk.Source != "README.md" {
 			t.Errorf("expected source 'README.md', got %q", chunk.Source)
 		}
-		switch {
-		case chunk.Metadata["section_type"] == "heading":
+		if chunk.Metadata["section_type"] == "heading" {
 			foundHeading = true
-		case chunk.Metadata["section_type"] == "reference":
-			foundRef = true
 		}
 	}
 
 	if !foundHeading {
 		t.Error("expected heading chunk")
-	}
-	if !foundRef {
-		t.Error("expected reference chunk")
 	}
 }
 
