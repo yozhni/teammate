@@ -15,7 +15,7 @@ type ReadyIndexer struct {
 }
 
 // NewReadyIndexer creates a ReadyIndexer that blocks on Get() until Set() is called.
-func NewReadyIndexer() *ReadyIndexer {
+func CreateReadyIndexer() *ReadyIndexer {
 	return &ReadyIndexer{
 		ch: make(chan struct{}),
 	}

@@ -10,7 +10,7 @@ import (
 	"github.com/yozhni/teammate/internal/index"
 )
 
-func newStatusCmd() *cobra.Command {
+func createStatusCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "status [path]",
 		Short: "Show index and configuration status",
@@ -51,7 +51,7 @@ func newStatusCmd() *cobra.Command {
 
 			cfg.Indexing.IndexPath = fullIndexPath
 
-			idx, err := index.NewIndexer(cfg)
+			idx, err := index.CreateIndexer(cfg)
 			if err != nil {
 				return fmt.Errorf("create indexer: %w", err)
 			}

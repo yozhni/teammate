@@ -6,9 +6,9 @@ import (
 )
 
 func TestChromemStore_AddAndQuery(t *testing.T) {
-	store, err := NewChromemStore()
+	store, err := CreateChromemStore()
 	if err != nil {
-		t.Fatalf("NewChromemStore() error: %v", err)
+		t.Fatalf("CreateChromemStore() error: %v", err)
 	}
 
 	ids := []string{"doc1", "doc2", "doc3"}
@@ -43,9 +43,9 @@ func TestChromemStore_AddAndQuery(t *testing.T) {
 }
 
 func TestChromemStore_EmptyQuery(t *testing.T) {
-	store, err := NewChromemStore()
+	store, err := CreateChromemStore()
 	if err != nil {
-		t.Fatalf("NewChromemStore() error: %v", err)
+		t.Fatalf("CreateChromemStore() error: %v", err)
 	}
 
 	if store.coll.Count() > 0 {

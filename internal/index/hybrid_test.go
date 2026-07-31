@@ -54,7 +54,7 @@ func TestHybridSearcher_RRFMerge(t *testing.T) {
 	vectorStore := &mockVectorStore{results: vectorResults}
 	bm25Index := &mockBM25Index{results: bm25Results}
 
-	searcher := NewHybridSearcher(vectorStore, bm25Index, 60, 1.25, 0.22)
+	searcher := CreateHybridSearcher(vectorStore, bm25Index, 60, 1.25, 0.22)
 	results, err := searcher.Search(context.Background(), "query", []float32{0.1, 0.2}, 3)
 	if err != nil {
 		t.Fatalf("Search() error: %v", err)
@@ -73,7 +73,7 @@ func TestHybridSearcher_EmptyResults(t *testing.T) {
 	vectorStore := &mockVectorStore{results: []Result{}}
 	bm25Index := &mockBM25Index{results: []Result{}}
 
-	searcher := NewHybridSearcher(vectorStore, bm25Index, 60, 1.25, 0.22)
+	searcher := CreateHybridSearcher(vectorStore, bm25Index, 60, 1.25, 0.22)
 	results, err := searcher.Search(context.Background(), "query", []float32{0.1}, 5)
 	if err != nil {
 		t.Fatalf("Search() error: %v", err)

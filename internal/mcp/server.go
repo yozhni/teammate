@@ -5,7 +5,7 @@ import (
 	"github.com/yozhni/teammate/internal/index"
 )
 
-func NewMCPServer(readyIdx *ReadyIndexer) *server.MCPServer {
+func CreateMCPServer(readyIdx *ReadyIndexer) *server.MCPServer {
 	s := server.NewMCPServer(
 		"teammate",
 		"0.1.0",
@@ -23,13 +23,13 @@ func NewMCPServer(readyIdx *ReadyIndexer) *server.MCPServer {
 }
 
 func ServeStdio(idx *index.Indexer) error {
-	readyIdx := NewReadyIndexer()
+	readyIdx := CreateReadyIndexer()
 	readyIdx.Set(idx)
-	s := NewMCPServer(readyIdx)
+	s := CreateMCPServer(readyIdx)
 	return server.ServeStdio(s)
 }
 
 func ServeStdioLazy(readyIdx *ReadyIndexer) error {
-	s := NewMCPServer(readyIdx)
+	s := CreateMCPServer(readyIdx)
 	return server.ServeStdio(s)
 }

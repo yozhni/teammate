@@ -11,13 +11,13 @@ func TestBuilderBuildFromChunks(t *testing.T) {
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "test.db")
 
-	store, err := NewStore(dbPath)
+	store, err := CreateStore(dbPath)
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
 	}
 	defer store.Close()
 
-	builder := NewBuilder(store)
+	builder := CreateBuilder(store)
 
 	chunks := []parser.Chunk{
 		{Type: parser.ChunkFunction, Name: "main", StartRow: 0, EndRow: 10},
@@ -39,13 +39,13 @@ func TestBuilderBuildFromReferences(t *testing.T) {
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "test.db")
 
-	store, err := NewStore(dbPath)
+	store, err := CreateStore(dbPath)
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
 	}
 	defer store.Close()
 
-	builder := NewBuilder(store)
+	builder := CreateBuilder(store)
 
 	chunks := []parser.Chunk{
 		{Type: parser.ChunkFunction, Name: "main", StartRow: 0, EndRow: 20},
@@ -74,14 +74,14 @@ func TestQueryFindCallers(t *testing.T) {
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "test.db")
 
-	store, err := NewStore(dbPath)
+	store, err := CreateStore(dbPath)
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
 	}
 	defer store.Close()
 
-	builder := NewBuilder(store)
-	query := NewQuery(store)
+	builder := CreateBuilder(store)
+	query := CreateQuery(store)
 
 	node1 := &Node{Name: "caller", Kind: NodeFunction, FilePath: "a.go", StartLine: 1, EndLine: 10}
 	node2 := &Node{Name: "callee", Kind: NodeFunction, FilePath: "b.go", StartLine: 1, EndLine: 10}
@@ -111,14 +111,14 @@ func TestQueryFindCallees(t *testing.T) {
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "test.db")
 
-	store, err := NewStore(dbPath)
+	store, err := CreateStore(dbPath)
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
 	}
 	defer store.Close()
 
-	builder := NewBuilder(store)
-	query := NewQuery(store)
+	builder := CreateBuilder(store)
+	query := CreateQuery(store)
 
 	node1 := &Node{Name: "caller", Kind: NodeFunction, FilePath: "a.go", StartLine: 1, EndLine: 10}
 	node2 := &Node{Name: "callee", Kind: NodeFunction, FilePath: "b.go", StartLine: 1, EndLine: 10}
@@ -148,14 +148,14 @@ func TestQuerySearchNodes(t *testing.T) {
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "test.db")
 
-	store, err := NewStore(dbPath)
+	store, err := CreateStore(dbPath)
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
 	}
 	defer store.Close()
 
-	builder := NewBuilder(store)
-	query := NewQuery(store)
+	builder := CreateBuilder(store)
+	query := CreateQuery(store)
 
 	chunks := []parser.Chunk{
 		{Type: parser.ChunkFunction, Name: "ParseFile", StartRow: 0, EndRow: 10},
@@ -182,14 +182,14 @@ func TestQueryGetNodeContext(t *testing.T) {
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "test.db")
 
-	store, err := NewStore(dbPath)
+	store, err := CreateStore(dbPath)
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
 	}
 	defer store.Close()
 
-	builder := NewBuilder(store)
-	query := NewQuery(store)
+	builder := CreateBuilder(store)
+	query := CreateQuery(store)
 
 	node1 := &Node{Name: "caller", Kind: NodeFunction, FilePath: "a.go", StartLine: 1, EndLine: 10}
 	node2 := &Node{Name: "callee", Kind: NodeFunction, FilePath: "b.go", StartLine: 1, EndLine: 10}
@@ -219,8 +219,8 @@ func TestQueryGetNodeContext(t *testing.T) {
 }
 
 func TestBuilder_BuildFromChunks_CreatesCorrectNodeTypes(t *testing.T) {
-	store := newTestStore(t)
-	builder := NewBuilder(store)
+	store := createTestStore(t)
+	builder := CreateBuilder(store)
 
 	chunks := []parser.Chunk{
 		{Type: parser.ChunkFunction, Name: "Login", StartRow: 5, EndRow: 15},
@@ -241,9 +241,9 @@ func TestBuilder_BuildFromChunks_CreatesCorrectNodeTypes(t *testing.T) {
 }
 
 func TestBuilder_BuildFromReferences_LinksCallersCorrectly(t *testing.T) {
-	store := newTestStore(t)
-	builder := NewBuilder(store)
-	query := NewQuery(store)
+	store := createTestStore(t)
+	builder := CreateBuilder(store)
+	query := CreateQuery(store)
 
 	chunks := []parser.Chunk{
 		{Type: parser.ChunkFunction, Name: "main", StartRow: 0, EndRow: 30},
@@ -272,8 +272,8 @@ func TestBuilder_BuildFromReferences_LinksCallersCorrectly(t *testing.T) {
 }
 
 func TestBuilder_BuildFromReferences_DistinguishesInternalExternal(t *testing.T) {
-	store := newTestStore(t)
-	builder := NewBuilder(store)
+	store := createTestStore(t)
+	builder := CreateBuilder(store)
 
 	chunks := []parser.Chunk{
 		{Type: parser.ChunkFunction, Name: "main", StartRow: 0, EndRow: 10},
@@ -304,9 +304,9 @@ func TestBuilder_BuildFromReferences_DistinguishesInternalExternal(t *testing.T)
 }
 
 func TestBuilder_BuildFromFile_IntegratesChunksAndRefs(t *testing.T) {
-	store := newTestStore(t)
-	builder := NewBuilder(store)
-	query := NewQuery(store)
+	store := createTestStore(t)
+	builder := CreateBuilder(store)
+	query := CreateQuery(store)
 
 	chunks := []parser.Chunk{
 		{Type: parser.ChunkFunction, Name: "Login", StartRow: 5, EndRow: 20},

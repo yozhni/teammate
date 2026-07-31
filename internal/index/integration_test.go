@@ -26,9 +26,9 @@ func TestIndexer_IndexAndSearch(t *testing.T) {
 	cfg.Indexing.IndexPath = filepath.Join(dir, "index")
 	cfg.Indexing.BackupPath = filepath.Join(dir, "backups")
 
-	idx, err := NewIndexer(cfg)
+	idx, err := CreateIndexer(cfg)
 	if err != nil {
-		t.Fatalf("NewIndexer() error: %v", err)
+		t.Fatalf("CreateIndexer() error: %v", err)
 	}
 
 	stats, err := idx.IndexProject(context.Background(), dir)
@@ -89,9 +89,9 @@ func TestIndexer_BackupAndRestore(t *testing.T) {
 	cfg.Indexing.IndexPath = filepath.Join(dir, "index")
 	cfg.Indexing.BackupPath = filepath.Join(dir, "backups")
 
-	idx, err := NewIndexer(cfg)
+	idx, err := CreateIndexer(cfg)
 	if err != nil {
-		t.Fatalf("NewIndexer() error: %v", err)
+		t.Fatalf("CreateIndexer() error: %v", err)
 	}
 
 	_, err = idx.IndexProject(context.Background(), dir)
@@ -103,7 +103,7 @@ func TestIndexer_BackupAndRestore(t *testing.T) {
 		t.Fatalf("Save() error: %v", err)
 	}
 
-	bm := NewBackupManager(idx.indexPath, cfg.Indexing.BackupPath, cfg.Indexing.MaxBackups, cfg.Indexing.BackupVersion)
+	bm := CreateBackupManager(idx.indexPath, cfg.Indexing.BackupPath, cfg.Indexing.MaxBackups, cfg.Indexing.BackupVersion)
 	backupDir, err := bm.Backup()
 	if err != nil {
 		t.Fatalf("Backup() error: %v", err)
@@ -143,9 +143,9 @@ func TestIndexer_CollectDocsEnabled(t *testing.T) {
 	cfg.Indexing.BackupPath = filepath.Join(dir, "backups")
 	cfg.Indexing.CollectDocs = true
 
-	idx, err := NewIndexer(cfg)
+	idx, err := CreateIndexer(cfg)
 	if err != nil {
-		t.Fatalf("NewIndexer() error: %v", err)
+		t.Fatalf("CreateIndexer() error: %v", err)
 	}
 
 	stats, err := idx.IndexProject(context.Background(), dir)
@@ -216,9 +216,9 @@ func TestIndexer_CollectDocsDisabled(t *testing.T) {
 	cfg.Indexing.BackupPath = filepath.Join(dir, "backups")
 	cfg.Indexing.CollectDocs = false
 
-	idx, err := NewIndexer(cfg)
+	idx, err := CreateIndexer(cfg)
 	if err != nil {
-		t.Fatalf("NewIndexer() error: %v", err)
+		t.Fatalf("CreateIndexer() error: %v", err)
 	}
 
 	stats, err := idx.IndexProject(context.Background(), dir)
@@ -285,9 +285,9 @@ func TestIndexer_SearchConsistency(t *testing.T) {
 	cfg.Indexing.IndexPath = filepath.Join(dir, "index")
 	cfg.Indexing.BackupPath = filepath.Join(dir, "backups")
 
-	idx, err := NewIndexer(cfg)
+	idx, err := CreateIndexer(cfg)
 	if err != nil {
-		t.Fatalf("NewIndexer() error: %v", err)
+		t.Fatalf("CreateIndexer() error: %v", err)
 	}
 
 	stats, err := idx.IndexProject(context.Background(), dir)

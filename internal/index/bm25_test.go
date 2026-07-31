@@ -9,9 +9,9 @@ import (
 
 func TestBleveIndex_AddAndQuery(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "bm25")
-	idx, err := NewBleveIndex(path)
+	idx, err := CreateBleveIndex(path)
 	if err != nil {
-		t.Fatalf("NewBleveIndex() error: %v", err)
+		t.Fatalf("CreateBleveIndex() error: %v", err)
 	}
 
 	docs := []struct {
@@ -53,9 +53,9 @@ func TestBleveIndex_AddAndQuery(t *testing.T) {
 
 func TestBleveIndex_EmptyQuery(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "bm25")
-	idx, err := NewBleveIndex(path)
+	idx, err := CreateBleveIndex(path)
 	if err != nil {
-		t.Fatalf("NewBleveIndex() error: %v", err)
+		t.Fatalf("CreateBleveIndex() error: %v", err)
 	}
 
 	results, err := idx.Query(context.Background(), "anything", 5)
@@ -72,9 +72,9 @@ func TestBleveIndex_PersistAndReload(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "bm25")
 
-	idx, err := NewBleveIndex(path)
+	idx, err := CreateBleveIndex(path)
 	if err != nil {
-		t.Fatalf("NewBleveIndex() error: %v", err)
+		t.Fatalf("CreateBleveIndex() error: %v", err)
 	}
 
 	err = idx.Add(context.Background(), "doc1", "func Login(user string) error { return nil }", map[string]string{
@@ -86,9 +86,9 @@ func TestBleveIndex_PersistAndReload(t *testing.T) {
 
 	idx.Close()
 
-	idx2, err := NewBleveIndex(path)
+	idx2, err := CreateBleveIndex(path)
 	if err != nil {
-		t.Fatalf("NewBleveIndex() reload error: %v", err)
+		t.Fatalf("CreateBleveIndex() reload error: %v", err)
 	}
 	defer idx2.Close()
 
@@ -108,9 +108,9 @@ func TestBleveIndex_PersistAndReload(t *testing.T) {
 
 func TestBleveIndex_LoadNonExistent(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "nonexistent", "bm25")
-	idx, err := NewBleveIndex(path)
+	idx, err := CreateBleveIndex(path)
 	if err != nil {
-		t.Fatalf("NewBleveIndex() error: %v", err)
+		t.Fatalf("CreateBleveIndex() error: %v", err)
 	}
 	defer idx.Close()
 
@@ -129,9 +129,9 @@ func TestBleveIndex_CorruptIndexRecovery(t *testing.T) {
 	path := filepath.Join(dir, "bm25")
 
 	// Create a valid index, then corrupt it by removing metadata
-	idx, err := NewBleveIndex(path)
+	idx, err := CreateBleveIndex(path)
 	if err != nil {
-		t.Fatalf("NewBleveIndex() error: %v", err)
+		t.Fatalf("CreateBleveIndex() error: %v", err)
 	}
 
 	err = idx.Add(context.Background(), "doc1", "func Login() {}", map[string]string{
@@ -149,9 +149,9 @@ func TestBleveIndex_CorruptIndexRecovery(t *testing.T) {
 	}
 
 	// Now try to open the corrupt index — this currently fails
-	idx2, err := NewBleveIndex(path)
+	idx2, err := CreateBleveIndex(path)
 	if err != nil {
-		t.Fatalf("NewBleveIndex() should recover from corrupt index, got error: %v", err)
+		t.Fatalf("CreateBleveIndex() should recover from corrupt index, got error: %v", err)
 	}
 	defer idx2.Close()
 

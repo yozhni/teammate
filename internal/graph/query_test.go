@@ -7,8 +7,8 @@ import (
 )
 
 func TestQuery_FindCallers_MultipleCallersSameFunction(t *testing.T) {
-	store := newTestStore(t)
-	query := NewQuery(store)
+	store := createTestStore(t)
+	query := CreateQuery(store)
 
 	loginID, _ := store.UpsertNode(&Node{Name: "Login", Kind: NodeFunction, FilePath: "auth/login.go", StartLine: 5})
 
@@ -41,8 +41,8 @@ func TestQuery_FindCallers_MultipleCallersSameFunction(t *testing.T) {
 }
 
 func TestQuery_FindCallees_ChainOfCalls(t *testing.T) {
-	store := newTestStore(t)
-	query := NewQuery(store)
+	store := createTestStore(t)
+	query := CreateQuery(store)
 
 	mainID, _ := store.UpsertNode(&Node{Name: "main", Kind: NodeFunction, FilePath: "main.go", StartLine: 1})
 	helperID, _ := store.UpsertNode(&Node{Name: "helper", Kind: NodeFunction, FilePath: "helper.go", StartLine: 1})
@@ -69,9 +69,9 @@ func TestQuery_FindCallees_ChainOfCalls(t *testing.T) {
 }
 
 func TestQuery_SearchNodes_PartialMatch(t *testing.T) {
-	store := newTestStore(t)
-	builder := NewBuilder(store)
-	query := NewQuery(store)
+	store := createTestStore(t)
+	builder := CreateBuilder(store)
+	query := CreateQuery(store)
 
 	chunks := []parser.Chunk{
 		{Type: parser.ChunkFunction, Name: "Login", StartRow: 0, EndRow: 10},
@@ -99,8 +99,8 @@ func TestQuery_SearchNodes_PartialMatch(t *testing.T) {
 }
 
 func TestQuery_GetNodeContext_CompleteContext(t *testing.T) {
-	store := newTestStore(t)
-	query := NewQuery(store)
+	store := createTestStore(t)
+	query := CreateQuery(store)
 
 	mainID, _ := store.UpsertNode(&Node{Name: "main", Kind: NodeFunction, FilePath: "main.go", StartLine: 1})
 	loginID, _ := store.UpsertNode(&Node{Name: "Login", Kind: NodeFunction, FilePath: "auth/login.go", StartLine: 5})
@@ -134,8 +134,8 @@ func TestQuery_GetNodeContext_CompleteContext(t *testing.T) {
 }
 
 func TestQuery_FindCallers_NoCallers(t *testing.T) {
-	store := newTestStore(t)
-	query := NewQuery(store)
+	store := createTestStore(t)
+	query := CreateQuery(store)
 
 	soloID, _ := store.UpsertNode(&Node{Name: "orphan", Kind: NodeFunction, FilePath: "orphan.go", StartLine: 1})
 

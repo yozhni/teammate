@@ -13,8 +13,8 @@ func TestCacheHit(t *testing.T) {
 	src := []byte("package main\n\nfunc main() {}\n")
 	os.WriteFile(path, src, 0644)
 
-	p := New()
-	cache := NewTreeCache()
+	p := CreateParser()
+	cache := CreateTreeCache()
 
 	tree1, src1, err := p.ParseFile(path)
 	if err != nil {
@@ -41,8 +41,8 @@ func TestCacheInvalidation(t *testing.T) {
 	src := []byte("package main\n\nfunc main() {}\n")
 	os.WriteFile(path, src, 0644)
 
-	p := New()
-	cache := NewTreeCache()
+	p := CreateParser()
+	cache := CreateTreeCache()
 
 	tree, src, err := p.ParseFile(path)
 	if err != nil {
@@ -70,8 +70,8 @@ func TestCacheMtimeInvalidation(t *testing.T) {
 	src := []byte("package main\n\nfunc main() {}\n")
 	os.WriteFile(path, src, 0644)
 
-	p := New()
-	cache := NewTreeCache()
+	p := CreateParser()
+	cache := CreateTreeCache()
 
 	tree, src, _ := p.ParseFile(path)
 	cache.Put(path, tree, src)
@@ -95,8 +95,8 @@ func TestCacheClear(t *testing.T) {
 	os.WriteFile(path1, src, 0644)
 	os.WriteFile(path2, src, 0644)
 
-	p := New()
-	cache := NewTreeCache()
+	p := CreateParser()
+	cache := CreateTreeCache()
 
 	tree1, src1, _ := p.ParseFile(path1)
 	cache.Put(path1, tree1, src1)
@@ -114,8 +114,8 @@ func TestCacheClear(t *testing.T) {
 
 func TestCacheLRUEviction(t *testing.T) {
 	config := &Config{IncrementalThreshold: DefaultIncrementalThreshold, MaxCacheEntries: 3}
-	cache := NewTreeCacheWithConfig(config)
-	p := New()
+	cache := CreateTreeCacheWithConfig(config)
+	p := CreateParser()
 
 	for i := 0; i < 5; i++ {
 		dir := t.TempDir()

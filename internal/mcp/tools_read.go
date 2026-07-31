@@ -217,7 +217,7 @@ func handleGetStructure(_ *ReadyIndexer) func(ctx context.Context, req mcp.CallT
 			return mcp.NewToolResultError("path is a directory, not a file"), nil
 		}
 
-		p := parser.New()
+		p := parser.CreateParser()
 
 		tree, src, lang, err := p.ParseFileAuto(path)
 		if err != nil {

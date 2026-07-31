@@ -11,19 +11,19 @@ import (
 	"github.com/yozhni/teammate/internal/index"
 )
 
-func newTestReadyIndexer(t *testing.T) *ReadyIndexer {
+func createTestReadyIndexer(t *testing.T) *ReadyIndexer {
 	t.Helper()
 
 	cfg := config.DefaultConfig()
 	cfg.Indexing.IndexPath = t.TempDir()
 
-	idx, err := index.NewIndexer(cfg)
+	idx, err := index.CreateIndexer(cfg)
 	if err != nil {
 		t.Skipf("skip: cannot create indexer (Ollama required): %v", err)
 	}
 	t.Cleanup(func() { idx.Close() })
 
-	readyIdx := NewReadyIndexer()
+	readyIdx := CreateReadyIndexer()
 	readyIdx.Set(idx)
 	return readyIdx
 }
@@ -41,7 +41,7 @@ func createTestFile(t *testing.T, relPath, content string) string {
 	return relPath
 }
 
-func newTestRequest(args map[string]any) mcp.CallToolRequest {
+func createTestRequest(args map[string]any) mcp.CallToolRequest {
 	return mcp.CallToolRequest{
 		Params: mcp.CallToolParams{
 			Arguments: args,
@@ -49,7 +49,7 @@ func newTestRequest(args map[string]any) mcp.CallToolRequest {
 	}
 }
 
-func newTestPromptRequest(name string, args map[string]string) mcp.GetPromptRequest {
+func createTestPromptRequest(name string, args map[string]string) mcp.GetPromptRequest {
 	return mcp.GetPromptRequest{
 		Params: mcp.GetPromptParams{
 			Name:      name,
@@ -58,7 +58,7 @@ func newTestPromptRequest(name string, args map[string]string) mcp.GetPromptRequ
 	}
 }
 
-func newTestResourceRequest(uri string) mcp.ReadResourceRequest {
+func createTestResourceRequest(uri string) mcp.ReadResourceRequest {
 	return mcp.ReadResourceRequest{
 		Params: mcp.ReadResourceParams{
 			URI: uri,
@@ -66,9 +66,9 @@ func newTestResourceRequest(uri string) mcp.ReadResourceRequest {
 	}
 }
 
-func TestNewMCPServer(t *testing.T) {
-	readyIdx := newTestReadyIndexer(t)
-	s := NewMCPServer(readyIdx)
+func TestCreateMCPServer(t *testing.T) {
+	readyIdx := createTestReadyIndexer(t)
+	s := CreateMCPServer(readyIdx)
 
 	if s == nil {
 		t.Fatal("NewMCPServer returned nil")
@@ -154,10 +154,10 @@ func getToolByName(name string) *mcp.Tool {
 }
 
 func TestSearchTool(t *testing.T) {
-	readyIdx := newTestReadyIndexer(t)
+	readyIdx := createTestReadyIndexer(t)
 	handler := handleSearch(readyIdx)
 
-	req := newTestRequest(map[string]any{
+	req := createTestRequest(map[string]any{
 		"query": "nonexistent query that should return empty",
 	})
 
@@ -171,10 +171,10 @@ func TestSearchTool(t *testing.T) {
 }
 
 func TestFindDefinitionTool(t *testing.T) {
-	readyIdx := newTestReadyIndexer(t)
+	readyIdx := createTestReadyIndexer(t)
 	handler := handleFindDefinition(readyIdx)
 
-	req := newTestRequest(map[string]any{
+	req := createTestRequest(map[string]any{
 		"name": "nonexistent",
 	})
 
@@ -188,10 +188,10 @@ func TestFindDefinitionTool(t *testing.T) {
 }
 
 func TestFindReferencesTool(t *testing.T) {
-	readyIdx := newTestReadyIndexer(t)
+	readyIdx := createTestReadyIndexer(t)
 	handler := handleFindReferences(readyIdx)
 
-	req := newTestRequest(map[string]any{
+	req := createTestRequest(map[string]any{
 		"name": "nonexistent",
 	})
 
@@ -205,10 +205,10 @@ func TestFindReferencesTool(t *testing.T) {
 }
 
 func TestSearchNodesTool(t *testing.T) {
-	readyIdx := newTestReadyIndexer(t)
+	readyIdx := createTestReadyIndexer(t)
 	handler := handleSearchNodes(readyIdx)
 
-	req := newTestRequest(map[string]any{
+	req := createTestRequest(map[string]any{
 		"query": "nonexistent",
 	})
 
@@ -222,12 +222,12 @@ func TestSearchNodesTool(t *testing.T) {
 }
 
 func TestReadFileTool(t *testing.T) {
-	readyIdx := newTestReadyIndexer(t)
+	readyIdx := createTestReadyIndexer(t)
 	handler := handleReadFile(readyIdx)
 
 	tmpFile := createTestFile(t, "testdata_read/test.go", "package main\n\nfunc main() {}\n")
 
-	req := newTestRequest(map[string]any{
+	req := createTestRequest(map[string]any{
 		"path": tmpFile,
 	})
 
@@ -244,13 +244,13 @@ func TestReadFileTool(t *testing.T) {
 }
 
 func TestReadFileTool_WithLineRange(t *testing.T) {
-	readyIdx := newTestReadyIndexer(t)
+	readyIdx := createTestReadyIndexer(t)
 	handler := handleReadFile(readyIdx)
 
 	content := "line 1\nline 2\nline 3\nline 4\nline 5\n"
 	tmpFile := createTestFile(t, "testdata_read/lines.go", content)
 
-	req := newTestRequest(map[string]any{
+	req := createTestRequest(map[string]any{
 		"path":       tmpFile,
 		"start_line": 2,
 		"end_line":   4,
@@ -266,10 +266,10 @@ func TestReadFileTool_WithLineRange(t *testing.T) {
 }
 
 func TestReadFileTool_NotFound(t *testing.T) {
-	readyIdx := newTestReadyIndexer(t)
+	readyIdx := createTestReadyIndexer(t)
 	handler := handleReadFile(readyIdx)
 
-	req := newTestRequest(map[string]any{
+	req := createTestRequest(map[string]any{
 		"path": "nonexistent/file.go",
 	})
 
@@ -286,10 +286,10 @@ func TestReadFileTool_NotFound(t *testing.T) {
 }
 
 func TestReadFileTool_PathTraversal(t *testing.T) {
-	readyIdx := newTestReadyIndexer(t)
+	readyIdx := createTestReadyIndexer(t)
 	handler := handleReadFile(readyIdx)
 
-	req := newTestRequest(map[string]any{
+	req := createTestRequest(map[string]any{
 		"path": "../../etc/passwd",
 	})
 
@@ -306,7 +306,7 @@ func TestReadFileTool_PathTraversal(t *testing.T) {
 }
 
 func TestReadFileTool_TooLarge(t *testing.T) {
-	readyIdx := newTestReadyIndexer(t)
+	readyIdx := createTestReadyIndexer(t)
 	handler := handleReadFile(readyIdx)
 
 	tmpFile := filepath.Join("testdata_read", "large.bin")
@@ -317,7 +317,7 @@ func TestReadFileTool_TooLarge(t *testing.T) {
 	}
 	t.Cleanup(func() { os.Remove(tmpFile) })
 
-	req := newTestRequest(map[string]any{
+	req := createTestRequest(map[string]any{
 		"path": tmpFile,
 	})
 
@@ -334,13 +334,13 @@ func TestReadFileTool_TooLarge(t *testing.T) {
 }
 
 func TestReadFileTool_DirectoryPath(t *testing.T) {
-	readyIdx := newTestReadyIndexer(t)
+	readyIdx := createTestReadyIndexer(t)
 	handler := handleReadFile(readyIdx)
 
 	os.MkdirAll("testdata_read/dir", 0755)
 	t.Cleanup(func() { os.RemoveAll("testdata_read/dir") })
 
-	req := newTestRequest(map[string]any{
+	req := createTestRequest(map[string]any{
 		"path": "testdata_read/dir",
 	})
 
@@ -357,7 +357,7 @@ func TestReadFileTool_DirectoryPath(t *testing.T) {
 }
 
 func TestReadFileTool_Symlink(t *testing.T) {
-	readyIdx := newTestReadyIndexer(t)
+	readyIdx := createTestReadyIndexer(t)
 	handler := handleReadFile(readyIdx)
 
 	os.MkdirAll("testdata_read", 0755)
@@ -370,7 +370,7 @@ func TestReadFileTool_Symlink(t *testing.T) {
 		os.Remove(target)
 	})
 
-	req := newTestRequest(map[string]any{
+	req := createTestRequest(map[string]any{
 		"path": symlink,
 	})
 
@@ -387,13 +387,13 @@ func TestReadFileTool_Symlink(t *testing.T) {
 }
 
 func TestListFilesTool(t *testing.T) {
-	readyIdx := newTestReadyIndexer(t)
+	readyIdx := createTestReadyIndexer(t)
 	handler := handleListFiles(readyIdx)
 
 	os.MkdirAll("testdata_list", 0755)
 	t.Cleanup(func() { os.RemoveAll("testdata_list") })
 
-	req := newTestRequest(map[string]any{
+	req := createTestRequest(map[string]any{
 		"path": "testdata_list",
 	})
 
@@ -407,7 +407,7 @@ func TestListFilesTool(t *testing.T) {
 }
 
 func TestListFilesTool_WithExtension(t *testing.T) {
-	readyIdx := newTestReadyIndexer(t)
+	readyIdx := createTestReadyIndexer(t)
 	handler := handleListFiles(readyIdx)
 
 	os.MkdirAll("testdata_list_ext", 0755)
@@ -415,7 +415,7 @@ func TestListFilesTool_WithExtension(t *testing.T) {
 	os.WriteFile(filepath.Join("testdata_list_ext", "test.py"), []byte("print()"), 0644)
 	t.Cleanup(func() { os.RemoveAll("testdata_list_ext") })
 
-	req := newTestRequest(map[string]any{
+	req := createTestRequest(map[string]any{
 		"path":      "testdata_list_ext",
 		"extension": ".go",
 	})
@@ -430,10 +430,10 @@ func TestListFilesTool_WithExtension(t *testing.T) {
 }
 
 func TestListFilesTool_PathTraversal(t *testing.T) {
-	readyIdx := newTestReadyIndexer(t)
+	readyIdx := createTestReadyIndexer(t)
 	handler := handleListFiles(readyIdx)
 
-	req := newTestRequest(map[string]any{
+	req := createTestRequest(map[string]any{
 		"path": "../../etc",
 	})
 
@@ -450,12 +450,12 @@ func TestListFilesTool_PathTraversal(t *testing.T) {
 }
 
 func TestListFilesTool_FilePath(t *testing.T) {
-	readyIdx := newTestReadyIndexer(t)
+	readyIdx := createTestReadyIndexer(t)
 	handler := handleListFiles(readyIdx)
 
 	tmpFile := createTestFile(t, "testdata_list/file.go", "package main")
 
-	req := newTestRequest(map[string]any{
+	req := createTestRequest(map[string]any{
 		"path": tmpFile,
 	})
 
@@ -472,13 +472,13 @@ func TestListFilesTool_FilePath(t *testing.T) {
 }
 
 func TestGetStructureTool(t *testing.T) {
-	readyIdx := newTestReadyIndexer(t)
+	readyIdx := createTestReadyIndexer(t)
 	handler := handleGetStructure(readyIdx)
 
 	content := "package main\n\nfunc main() {}\n"
 	tmpFile := createTestFile(t, "testdata_struct/test.go", content)
 
-	req := newTestRequest(map[string]any{
+	req := createTestRequest(map[string]any{
 		"path": tmpFile,
 	})
 
@@ -492,13 +492,13 @@ func TestGetStructureTool(t *testing.T) {
 }
 
 func TestGetStructureTool_DirectoryPath(t *testing.T) {
-	readyIdx := newTestReadyIndexer(t)
+	readyIdx := createTestReadyIndexer(t)
 	handler := handleGetStructure(readyIdx)
 
 	os.MkdirAll("testdata_struct/dir", 0755)
 	t.Cleanup(func() { os.RemoveAll("testdata_struct/dir") })
 
-	req := newTestRequest(map[string]any{
+	req := createTestRequest(map[string]any{
 		"path": "testdata_struct/dir",
 	})
 
@@ -515,10 +515,10 @@ func TestGetStructureTool_DirectoryPath(t *testing.T) {
 }
 
 func TestGetStructureTool_NotFound(t *testing.T) {
-	readyIdx := newTestReadyIndexer(t)
+	readyIdx := createTestReadyIndexer(t)
 	handler := handleGetStructure(readyIdx)
 
-	req := newTestRequest(map[string]any{
+	req := createTestRequest(map[string]any{
 		"path": "nonexistent/file.go",
 	})
 
@@ -535,10 +535,10 @@ func TestGetStructureTool_NotFound(t *testing.T) {
 }
 
 func TestGetStructureTool_PathTraversal(t *testing.T) {
-	readyIdx := newTestReadyIndexer(t)
+	readyIdx := createTestReadyIndexer(t)
 	handler := handleGetStructure(readyIdx)
 
-	req := newTestRequest(map[string]any{
+	req := createTestRequest(map[string]any{
 		"path": "../../etc/passwd",
 	})
 
@@ -555,10 +555,10 @@ func TestGetStructureTool_PathTraversal(t *testing.T) {
 }
 
 func TestGetCallersTool(t *testing.T) {
-	readyIdx := newTestReadyIndexer(t)
+	readyIdx := createTestReadyIndexer(t)
 	handler := handleGetCallers(readyIdx)
 
-	req := newTestRequest(map[string]any{
+	req := createTestRequest(map[string]any{
 		"name": "nonexistent",
 	})
 
@@ -572,10 +572,10 @@ func TestGetCallersTool(t *testing.T) {
 }
 
 func TestGetCalleesTool(t *testing.T) {
-	readyIdx := newTestReadyIndexer(t)
+	readyIdx := createTestReadyIndexer(t)
 	handler := handleCallees(readyIdx)
 
-	req := newTestRequest(map[string]any{
+	req := createTestRequest(map[string]any{
 		"name": "nonexistent",
 	})
 
@@ -589,10 +589,10 @@ func TestGetCalleesTool(t *testing.T) {
 }
 
 func TestGetImplementorsTool(t *testing.T) {
-	readyIdx := newTestReadyIndexer(t)
+	readyIdx := createTestReadyIndexer(t)
 	handler := handleImplementors(readyIdx)
 
-	req := newTestRequest(map[string]any{
+	req := createTestRequest(map[string]any{
 		"name": "nonexistent",
 	})
 
@@ -606,10 +606,10 @@ func TestGetImplementorsTool(t *testing.T) {
 }
 
 func TestGetDependenciesTool(t *testing.T) {
-	readyIdx := newTestReadyIndexer(t)
+	readyIdx := createTestReadyIndexer(t)
 	handler := handleDependencies(readyIdx)
 
-	req := newTestRequest(map[string]any{
+	req := createTestRequest(map[string]any{
 		"package": "nonexistent",
 		"scope":   "all",
 	})
@@ -624,10 +624,10 @@ func TestGetDependenciesTool(t *testing.T) {
 }
 
 func TestGetNodeContextTool(t *testing.T) {
-	readyIdx := newTestReadyIndexer(t)
+	readyIdx := createTestReadyIndexer(t)
 	handler := handleNodeContext(readyIdx)
 
-	req := newTestRequest(map[string]any{
+	req := createTestRequest(map[string]any{
 		"name": "nonexistent",
 	})
 
@@ -641,10 +641,10 @@ func TestGetNodeContextTool(t *testing.T) {
 }
 
 func TestStatusTool(t *testing.T) {
-	readyIdx := newTestReadyIndexer(t)
+	readyIdx := createTestReadyIndexer(t)
 	handler := handleStatus(readyIdx)
 
-	req := newTestRequest(map[string]any{})
+	req := createTestRequest(map[string]any{})
 
 	result, err := handler(context.Background(), req)
 	if err != nil {
@@ -656,10 +656,10 @@ func TestStatusTool(t *testing.T) {
 }
 
 func TestHandleProjectInfo(t *testing.T) {
-	readyIdx := newTestReadyIndexer(t)
+	readyIdx := createTestReadyIndexer(t)
 	handler := handleProjectInfo(readyIdx)
 
-	req := newTestResourceRequest("project://info")
+	req := createTestResourceRequest("project://info")
 
 	result, err := handler(context.Background(), req)
 	if err != nil {
@@ -674,10 +674,10 @@ func TestHandleProjectInfo(t *testing.T) {
 }
 
 func TestHandleProjectGraph(t *testing.T) {
-	readyIdx := newTestReadyIndexer(t)
+	readyIdx := createTestReadyIndexer(t)
 	handler := handleProjectGraph(readyIdx)
 
-	req := newTestResourceRequest("project://graph")
+	req := createTestResourceRequest("project://graph")
 
 	result, err := handler(context.Background(), req)
 	if err != nil {
@@ -689,10 +689,10 @@ func TestHandleProjectGraph(t *testing.T) {
 }
 
 func TestHandleSearchResource(t *testing.T) {
-	readyIdx := newTestReadyIndexer(t)
+	readyIdx := createTestReadyIndexer(t)
 	handler := handleSearchResource(readyIdx)
 
-	req := newTestResourceRequest("project://search/test+query")
+	req := createTestResourceRequest("project://search/test+query")
 
 	result, err := handler(context.Background(), req)
 	if err != nil {
@@ -704,10 +704,10 @@ func TestHandleSearchResource(t *testing.T) {
 }
 
 func TestHandleCodeReviewPrompt(t *testing.T) {
-	readyIdx := newTestReadyIndexer(t)
+	readyIdx := createTestReadyIndexer(t)
 	handler := handleCodeReviewPrompt(readyIdx)
 
-	req := newTestPromptRequest("code_review", map[string]string{
+	req := createTestPromptRequest("code_review", map[string]string{
 		"file_path": "main.go",
 	})
 
@@ -724,10 +724,10 @@ func TestHandleCodeReviewPrompt(t *testing.T) {
 }
 
 func TestHandleExplainPrompt(t *testing.T) {
-	readyIdx := newTestReadyIndexer(t)
+	readyIdx := createTestReadyIndexer(t)
 	handler := handleExplainPrompt(readyIdx)
 
-	req := newTestPromptRequest("explain", map[string]string{
+	req := createTestPromptRequest("explain", map[string]string{
 		"file_path":    "main.go",
 		"function_name": "main",
 	})
@@ -745,10 +745,10 @@ func TestHandleExplainPrompt(t *testing.T) {
 }
 
 func TestHandleExplainPrompt_WholeFile(t *testing.T) {
-	readyIdx := newTestReadyIndexer(t)
+	readyIdx := createTestReadyIndexer(t)
 	handler := handleExplainPrompt(readyIdx)
 
-	req := newTestPromptRequest("explain", map[string]string{
+	req := createTestPromptRequest("explain", map[string]string{
 		"file_path": "main.go",
 	})
 
@@ -765,10 +765,10 @@ func TestHandleExplainPrompt_WholeFile(t *testing.T) {
 }
 
 func TestHandleRefactorPrompt(t *testing.T) {
-	readyIdx := newTestReadyIndexer(t)
+	readyIdx := createTestReadyIndexer(t)
 	handler := handleRefactorPrompt(readyIdx)
 
-	req := newTestPromptRequest("refactor", map[string]string{
+	req := createTestPromptRequest("refactor", map[string]string{
 		"file_path": "main.go",
 		"goal":      "improve readability",
 	})
@@ -789,7 +789,7 @@ func TestContextHelpers(t *testing.T) {
 	cfg := config.DefaultConfig()
 	cfg.Indexing.IndexPath = t.TempDir()
 
-	idx, err := index.NewIndexer(cfg)
+	idx, err := index.CreateIndexer(cfg)
 	if err != nil {
 		t.Skipf("skip: cannot create indexer (Ollama required): %v", err)
 	}

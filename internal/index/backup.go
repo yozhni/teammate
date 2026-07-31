@@ -28,7 +28,7 @@ type BackupManager struct {
 	validator     *SQLiteValidator
 }
 
-func NewBackupManager(indexPath, backupPath string, maxBackups int, backupVersion string) *BackupManager {
+func CreateBackupManager(indexPath, backupPath string, maxBackups int, backupVersion string) *BackupManager {
 	if maxBackups <= 0 {
 		maxBackups = 1
 	}

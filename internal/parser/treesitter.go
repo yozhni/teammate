@@ -23,25 +23,11 @@ type ParserImpl struct {
 	parsers map[string]*gts.Parser
 }
 
-func New() *ParserImpl {
+func CreateParser() *ParserImpl {
 	lang := grammars.GoLanguage()
 	parser := gts.NewParser(lang)
 	parsers := make(map[string]*gts.Parser)
 	parsers[".go"] = parser
-	return &ParserImpl{parser: parser, lang: lang, config: DefaultConfig(), parsers: parsers}
-}
-
-func NewWithConfig(config *Config) *ParserImpl {
-	lang := grammars.GoLanguage()
-	parser := gts.NewParser(lang)
-	parsers := make(map[string]*gts.Parser)
-	parsers[".go"] = parser
-	return &ParserImpl{parser: parser, lang: lang, config: config, parsers: parsers}
-}
-
-func NewForLanguage(lang *gts.Language) *ParserImpl {
-	parser := gts.NewParser(lang)
-	parsers := make(map[string]*gts.Parser)
 	return &ParserImpl{parser: parser, lang: lang, config: DefaultConfig(), parsers: parsers}
 }
 

@@ -18,7 +18,7 @@ func TestIncrementalParse(t *testing.T) {
 	src1 := []byte("package main\n\nfunc hello() string {\n\treturn \"hello\"\n}\n")
 	src2 := []byte("package main\n\nfunc hello() string {\n\treturn \"world\"\n}\n")
 
-	p := New()
+	p := CreateParser()
 
 	tree1, err := p.Parse(src1)
 	if err != nil {
@@ -126,7 +126,7 @@ func main() {
 }
 `)
 
-	p := New()
+	p := CreateParser()
 
 	start := time.Now()
 	tree1, err := p.Parse(src1)
@@ -156,8 +156,8 @@ func TestCacheParseFileIncremental(t *testing.T) {
 	src1 := []byte("package main\n\nfunc hello() {}\n")
 	src2 := []byte("package main\n\nfunc hello() { println() }\n")
 
-	p := New()
-	cache := NewTreeCache()
+	p := CreateParser()
+	cache := CreateTreeCache()
 
 	writeTestFile(t, path, src1)
 	tree1, s1, err := p.ParseFile(path)

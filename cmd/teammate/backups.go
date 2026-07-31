@@ -9,7 +9,7 @@ import (
 	"github.com/yozhni/teammate/internal/index"
 )
 
-func newBackupsCmd() *cobra.Command {
+func createBackupsCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "backups",
 		Short: "List available backups",
@@ -26,7 +26,7 @@ func newBackupsCmd() *cobra.Command {
 			indexPath := filepath.Join(absRoot, cfg.Indexing.IndexPath)
 			backupPath := filepath.Join(absRoot, cfg.Indexing.BackupPath)
 
-			bm := index.NewBackupManager(indexPath, backupPath, cfg.Indexing.MaxBackups, cfg.Indexing.BackupVersion)
+			bm := index.CreateBackupManager(indexPath, backupPath, cfg.Indexing.MaxBackups, cfg.Indexing.BackupVersion)
 
 			backups, err := bm.ListBackups()
 			if err != nil {

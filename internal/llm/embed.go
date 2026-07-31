@@ -20,7 +20,7 @@ type OllamaEmbedder struct {
 	httpClient *http.Client
 }
 
-func NewOllamaEmbedder(model, baseURL string, timeout time.Duration) *OllamaEmbedder {
+func CreateOllamaEmbedder(model, baseURL string, timeout time.Duration) *OllamaEmbedder {
 	return &OllamaEmbedder{
 		model:   model,
 		baseURL: baseURL,

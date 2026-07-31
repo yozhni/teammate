@@ -12,7 +12,7 @@ type Builder struct {
 	store *Store
 }
 
-func NewBuilder(store *Store) *Builder {
+func CreateBuilder(store *Store) *Builder {
 	return &Builder{store: store}
 }
 

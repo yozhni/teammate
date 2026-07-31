@@ -33,8 +33,8 @@ type Indexer struct {
 	graphQuery   *graph.Query
 }
 
-func NewIndexer(cfg *config.Config) (*Indexer, error) {
-	vector, err := NewChromemStore()
+func CreateIndexer(cfg *config.Config) (*Indexer, error) {
+	vector, err := CreateChromemStore()
 	if err != nil {
 		return nil, fmt.Errorf("create vector store: %w", err)
 	}
@@ -42,7 +42,7 @@ func NewIndexer(cfg *config.Config) (*Indexer, error) {
 	indexPath := cfg.Indexing.IndexPath
 
 	bm25Path := filepath.Join(indexPath, "bm25")
-	bm25, err := NewBleveIndex(bm25Path)
+	bm25, err := CreateBleveIndex(bm25Path)
 	if err != nil {
 		return nil, fmt.Errorf("create bm25 index: %w", err)
 	}
@@ -51,11 +51,11 @@ func NewIndexer(cfg *config.Config) (*Indexer, error) {
 	if timeout == 0 {
 		timeout = 5 * time.Minute
 	}
-	embedder := llm.NewOllamaEmbedder(cfg.LLM.Model, cfg.LLM.OllamaURL, timeout)
-	p := parser.New()
-	cache := parser.NewTreeCache()
+	embedder := llm.CreateOllamaEmbedder(cfg.LLM.Model, cfg.LLM.OllamaURL, timeout)
+	p := parser.CreateParser()
+	cache := parser.CreateTreeCache()
 
-	backup := NewBackupManager(indexPath, cfg.Indexing.BackupPath, cfg.Indexing.MaxBackups, cfg.Indexing.BackupVersion)
+	backup := CreateBackupManager(indexPath, cfg.Indexing.BackupPath, cfg.Indexing.MaxBackups, cfg.Indexing.BackupVersion)
 
 	embedBatchSize := cfg.LLM.EmbedBatchSize
 	if embedBatchSize <= 0 {
@@ -66,12 +66,12 @@ func NewIndexer(cfg *config.Config) (*Indexer, error) {
 	if err := os.MkdirAll(indexPath, 0700); err != nil {
 		return nil, fmt.Errorf("create index directory: %w", err)
 	}
-	graphStore, err := graph.NewStore(graphStorePath)
+	graphStore, err := graph.CreateStore(graphStorePath)
 	if err != nil {
 		return nil, fmt.Errorf("create graph store: %w", err)
 	}
-	graphBuilder := graph.NewBuilder(graphStore)
-	graphQuery := graph.NewQuery(graphStore)
+	graphBuilder := graph.CreateBuilder(graphStore)
+	graphQuery := graph.CreateQuery(graphStore)
 
 	return &Indexer{
 		parser:         p,
@@ -277,7 +277,7 @@ func (idx *Indexer) Search(ctx context.Context, query string, topK int) ([]Resul
 		return nil, fmt.Errorf("embed query: %w", err)
 	}
 
-	searcher := NewHybridSearcher(idx.vector, idx.bm25, idx.rrfK, idx.codeWeight, idx.minSimilarity)
+	searcher := CreateHybridSearcher(idx.vector, idx.bm25, idx.rrfK, idx.codeWeight, idx.minSimilarity)
 	return searcher.Search(ctx, query, embeddings[0], topK)
 }
 

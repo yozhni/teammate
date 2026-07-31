@@ -34,7 +34,7 @@ type ChromemStore struct {
 	path string
 }
 
-func NewChromemStore() (*ChromemStore, error) {
+func CreateChromemStore() (*ChromemStore, error) {
 	db := chromem.NewDB()
 	coll, err := db.CreateCollection("teammate", nil, nil)
 	if err != nil {

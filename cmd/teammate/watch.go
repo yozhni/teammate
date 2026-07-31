@@ -12,7 +12,7 @@ import (
 	"github.com/yozhni/teammate/internal/watcher"
 )
 
-func newWatchCmd() *cobra.Command {
+func createWatchCmd() *cobra.Command {
 	var debounce time.Duration
 
 	cmd := &cobra.Command{
@@ -35,7 +35,7 @@ func newWatchCmd() *cobra.Command {
 				return fmt.Errorf("load config: %w", err)
 			}
 
-			idx, err := index.NewIndexer(cfg)
+			idx, err := index.CreateIndexer(cfg)
 			if err != nil {
 				return fmt.Errorf("create indexer: %w", err)
 			}
@@ -48,7 +48,7 @@ func newWatchCmd() *cobra.Command {
 
 			fmt.Fprintf(os.Stderr, "Watching %s (debounce: %s)...\n", absRoot, debounce)
 
-			w, err := watcher.New(absRoot, debounce)
+			w, err := watcher.CreateWatcher(absRoot, debounce)
 			if err != nil {
 				return fmt.Errorf("create watcher: %w", err)
 			}

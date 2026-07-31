@@ -32,7 +32,7 @@ type Watcher struct {
 	watcher  *fsnotify.Watcher
 }
 
-func New(root string, debounce time.Duration) (*Watcher, error) {
+func CreateWatcher(root string, debounce time.Duration) (*Watcher, error) {
 	w, err := fsnotify.NewWatcher()
 	if err != nil {
 		return nil, err

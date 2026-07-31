@@ -5,9 +5,9 @@ import (
 	"testing"
 )
 
-func newTestStore(t *testing.T) *Store {
+func createTestStore(t *testing.T) *Store {
 	t.Helper()
-	store, err := NewStore(filepath.Join(t.TempDir(), "test.db"))
+	store, err := CreateStore(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

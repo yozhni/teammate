@@ -9,7 +9,7 @@ import (
 	"github.com/yozhni/teammate/internal/index"
 )
 
-func newRestoreCmd() *cobra.Command {
+func createRestoreCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "restore [timestamp]",
 		Short: "Restore index from a backup",
@@ -26,7 +26,7 @@ func newRestoreCmd() *cobra.Command {
 			indexPath := filepath.Join(absRoot, cfg.Indexing.IndexPath)
 			backupPath := filepath.Join(absRoot, cfg.Indexing.BackupPath)
 
-			bm := index.NewBackupManager(indexPath, backupPath, cfg.Indexing.MaxBackups, cfg.Indexing.BackupVersion)
+			bm := index.CreateBackupManager(indexPath, backupPath, cfg.Indexing.MaxBackups, cfg.Indexing.BackupVersion)
 
 			var backupDir string
 			if len(args) == 0 {

@@ -20,8 +20,8 @@ var testProjects = []struct {
 }
 
 func TestParseRealProject(t *testing.T) {
-	p := parser.New()
-	cache := parser.NewTreeCache()
+	p := parser.CreateParser()
+	cache := parser.CreateTreeCache()
 
 	for _, proj := range testProjects {
 		t.Run(proj.name, func(t *testing.T) {
@@ -86,8 +86,8 @@ func TestParseRealProject(t *testing.T) {
 }
 
 func TestCacheIncrementalOnRealProject(t *testing.T) {
-	p := parser.New()
-	cache := parser.NewTreeCache()
+	p := parser.CreateParser()
+	cache := parser.CreateTreeCache()
 
 	proj := testProjects[0] // cobra
 	projectDir := testhelper.EnsureRepo(t, proj.name, proj.url)

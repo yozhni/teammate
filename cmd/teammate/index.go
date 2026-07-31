@@ -10,7 +10,7 @@ import (
 	"github.com/yozhni/teammate/internal/parser"
 )
 
-func newIndexCmd() *cobra.Command {
+func createIndexCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "index [path]",
 		Short: "Index a project for search and graph queries",
@@ -39,7 +39,7 @@ func newIndexCmd() *cobra.Command {
 			cfg.Indexing.IndexPath = filepath.Join(absRoot, cfg.Indexing.IndexPath)
 			cfg.Indexing.BackupPath = filepath.Join(absRoot, cfg.Indexing.BackupPath)
 
-			idx, err := index.NewIndexer(cfg)
+			idx, err := index.CreateIndexer(cfg)
 			if err != nil {
 				return fmt.Errorf("create indexer: %w", err)
 			}

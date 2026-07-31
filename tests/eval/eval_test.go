@@ -33,7 +33,7 @@ func getCodeIndexer(t *testing.T) *index.Indexer {
 		cfg.Indexing.BackupPath = filepath.Join(t.TempDir(), "backups")
 		cfg.Indexing.CollectDocs = false
 
-		codeIndexer, codeIndexerErr = index.NewIndexer(cfg)
+		codeIndexer, codeIndexerErr = index.CreateIndexer(cfg)
 		if codeIndexerErr != nil {
 			return
 		}
@@ -55,7 +55,7 @@ func getDocIndexer(t *testing.T) *index.Indexer {
 		cfg.Indexing.BackupPath = filepath.Join(t.TempDir(), "backups")
 		cfg.Indexing.CollectDocs = true
 
-		docIndexer, docIndexerErr = index.NewIndexer(cfg)
+		docIndexer, docIndexerErr = index.CreateIndexer(cfg)
 		if docIndexerErr != nil {
 			return
 		}

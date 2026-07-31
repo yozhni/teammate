@@ -13,7 +13,7 @@ func main() {
 }
 `)
 
-	p := New()
+	p := CreateParser()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		p.Parse(src)
@@ -22,7 +22,7 @@ func main() {
 
 func BenchmarkParseMedium(b *testing.B) {
 	src, _ := os.ReadFile("testdata/large_sample.go")
-	p := New()
+	p := CreateParser()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		p.Parse(src)
@@ -31,7 +31,7 @@ func BenchmarkParseMedium(b *testing.B) {
 
 func BenchmarkExtractChunks(b *testing.B) {
 	src, _ := os.ReadFile("testdata/large_sample.go")
-	p := New()
+	p := CreateParser()
 	tree, _ := p.Parse(src)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {

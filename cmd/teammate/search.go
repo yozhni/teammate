@@ -9,7 +9,7 @@ import (
 	"github.com/yozhni/teammate/internal/index"
 )
 
-func newSearchCmd() *cobra.Command {
+func createSearchCmd() *cobra.Command {
 	var topK int
 
 	cmd := &cobra.Command{
@@ -31,7 +31,7 @@ func newSearchCmd() *cobra.Command {
 			absRoot, _ := filepath.Abs(root)
 			cfg.Indexing.IndexPath = filepath.Join(absRoot, cfg.Indexing.IndexPath)
 
-			idx, err := index.NewIndexer(cfg)
+			idx, err := index.CreateIndexer(cfg)
 			if err != nil {
 				return fmt.Errorf("create indexer: %w", err)
 			}

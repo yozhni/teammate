@@ -21,7 +21,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	p := parser.New()
+	p := parser.CreateParser()
 
 	tree, src, lang, err := p.ParseFileAuto(cleanPath)
 	if err != nil {

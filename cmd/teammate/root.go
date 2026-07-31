@@ -10,7 +10,7 @@ import (
 
 var cfgFile string
 
-func newRootCmd() *cobra.Command {
+func createRootCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "teammate",
 		Short: "Local-first autonomous code companion",
@@ -22,14 +22,14 @@ func newRootCmd() *cobra.Command {
 	cmd.PersistentFlags().StringVar(&cfgFile, "config", "", "config file (default: auto-discover)")
 
 	cmd.AddCommand(
-		newIndexCmd(),
-		newSearchCmd(),
-		newGraphCmd(),
-		newStatusCmd(),
-		newWatchCmd(),
-		newRestoreCmd(),
-		newBackupsCmd(),
-		newServeCmd(),
+		createIndexCmd(),
+		createSearchCmd(),
+		createGraphCmd(),
+		createStatusCmd(),
+		createWatchCmd(),
+		createRestoreCmd(),
+		createBackupsCmd(),
+		createServeCmd(),
 	)
 
 	return cmd

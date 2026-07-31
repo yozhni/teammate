@@ -5,11 +5,11 @@ import (
 	"testing"
 )
 
-func TestNewStore(t *testing.T) {
+func TestCreateStore(t *testing.T) {
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "test.db")
 
-	store, err := NewStore(dbPath)
+	store, err := CreateStore(dbPath)
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
 	}
@@ -32,7 +32,7 @@ func TestUpsertNode(t *testing.T) {
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "test.db")
 
-	store, err := NewStore(dbPath)
+	store, err := CreateStore(dbPath)
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
 	}
@@ -73,7 +73,7 @@ func TestUpsertNodeDuplicate(t *testing.T) {
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "test.db")
 
-	store, err := NewStore(dbPath)
+	store, err := CreateStore(dbPath)
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
 	}
@@ -107,7 +107,7 @@ func TestUpsertEdge(t *testing.T) {
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "test.db")
 
-	store, err := NewStore(dbPath)
+	store, err := CreateStore(dbPath)
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
 	}
@@ -148,7 +148,7 @@ func TestFindEdgesBySource(t *testing.T) {
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "test.db")
 
-	store, err := NewStore(dbPath)
+	store, err := CreateStore(dbPath)
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
 	}
@@ -179,7 +179,7 @@ func TestFindEdgesByTarget(t *testing.T) {
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "test.db")
 
-	store, err := NewStore(dbPath)
+	store, err := CreateStore(dbPath)
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
 	}
@@ -210,7 +210,7 @@ func TestClear(t *testing.T) {
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "test.db")
 
-	store, err := NewStore(dbPath)
+	store, err := CreateStore(dbPath)
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
 	}
@@ -231,7 +231,7 @@ func TestGetStats(t *testing.T) {
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "test.db")
 
-	store, err := NewStore(dbPath)
+	store, err := CreateStore(dbPath)
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
 	}
@@ -259,7 +259,7 @@ func TestGetStats(t *testing.T) {
 }
 
 func TestStore_UpsertNode_PreservesAllFields(t *testing.T) {
-	store := newTestStore(t)
+	store := createTestStore(t)
 
 	node := &Node{
 		Name:       "Login",
@@ -301,7 +301,7 @@ func TestStore_UpsertNode_PreservesAllFields(t *testing.T) {
 }
 
 func TestStore_FindNodesByName_ReturnsExactMatches(t *testing.T) {
-	store := newTestStore(t)
+	store := createTestStore(t)
 
 	store.UpsertNode(&Node{Name: "Login", Kind: NodeFunction, FilePath: "a.go", StartLine: 1})
 	store.UpsertNode(&Node{Name: "Logout", Kind: NodeFunction, FilePath: "b.go", StartLine: 1})
@@ -318,7 +318,7 @@ func TestStore_FindNodesByName_ReturnsExactMatches(t *testing.T) {
 }
 
 func TestStore_Clear_RemovesAllData(t *testing.T) {
-	store := newTestStore(t)
+	store := createTestStore(t)
 
 	n1, _ := store.UpsertNode(&Node{Name: "a", Kind: NodeFunction, FilePath: "a.go", StartLine: 1})
 	n2, _ := store.UpsertNode(&Node{Name: "b", Kind: NodeType, FilePath: "b.go", StartLine: 1})
@@ -341,7 +341,7 @@ func TestStore_Clear_RemovesAllData(t *testing.T) {
 }
 
 func TestStore_UpsertNode_PreventsDuplicates(t *testing.T) {
-	store := newTestStore(t)
+	store := createTestStore(t)
 
 	node := &Node{Name: "Login", Kind: NodeFunction, FilePath: "a.go", StartLine: 10}
 
@@ -362,7 +362,7 @@ func TestStore_WALCheckpoint(t *testing.T) {
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "test.db")
 
-	store, err := NewStore(dbPath)
+	store, err := CreateStore(dbPath)
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
 	}
@@ -370,7 +370,7 @@ func TestStore_WALCheckpoint(t *testing.T) {
 	store.UpsertNode(&Node{Name: "func1", Kind: NodeFunction, FilePath: "a.go", StartLine: 1, EndLine: 10})
 	store.Close()
 
-	store2, err := NewStore(dbPath)
+	store2, err := CreateStore(dbPath)
 	if err != nil {
 		t.Fatalf("NewStore (reopen) failed: %v", err)
 	}

@@ -31,11 +31,11 @@ type TreeCache struct {
 	mu      sync.RWMutex
 }
 
-func NewTreeCache() *TreeCache {
-	return NewTreeCacheWithConfig(DefaultConfig())
+func CreateTreeCache() *TreeCache {
+	return CreateTreeCacheWithConfig(DefaultConfig())
 }
 
-func NewTreeCacheWithConfig(config *Config) *TreeCache {
+func CreateTreeCacheWithConfig(config *Config) *TreeCache {
 	return &TreeCache{
 		config:  config,
 		entries: make(map[string]*CacheEntry),

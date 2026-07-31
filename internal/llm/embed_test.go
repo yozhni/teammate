@@ -46,7 +46,7 @@ func TestOllamaEmbedder_Embed(t *testing.T) {
 	}))
 	defer server.Close()
 
-	embedder := NewOllamaEmbedder("test-model", server.URL, 5*time.Second)
+	embedder := CreateOllamaEmbedder("test-model", server.URL, 5*time.Second)
 	embeddings, err := embedder.Embed(context.Background(), []string{"hello", "world"})
 	if err != nil {
 		t.Fatalf("Embed() error: %v", err)
@@ -60,7 +60,7 @@ func TestOllamaEmbedder_Embed(t *testing.T) {
 }
 
 func TestOllamaEmbedder_EmbedEmpty(t *testing.T) {
-	embedder := NewOllamaEmbedder("test-model", config.DefaultConfig().LLM.OllamaURL, 5*time.Second)
+	embedder := CreateOllamaEmbedder("test-model", config.DefaultConfig().LLM.OllamaURL, 5*time.Second)
 	embeddings, err := embedder.Embed(context.Background(), []string{})
 	if err != nil {
 		t.Fatalf("Embed() error: %v", err)
@@ -71,7 +71,7 @@ func TestOllamaEmbedder_EmbedEmpty(t *testing.T) {
 }
 
 func TestOllamaEmbedder_ConnectionError(t *testing.T) {
-	embedder := NewOllamaEmbedder("test-model", "http://localhost:19999", 5*time.Second)
+	embedder := CreateOllamaEmbedder("test-model", "http://localhost:19999", 5*time.Second)
 	_, err := embedder.Embed(context.Background(), []string{"hello"})
 	if err == nil {
 		t.Fatal("expected error for connection failure")

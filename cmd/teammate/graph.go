@@ -9,7 +9,7 @@ import (
 	"github.com/yozhni/teammate/internal/index"
 )
 
-func newGraphCmd() *cobra.Command {
+func createGraphCmd() *cobra.Command {
 	var callers bool
 	var callees bool
 	var implementations bool
@@ -33,7 +33,7 @@ func newGraphCmd() *cobra.Command {
 			absRoot, _ := filepath.Abs(root)
 			cfg.Indexing.IndexPath = filepath.Join(absRoot, cfg.Indexing.IndexPath)
 
-			idx, err := index.NewIndexer(cfg)
+			idx, err := index.CreateIndexer(cfg)
 			if err != nil {
 				return fmt.Errorf("create indexer: %w", err)
 			}

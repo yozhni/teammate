@@ -14,7 +14,7 @@ type HybridSearcher struct {
 	minSimilarity float64
 }
 
-func NewHybridSearcher(vectorStore VectorStore, bm25Index BM25Index, rrfK int, codeWeight float64, minSimilarity float64) *HybridSearcher {
+func CreateHybridSearcher(vectorStore VectorStore, bm25Index BM25Index, rrfK int, codeWeight float64, minSimilarity float64) *HybridSearcher {
 	return &HybridSearcher{
 		vectorStore:   vectorStore,
 		bm25Index:     bm25Index,

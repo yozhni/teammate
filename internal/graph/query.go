@@ -9,7 +9,7 @@ type Query struct {
 	store *Store
 }
 
-func NewQuery(store *Store) *Query {
+func CreateQuery(store *Store) *Query {
 	return &Query{store: store}
 }
 

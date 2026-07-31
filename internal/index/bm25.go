@@ -47,7 +47,7 @@ func expandQuery(queryStr string) string {
 	return strings.Join(expanded, " ")
 }
 
-func NewBleveIndex(path string) (*BleveIndex, error) {
+func CreateBleveIndex(path string) (*BleveIndex, error) {
 	mapping := bleve.NewIndexMapping()
 	mapping.DefaultAnalyzer = "en"
 

@@ -17,7 +17,7 @@ func main() {
 }
 `)
 
-	p := parser.New()
+	p := parser.CreateParser()
 	tree, err := p.Parse(src)
 	if err != nil {
 		t.Fatalf("parse failed: %v", err)
@@ -40,7 +40,7 @@ func World() string {
 }
 `)
 
-	p := parser.New()
+	p := parser.CreateParser()
 	tree, _ := p.Parse(src)
 	chunks := parser.ExtractChunks(tree, src, p.Lang())
 
@@ -69,7 +69,7 @@ type Repository interface {
 }
 `)
 
-	p := parser.New()
+	p := parser.CreateParser()
 	tree, _ := p.Parse(src)
 	chunks := parser.ExtractChunks(tree, src, p.Lang())
 
@@ -98,7 +98,7 @@ func main() {
 }
 `)
 
-	p := parser.New()
+	p := parser.CreateParser()
 	tree, _ := p.Parse(src)
 	chunks := parser.ExtractChunks(tree, src, p.Lang())
 
@@ -182,7 +182,7 @@ func main() {
 }
 `)
 
-	p := parser.New()
+	p := parser.CreateParser()
 	start := time.Now()
 	_, err := p.Parse(src)
 	elapsed := time.Since(start)
@@ -234,7 +234,7 @@ func TestParseFileAuto(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			p := parser.New()
+			p := parser.CreateParser()
 			tree, src, lang, err := p.ParseFileAuto(tt.path)
 			if err != nil {
 				t.Fatalf("ParseFileAuto(%q) failed: %v", tt.path, err)
@@ -263,7 +263,7 @@ func TestParseFileAuto(t *testing.T) {
 }
 
 func TestParsePython(t *testing.T) {
-	p := parser.New()
+	p := parser.CreateParser()
 	tree, src, lang, err := p.ParseFileAuto("testdata/sample.py")
 	if err != nil {
 		t.Fatalf("parse failed: %v", err)
@@ -288,7 +288,7 @@ func TestParsePython(t *testing.T) {
 }
 
 func TestParseJavaScript(t *testing.T) {
-	p := parser.New()
+	p := parser.CreateParser()
 	tree, src, lang, err := p.ParseFileAuto("testdata/sample.js")
 	if err != nil {
 		t.Fatalf("parse failed: %v", err)
@@ -310,7 +310,7 @@ func TestParseJavaScript(t *testing.T) {
 }
 
 func TestParseTypeScript(t *testing.T) {
-	p := parser.New()
+	p := parser.CreateParser()
 	tree, src, lang, err := p.ParseFileAuto("testdata/sample.ts")
 	if err != nil {
 		t.Fatalf("parse failed: %v", err)
@@ -332,7 +332,7 @@ func TestParseTypeScript(t *testing.T) {
 }
 
 func TestExtractChunks_IncludesDocComments(t *testing.T) {
-	p := parser.New()
+	p := parser.CreateParser()
 
 	src := []byte(`// GetUser retrieves a user by ID from the database.
 // Returns error if user not found.

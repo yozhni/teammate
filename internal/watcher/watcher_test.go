@@ -42,7 +42,7 @@ func TestShouldHandle(t *testing.T) {
 func TestDebounceGroupsEvents(t *testing.T) {
 	dir := t.TempDir()
 
-	w, err := New(dir, 100*time.Millisecond)
+	w, err := CreateWatcher(dir, 100*time.Millisecond)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestDebounceGroupsEvents(t *testing.T) {
 func TestDebounceResetsTimer(t *testing.T) {
 	dir := t.TempDir()
 
-	w, err := New(dir, 100*time.Millisecond)
+	w, err := CreateWatcher(dir, 100*time.Millisecond)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestExcludedDirsIgnored(t *testing.T) {
 	vendorDir := filepath.Join(dir, "vendor")
 	os.Mkdir(vendorDir, 0755)
 
-	w, err := New(dir, 50*time.Millisecond)
+	w, err := CreateWatcher(dir, 50*time.Millisecond)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func TestExcludedDirsIgnored(t *testing.T) {
 func TestContextCancellation(t *testing.T) {
 	dir := t.TempDir()
 
-	w, err := New(dir, 50*time.Millisecond)
+	w, err := CreateWatcher(dir, 50*time.Millisecond)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func TestContextCancellation(t *testing.T) {
 func TestSupportedExtensions(t *testing.T) {
 	dir := t.TempDir()
 
-	w, err := New(dir, 50*time.Millisecond)
+	w, err := CreateWatcher(dir, 50*time.Millisecond)
 	if err != nil {
 		t.Fatal(err)
 	}

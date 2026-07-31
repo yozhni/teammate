@@ -45,9 +45,9 @@ type User struct {
 	cfg.Indexing.IndexPath = filepath.Join(dir, "index")
 	cfg.Indexing.BackupPath = filepath.Join(dir, "backups")
 
-	indexer, err := NewIndexer(cfg)
+	indexer, err := CreateIndexer(cfg)
 	if err != nil {
-		t.Fatalf("NewIndexer() error: %v", err)
+		t.Fatalf("CreateIndexer() error: %v", err)
 	}
 
 	stats, err := indexer.IndexProject(context.Background(), dir)
@@ -87,9 +87,9 @@ func Query(db string) ([]User, error) {
 	cfg.Indexing.IndexPath = filepath.Join(dir, "index")
 	cfg.Indexing.BackupPath = filepath.Join(dir, "backups")
 
-	indexer, err := NewIndexer(cfg)
+	indexer, err := CreateIndexer(cfg)
 	if err != nil {
-		t.Fatalf("NewIndexer() error: %v", err)
+		t.Fatalf("CreateIndexer() error: %v", err)
 	}
 
 	_, err = indexer.IndexProject(context.Background(), dir)
