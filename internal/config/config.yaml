@@ -81,3 +81,10 @@ ranking:
   # 1.0 = equal, 1.25 = 25% boost for code, 1.5 = 50% boost.
   # Default: 1.25
   code_weight: 1.25
+
+  # Minimum cosine similarity threshold for vector search results.
+  # Results below this score are filtered out before RRF merge.
+  # Lower values = more results (may include noise).
+  # Higher values = fewer results (may miss relevant matches).
+  # Default: 0.22
+  min_similarity: 0.22

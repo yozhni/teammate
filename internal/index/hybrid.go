@@ -7,18 +7,20 @@ import (
 )
 
 type HybridSearcher struct {
-	vectorStore VectorStore
-	bm25Index   BM25Index
-	rrfK        int
-	codeWeight  float64
+	vectorStore   VectorStore
+	bm25Index     BM25Index
+	rrfK          int
+	codeWeight    float64
+	minSimilarity float64
 }
 
-func NewHybridSearcher(vectorStore VectorStore, bm25Index BM25Index, rrfK int, codeWeight float64) *HybridSearcher {
+func NewHybridSearcher(vectorStore VectorStore, bm25Index BM25Index, rrfK int, codeWeight float64, minSimilarity float64) *HybridSearcher {
 	return &HybridSearcher{
-		vectorStore: vectorStore,
-		bm25Index:   bm25Index,
-		rrfK:        rrfK,
-		codeWeight:  codeWeight,
+		vectorStore:   vectorStore,
+		bm25Index:     bm25Index,
+		rrfK:          rrfK,
+		codeWeight:    codeWeight,
+		minSimilarity: minSimilarity,
 	}
 }
 
@@ -28,6 +30,17 @@ func (h *HybridSearcher) Search(ctx context.Context, query string, embedding []f
 	vectorResults, err := h.vectorStore.Query(ctx, embedding, count)
 	if err != nil {
 		return nil, err
+	}
+
+	// Filter out vector results below minimum similarity threshold
+	if h.minSimilarity > 0 {
+		filtered := make([]Result, 0, len(vectorResults))
+		for _, r := range vectorResults {
+			if r.Score >= h.minSimilarity {
+				filtered = append(filtered, r)
+			}
+		}
+		vectorResults = filtered
 	}
 
 	bm25Results, err := h.bm25Index.Query(ctx, query, count)

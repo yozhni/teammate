@@ -34,6 +34,12 @@ type RankingConfig struct {
 	// 1.0 = equal, 1.25 = 25% boost for code, 1.5 = 50% boost.
 	// Default: 1.25
 	CodeWeight float64 `yaml:"code_weight"`
+
+	// MinSimilarity is the minimum cosine similarity threshold for vector search results.
+	// Results below this score are filtered out before RRF merge.
+	// Set lower for large projects, higher for small projects.
+	// Default: 0.22
+	MinSimilarity float64 `yaml:"min_similarity"`
 }
 
 // LLMConfig holds Ollama connection settings.

@@ -364,22 +364,45 @@ indexing:
 
 ---
 
-### Phase 3: MCP Server + Eval Suite (Weeks 6-7) — NEXT
+### Phase 3: MCP Server + Eval Suite (Weeks 6-7) — IN PROGRESS
 
 **Goal:** MCP server that works with Claude Code, Cursor, Codex; eval suite for quality tracking.
 
-#### Week 6: MCP Server Core
-- [ ] Set up mcp-go server
-- [ ] Implement tools: query, search, index, dependencies
-- [ ] Implement resources: project info, file content, dependency graph
-- [ ] Implement prompts: code review, refactoring, explanation
-- [ ] Add stdio transport (local mode)
+#### Week 6: MCP Server Core — PARTIAL
+
+**Implemented:**
+- [x] Set up mcp-go server (`internal/mcp/server.go`)
+- [x] Tools (14 total):
+  - [x] `search` — hybrid search (vector + BM25)
+  - [x] `find_definition` — locate function/type/variable definitions
+  - [x] `find_references` — find all usages of a symbol
+  - [x] `search_nodes` — search functions/types by name pattern
+  - [x] `read_file` — read file content with line range
+  - [x] `list_files` — list project files by extension
+  - [x] `get_structure` — AST structure of a file
+  - [x] `get_callers` — functions that call a given function
+  - [x] `get_callees` — functions called by a given function
+  - [x] `get_implementors` — types implementing an interface
+  - [x] `get_dependencies` — package dependencies (all/external/internal)
+  - [x] `get_node_context` — full context (callers + callees)
+  - [x] `status` — project index statistics
+- [x] Resources (3):
+  - [x] `project://info` — project metadata and stats
+  - [x] `project://graph` — dependency graph JSON
+  - [x] `project://search/{query}` — search results as JSON
+- [x] Prompts (3):
+  - [x] `code_review` — review code for issues
+  - [x] `explain` — explain function/file behavior
+  - [x] `refactor` — suggest refactoring
+- [x] Add stdio transport (local mode)
+
+**Still needed:**
 - [ ] **Add eval suite: 20+ test queries with expected results**
-- [ ] Evaluate OKF integration: export project knowledge as OKF bundle for cross-agent consumption
 
 **Deliverable:** `teammate serve` works with Claude Code; eval baseline established
 
 #### Week 7: HTTP Transport + Polish
+
 - [ ] Add Streamable HTTP transport (remote mode)
 - [ ] Add session management
 - [ ] Add authentication (API key)
@@ -941,10 +964,16 @@ github.com/yozhni/teammate/
 - [x] BM25 corrupt index recovery
 - [x] Timestamped progress logging for indexer
 
-### Phase 3 (Week 7) - MCP Server
-- [ ] MCP server works with Claude Code
+### Phase 3 (Week 7) - MCP Server — IN PROGRESS
+- [x] MCP server core works with stdio transport
+- [x] 14 tools implemented (search, graph, read, status)
+- [x] 3 resources (project info, graph, search)
+- [x] 3 prompts (code review, explain, refactor)
 - [ ] MCP server works with Cursor
-- [ ] stdio and HTTP transports functional
+- [ ] MCP server works with Codex
+- [ ] HTTP transport functional
+- [ ] Session management
+- [ ] Authentication (API key)
 - [ ] Full eval suite (20+ queries) passing
 
 ### Phase 4 (Week 9) - LLM + Staleness
@@ -976,8 +1005,8 @@ github.com/yozhni/teammate/
 4. **Week 3:** ✅ CLI complete (Cobra with all commands, config decoupling, backup hardening)
 5. **Week 4:** ✅ Polish + eval complete (tests, documentation, MCP preparation)
 6. **Week 5:** ✅ Documentation Collection complete (7 collectors, `collect_docs: true`, dual test coverage, BM25 recovery, progress logging)
-7. **Week 6 (next):** MCP Server Core (mcp-go, tools, resources, prompts, stdio transport)
-8. **Week 7:** HTTP Transport + Polish (Streamable HTTP, session management, auth)
+7. **Week 6 (in progress):** MCP Server Core — stdio transport, 14 tools, 3 resources, 3 prompts implemented
+8. **Week 6-7 (next):** Eval suite (20+ test queries), HTTP transport, session management, auth, test with Cursor/Codex
 9. **Week 8:** LLM Integration (Ollama client, prompt templates, context assembly)
 10. **Week 9:** Agent Logic + Staleness Detection (`teammate check`, semantic analysis)
 11. **Week 10-11:** VS Code Extension
@@ -985,5 +1014,5 @@ github.com/yozhni/teammate/
 
 ---
 
-*Last Updated: July 24, 2026*
+*Last Updated: July 29, 2026*
 *Author: TeamMate Team*
