@@ -24,7 +24,7 @@ TeamMate is an open-source, local-first code companion that understands your pro
 - **Language:** Go 1.26
 - **Key dependency:** gotreesitter v0.20.5 (205 embedded grammars)
 
-## Current Status (July 23, 2026)
+## Current Status (July 31, 2026)
 
 | Phase | Status | Notes |
 |-------|--------|-------|
@@ -33,10 +33,11 @@ TeamMate is an open-source, local-first code companion that understands your pro
 | Phase 2: Indexing | ✅ Complete | Ollama + CodeRankEmbed, chromem-go + Bleve, hybrid search, graph |
 | Phase 3: CLI | ✅ Complete | Cobra CLI with all commands (index, search, graph, status, watch, backups, restore) |
 | Phase 4: Docs Collection | ✅ Complete | 7 collectors, `collect_docs: true`, doc chunks indexed alongside code |
-| Phase 5: MCP Server | 🔲 Not started | Next: mcp-go, tools, resources, prompts, stdio transport |
-| Phase 6: LLM | 🔲 Not started | |
-| Phase 7: VS Code | 🔲 Not started | |
-| Phase 8: Multi-Project | 🔲 Not started | |
+| Phase 5: Eval Suite | ✅ Complete | 9 test functions, shared indexers, minSimilarity threshold, verified assertions |
+| Phase 6: MCP Server | 🔲 Not started | Next: HTTP transport, session management, auth, Cursor/Codex testing |
+| Phase 7: LLM | 🔲 Not started | |
+| Phase 8: VS Code | 🔲 Not started | |
+| Phase 9: Multi-Project | 🔲 Not started | |
 
 ---
 
@@ -162,7 +163,7 @@ teammate/
 │   ├── integration/
 │   │   └── project_test.go    # Real project tests (cobra, gin)
 │   └── eval/
-│       └── eval_test.go       # Eval queries (8 test cases)
+│       └── eval_test.go       # Eval queries (9 test functions, shared indexers)
 └── config.yaml                # User config (optional)
 ```
 
@@ -397,20 +398,38 @@ indexing:
 - [x] Add stdio transport (local mode)
 
 **Still needed:**
-- [ ] **Add eval suite: 20+ test queries with expected results**
-
-**Deliverable:** `teammate serve` works with Claude Code; eval baseline established
-
-#### Week 7: HTTP Transport + Polish
-
+- [ ] Add eval suite: 20+ test queries with expected results
 - [ ] Add Streamable HTTP transport (remote mode)
 - [ ] Add session management
 - [ ] Add authentication (API key)
 - [ ] Test with Cursor, Codex, and other MCP clients
 - [ ] Add comprehensive error handling
-- [ ] **Run eval suite, identify quality issues**
 
-**Deliverable:** Full MCP server; quality regression detection
+**Deliverable:** `teammate serve` works with Claude Code; quality baseline established
+
+#### Eval Suite — IMPLEMENTED
+
+- [x] Shared indexer pattern with `sync.Once` (code indexer + doc indexer)
+- [x] 9 test functions covering search, graph, consistency, determinism
+- [x] `minSimilarity: 0.22` config for vector result filtering
+- [x] `VectorStore.Count()` for consistent result count queries
+- [x] Separate code and doc query lists for `CollectDocs=false/true` tests
+- [x] Test assertions verified against actual search behavior
+
+**Test functions:**
+| Function | CollectDocs | Purpose |
+|----------|-------------|---------|
+| `TestEvalQueries` | false | 12 code-focused queries (navigation, planning, improvement) |
+| `TestEvalQueries_WithDocs` | true | 3 doc-focused queries (what/how/examples) |
+| `TestEvalSearchConsistency` | false | Search(5) vs Search(10) prefix consistency |
+| `TestEvalSearchDeterminism` | false | 5 iterations return identical results |
+| `TestEvalGraphQuery_Callers` | false | FindCallers for Execute functions |
+| `TestEvalGraphQuery_Callees` | false | FindCallees for Execute functions |
+| `TestEvalGraphQuery_Dependencies` | false | FindPackageDependencies |
+| `TestEvalGraphQuery_NodeContext` | false | GetNodeContext for Execute |
+| `TestEvalGraphQuery_Stats` | false | Graph node/edge counts |
+
+**Performance:** 66s total (2 indexing operations: code + docs, shared via sync.Once)
 
 #### Future MCP Tools (when dependencies are implemented)
 - [ ] `get_git_status` — git branch, modified files, uncommitted changes (requires go-git or os/exec)
@@ -567,6 +586,19 @@ indexing:
   # Higher values give more weight to lower-ranked results.
   # Default: 60
   rrf_k: 60
+
+ranking:
+  # Boost for code chunks over doc chunks in hybrid search.
+  # 1.0 = equal, 1.25 = 25% boost for code, 1.5 = 50% boost.
+  # Default: 1.25
+  code_weight: 1.25
+
+  # Minimum cosine similarity threshold for vector search results.
+  # Results below this score are filtered out before RRF merge.
+  # Lower values = more results (may include noise).
+  # Higher values = fewer results (may miss relevant matches).
+  # Default: 0.22
+  min_similarity: 0.22
 ```
 
 ### How to customize:
@@ -969,6 +1001,8 @@ github.com/yozhni/teammate/
 - [x] 14 tools implemented (search, graph, read, status)
 - [x] 3 resources (project info, graph, search)
 - [x] 3 prompts (code review, explain, refactor)
+- [x] Eval suite with 9 test functions, shared indexers, verified assertions
+- [x] `minSimilarity: 0.22` config for vector result filtering
 - [ ] MCP server works with Cursor
 - [ ] MCP server works with Codex
 - [ ] HTTP transport functional
@@ -1006,7 +1040,7 @@ github.com/yozhni/teammate/
 5. **Week 4:** ✅ Polish + eval complete (tests, documentation, MCP preparation)
 6. **Week 5:** ✅ Documentation Collection complete (7 collectors, `collect_docs: true`, dual test coverage, BM25 recovery, progress logging)
 7. **Week 6 (in progress):** MCP Server Core — stdio transport, 14 tools, 3 resources, 3 prompts implemented
-8. **Week 6-7 (next):** Eval suite (20+ test queries), HTTP transport, session management, auth, test with Cursor/Codex
+8. **Week 6-7 (next):** HTTP transport, session management, auth, test with Cursor/Codex, expand eval suite to 20+ queries
 9. **Week 8:** LLM Integration (Ollama client, prompt templates, context assembly)
 10. **Week 9:** Agent Logic + Staleness Detection (`teammate check`, semantic analysis)
 11. **Week 10-11:** VS Code Extension
@@ -1014,5 +1048,5 @@ github.com/yozhni/teammate/
 
 ---
 
-*Last Updated: July 29, 2026*
+*Last Updated: July 31, 2026*
 *Author: TeamMate Team*
