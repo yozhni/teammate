@@ -8,12 +8,14 @@ import (
 	"time"
 )
 
+// BackupManifest describes the contents and metadata of a single backup.
 type BackupManifest struct {
-	Version    string                 `json:"version"`
+	Version    string                   `json:"version"`
 	Timestamp  time.Time                `json:"timestamp"`
 	Components map[string]ComponentInfo `json:"components"`
 }
 
+// ComponentInfo stores metadata about a single component within a backup.
 type ComponentInfo struct {
 	Size     int64     `json:"size_bytes"`
 	MTime    time.Time `json:"mtime"`
@@ -21,6 +23,7 @@ type ComponentInfo struct {
 	IsDir    bool      `json:"is_dir"`
 }
 
+// WriteManifest serializes and writes the backup manifest to disk.
 func WriteManifest(backupDir string, manifest *BackupManifest) error {
 	data, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
@@ -30,6 +33,7 @@ func WriteManifest(backupDir string, manifest *BackupManifest) error {
 	return os.WriteFile(path, data, 0644)
 }
 
+// ReadManifest reads and parses the backup manifest from the given directory.
 func ReadManifest(backupDir string) (*BackupManifest, error) {
 	path := filepath.Join(backupDir, "manifest.json")
 	data, err := os.ReadFile(path)

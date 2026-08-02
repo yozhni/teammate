@@ -8,8 +8,10 @@ import (
 
 const maxFileSize = 50 * 1024 * 1024
 
+// FileCopier provides safe file and directory copying with size validation.
 type FileCopier struct{}
 
+// CopyDir recursively copies a directory tree from src to dst.
 func (fc *FileCopier) CopyDir(src, dst string) error {
 	return filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
@@ -27,6 +29,7 @@ func (fc *FileCopier) CopyDir(src, dst string) error {
 	})
 }
 
+// CopyFile copies a single file from src to dst, rejecting files larger than 50 MB.
 func (fc *FileCopier) CopyFile(src, dst string) error {
 	info, err := os.Stat(src)
 	if err != nil {

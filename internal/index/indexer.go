@@ -15,24 +15,26 @@ import (
 	"github.com/yozhni/teammate/internal/parser"
 )
 
+// Indexer orchestrates project-wide code indexing, embedding, and hybrid search.
 type Indexer struct {
-	parser       parser.Parser
-	embedder     llm.Embedder
-	vector       VectorStore
-	bm25         BM25Index
-	cache        *parser.TreeCache
-	config       *config.Config
-	backup       BackupService
-	indexPath    string
-	rrfK         int
-	codeWeight   float64
-	minSimilarity float64
+	parser         parser.Parser
+	embedder       llm.Embedder
+	vector         VectorStore
+	bm25           BM25Index
+	cache          *parser.TreeCache
+	config         *config.Config
+	backup         BackupService
+	indexPath      string
+	rrfK           int
+	codeWeight     float64
+	minSimilarity  float64
 	embedBatchSize int
-	graphStore   *graph.Store
-	graphBuilder *graph.Builder
-	graphQuery   *graph.Query
+	graphStore     *graph.Store
+	graphBuilder   *graph.Builder
+	graphQuery     *graph.Query
 }
 
+// CreateIndexer initializes an Indexer with all required subsystems from the given config.
 func CreateIndexer(cfg *config.Config) (*Indexer, error) {
 	vector, err := CreateChromemStore()
 	if err != nil {
@@ -47,8 +49,8 @@ func CreateIndexer(cfg *config.Config) (*Indexer, error) {
 		return nil, fmt.Errorf("create bm25 index: %w", err)
 	}
 
-	timeout, _ := time.ParseDuration(cfg.LLM.EmbedTimeout)
-	if timeout == 0 {
+	timeout, err := time.ParseDuration(cfg.LLM.EmbedTimeout)
+	if err != nil || timeout == 0 {
 		timeout = 5 * time.Minute
 	}
 	embedder := llm.CreateOllamaEmbedder(cfg.LLM.Model, cfg.LLM.OllamaURL, timeout)
@@ -92,13 +94,23 @@ func CreateIndexer(cfg *config.Config) (*Indexer, error) {
 	}, nil
 }
 
-type IndexStats struct {
-	Files     int
-	Chunks    int
-	Duration  time.Duration
-	Errors    []string
+// CloseIndex closes an indexer and logs a warning on error.
+// Intended for use in defer statements where the error is non-critical.
+func CloseIndex(idx *Indexer) {
+	if err := idx.Close(); err != nil {
+		fmt.Fprintf(os.Stderr, "Warning: close indexer: %v\n", err)
+	}
 }
 
+// IndexStats holds the results and metrics of a single indexing run.
+type IndexStats struct {
+	Files    int
+	Chunks   int
+	Duration time.Duration
+	Errors   []string
+}
+
+// IndexProject walks the project tree, parses source files, and builds the search indexes.
 func (idx *Indexer) IndexProject(ctx context.Context, root string) (*IndexStats, error) {
 	start := time.Now()
 	stats := &IndexStats{}
@@ -109,135 +121,200 @@ func (idx *Indexer) IndexProject(ctx context.Context, root string) (*IndexStats,
 	}
 	logElapsed(start, "Backup complete.")
 
-	var files []string
-	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
-		if err != nil || info.IsDir() {
-			return nil
-		}
-
-		for _, exclude := range idx.config.Indexing.ExcludeDirs {
-			if strings.Contains(path, exclude) {
-				return nil
-			}
-		}
-
-		base := filepath.Base(path)
-		if strings.HasSuffix(base, "_test.go") || strings.HasSuffix(base, "_test.py") || strings.HasSuffix(base, ".test.js") || strings.HasSuffix(base, ".test.ts") || strings.HasSuffix(base, "_test.rs") || strings.HasSuffix(base, "Test.java") {
-			return nil
-		}
-
-		ext := filepath.Ext(path)
-		if ext == ".go" || ext == ".py" || ext == ".js" || ext == ".ts" || ext == ".rs" || ext == ".java" {
-			files = append(files, path)
-		}
-		return nil
-	})
+	files, err := idx.collectSourceFiles(root)
 	if err != nil {
 		return nil, fmt.Errorf("walk directory: %w", err)
 	}
 	logElapsed(start, "Found %d source files.", len(files))
 
-	logElapsed(start, "Parsing files and building graph...")
-
-	var allTexts []string
-	var allIDs []string
-	var allMeta []map[string]string
-
-	for _, path := range files {
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		default:
-		}
-
-		if err := idx.indexFile(ctx, path, &allTexts, &allIDs, &allMeta); err != nil {
-			stats.Errors = append(stats.Errors, fmt.Sprintf("%s: %v", path, err))
-			continue
-		}
-		stats.Files++
-	}
+	allTexts, allIDs, allMeta, parseErrors := idx.parseAndBuildGraph(ctx, files)
+	stats.Files = len(files) - len(parseErrors)
+	stats.Errors = append(stats.Errors, parseErrors...)
 	logElapsed(start, "Parsed %d files, %d code chunks.", stats.Files, len(allTexts))
 
+	codeErrors := idx.embedAndStoreCode(ctx, allTexts, allIDs, allMeta, start)
+	stats.Errors = append(stats.Errors, codeErrors...)
 	if len(allTexts) > 0 {
-		logElapsed(start, "Embedding %d code chunks (%d per batch)...", len(allTexts), idx.embedBatchSize)
-		allEmbeddings, err := embedWithProgress(ctx, idx.embedder, allTexts, idx.embedBatchSize, "Embedded", start)
-		if err != nil {
-			return nil, fmt.Errorf("embed chunks: %w", err)
-		}
-
-		logElapsed(start, "Storing code chunks in vector + BM25...")
-		if err := idx.vector.Add(ctx, allIDs, allEmbeddings, allMeta); err != nil {
-			return nil, fmt.Errorf("add to vector store: %w", err)
-		}
-
-		for i, id := range allIDs {
-			if err := idx.bm25.Add(ctx, id, allTexts[i], allMeta[i]); err != nil {
-				stats.Errors = append(stats.Errors, fmt.Sprintf("bm25 add %s: %v", id, err))
-			}
-		}
-
 		stats.Chunks = len(allTexts)
-		logElapsed(start, "Code index complete.")
 	}
 
-	// Collect documentation if enabled
 	if idx.config.Indexing.CollectDocs {
-		logElapsed(start, "Collecting documentation...")
-		docChunks := idx.collectDocs(root)
-		logElapsed(start, "Found %d doc chunks.", len(docChunks))
-		if len(docChunks) > 0 {
-			var docTexts []string
-			var docIDs []string
-			var docMeta []map[string]string
-
-			for i, chunk := range docChunks {
-				id := fmt.Sprintf("doc:%s:%d", chunk.Source, i)
-				docTexts = append(docTexts, chunk.Content)
-				docIDs = append(docIDs, id)
-
-				meta := map[string]string{
-					"file_path":  chunk.Source,
-					"chunk_type": chunk.ChunkType,
-					"chunk_name": chunk.Name,
-					"line_start": fmt.Sprintf("%d", chunk.LineStart),
-					"line_end":   fmt.Sprintf("%d", chunk.LineEnd),
-					"snippet":    chunk.Content[:min(500, len(chunk.Content))],
-				}
-				for k, v := range chunk.Metadata {
-					meta[k] = v
-				}
-				docMeta = append(docMeta, meta)
-			}
-
-			// Embed doc chunks
-			logElapsed(start, "Embedding %d doc chunks (%d per batch)...", len(docTexts), idx.embedBatchSize)
-			docEmbeddings, err := embedWithProgress(ctx, idx.embedder, docTexts, idx.embedBatchSize, "Embedded", start)
-			if err != nil {
-				stats.Errors = append(stats.Errors, fmt.Sprintf("embed docs: %v", err))
-			}
-
-			if len(docEmbeddings) == len(docTexts) {
-				logElapsed(start, "Storing doc chunks in vector + BM25...")
-				if err := idx.vector.Add(ctx, docIDs, docEmbeddings, docMeta); err != nil {
-					stats.Errors = append(stats.Errors, fmt.Sprintf("vector add docs: %v", err))
-				}
-
-				for i, id := range docIDs {
-					if err := idx.bm25.Add(ctx, id, docTexts[i], docMeta[i]); err != nil {
-						stats.Errors = append(stats.Errors, fmt.Sprintf("bm25 add doc %s: %v", id, err))
-					}
-				}
-			}
-
-			stats.Chunks += len(docTexts)
-		}
+		docChunkCount, docErrors := idx.indexDocChunks(ctx, root, start)
+		stats.Errors = append(stats.Errors, docErrors...)
+		stats.Chunks += docChunkCount
 	}
 
 	stats.Duration = time.Since(start)
 	return stats, nil
 }
 
-func (idx *Indexer) indexFile(ctx context.Context, path string, texts *[]string, ids *[]string, meta *[]map[string]string) error {
+// collectSourceFiles walks the root directory and returns paths to source files,
+// excluding configured directories and test files.
+func (idx *Indexer) collectSourceFiles(root string) ([]string, error) {
+	var files []string
+	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() {
+			return nil
+		}
+		if idx.isExcludedDir(path) {
+			return nil
+		}
+		if idx.isTestFile(path) {
+			return nil
+		}
+		if idx.isSourceFile(path) {
+			files = append(files, path)
+		}
+		return nil
+	})
+	return files, err
+}
+
+// isExcludedDir returns true if the path contains any excluded directory name.
+func (idx *Indexer) isExcludedDir(path string) bool {
+	for _, exclude := range idx.config.Indexing.ExcludeDirs {
+		if strings.Contains(path, exclude) {
+			return true
+		}
+	}
+	return false
+}
+
+// isTestFile returns true if the path is a test file for any supported language.
+func (idx *Indexer) isTestFile(path string) bool {
+	base := filepath.Base(path)
+	return strings.HasSuffix(base, "_test.go") ||
+		strings.HasSuffix(base, "_test.py") ||
+		strings.HasSuffix(base, ".test.js") ||
+		strings.HasSuffix(base, ".test.ts") ||
+		strings.HasSuffix(base, "_test.rs") ||
+		strings.HasSuffix(base, "Test.java")
+}
+
+// isSourceFile returns true if the path has a supported source file extension.
+func (idx *Indexer) isSourceFile(path string) bool {
+	ext := filepath.Ext(path)
+	return ext == ".go" || ext == ".py" || ext == ".js" ||
+		ext == ".ts" || ext == ".rs" || ext == ".java"
+}
+
+// parseAndBuildGraph parses all source files, builds the code graph, and returns
+// the extracted texts, IDs, and metadata for indexing.
+func (idx *Indexer) parseAndBuildGraph(ctx context.Context, files []string) ([]string, []string, []map[string]string, []string) {
+	var allTexts []string
+	var allIDs []string
+	var allMeta []map[string]string
+	var errors []string
+
+	for _, path := range files {
+		select {
+		case <-ctx.Done():
+			return nil, nil, nil, []string{ctx.Err().Error()}
+		default:
+		}
+
+		if err := idx.indexFile(path, &allTexts, &allIDs, &allMeta); err != nil {
+			errors = append(errors, fmt.Sprintf("%s: %v", path, err))
+			continue
+		}
+	}
+	return allTexts, allIDs, allMeta, errors
+}
+
+// embedAndStoreCode embeds code chunks and stores them in vector and BM25 indexes.
+func (idx *Indexer) embedAndStoreCode(ctx context.Context, allTexts, allIDs []string, allMeta []map[string]string, start time.Time) []string {
+	if len(allTexts) == 0 {
+		return nil
+	}
+
+	var errors []string
+
+	logElapsed(start, "Embedding %d code chunks (%d per batch)...", len(allTexts), idx.embedBatchSize)
+	allEmbeddings, err := embedWithProgress(ctx, idx.embedder, allTexts, idx.embedBatchSize, "Embedded", start)
+	if err != nil {
+		return []string{fmt.Sprintf("embed chunks: %v", err)}
+	}
+
+	logElapsed(start, "Storing code chunks in vector + BM25...")
+	if err := idx.vector.Add(ctx, allIDs, allEmbeddings, allMeta); err != nil {
+		return []string{fmt.Sprintf("add to vector store: %v", err)}
+	}
+
+	for i, id := range allIDs {
+		if err := idx.bm25.Add(ctx, id, allTexts[i], allMeta[i]); err != nil {
+			errors = append(errors, fmt.Sprintf("bm25 add %s: %v", id, err))
+		}
+	}
+
+	logElapsed(start, "Code index complete.")
+	return errors
+}
+
+// indexDocChunks collects documentation, embeds it, and stores it in the indexes.
+// Returns the number of doc chunks added and any errors encountered.
+func (idx *Indexer) indexDocChunks(ctx context.Context, root string, start time.Time) (int, []string) {
+	logElapsed(start, "Collecting documentation...")
+	docChunks := idx.collectDocs(root)
+	logElapsed(start, "Found %d doc chunks.", len(docChunks))
+
+	if len(docChunks) == 0 {
+		return 0, nil
+	}
+
+	docTexts, docIDs, docMeta := prepareDocChunks(docChunks)
+
+	logElapsed(start, "Embedding %d doc chunks (%d per batch)...", len(docTexts), idx.embedBatchSize)
+	docEmbeddings, err := embedWithProgress(ctx, idx.embedder, docTexts, idx.embedBatchSize, "Embedded", start)
+	if err != nil {
+		return 0, []string{fmt.Sprintf("embed docs: %v", err)}
+	}
+
+	var errors []string
+	if len(docEmbeddings) == len(docTexts) {
+		logElapsed(start, "Storing doc chunks in vector + BM25...")
+		if err := idx.vector.Add(ctx, docIDs, docEmbeddings, docMeta); err != nil {
+			errors = append(errors, fmt.Sprintf("vector add docs: %v", err))
+		}
+
+		for i, id := range docIDs {
+			if err := idx.bm25.Add(ctx, id, docTexts[i], docMeta[i]); err != nil {
+				errors = append(errors, fmt.Sprintf("bm25 add doc %s: %v", id, err))
+			}
+		}
+	}
+
+	return len(docTexts), errors
+}
+
+// prepareDocChunks converts doc chunks into parallel slices of texts, IDs, and metadata.
+func prepareDocChunks(docChunks []docs.DocChunk) ([]string, []string, []map[string]string) {
+	docTexts := make([]string, 0, len(docChunks))
+	docIDs := make([]string, 0, len(docChunks))
+	docMeta := make([]map[string]string, 0, len(docChunks))
+
+	for i, chunk := range docChunks {
+		id := fmt.Sprintf("doc:%s:%d", chunk.Source, i)
+		docTexts = append(docTexts, chunk.Content)
+		docIDs = append(docIDs, id)
+
+		meta := map[string]string{
+			"file_path":  chunk.Source,
+			"chunk_type": chunk.ChunkType,
+			"chunk_name": chunk.Name,
+			"line_start": fmt.Sprintf("%d", chunk.LineStart),
+			"line_end":   fmt.Sprintf("%d", chunk.LineEnd),
+			"snippet":    chunk.Content[:min(500, len(chunk.Content))],
+		}
+		for k, v := range chunk.Metadata {
+			meta[k] = v
+		}
+		docMeta = append(docMeta, meta)
+	}
+
+	return docTexts, docIDs, docMeta
+}
+
+func (idx *Indexer) indexFile(path string, texts *[]string, ids *[]string, meta *[]map[string]string) error {
 	tree, src, lang, err := idx.parser.ParseFileAuto(path)
 	if err != nil {
 		return fmt.Errorf("parse: %w", err)
@@ -271,6 +348,7 @@ func (idx *Indexer) indexFile(ctx context.Context, path string, texts *[]string,
 	return nil
 }
 
+// Search performs a hybrid vector + BM25 search for the given query string.
 func (idx *Indexer) Search(ctx context.Context, query string, topK int) ([]Result, error) {
 	embeddings, err := idx.embedder.Embed(ctx, []string{query})
 	if err != nil {
@@ -281,6 +359,7 @@ func (idx *Indexer) Search(ctx context.Context, query string, topK int) ([]Resul
 	return searcher.Search(ctx, query, embeddings[0], topK)
 }
 
+// Save persists both the vector and BM25 indexes to disk.
 func (idx *Indexer) Save() error {
 	vectorPath := filepath.Join(idx.indexPath, "vector")
 	bm25Path := filepath.Join(idx.indexPath, "bm25")
@@ -298,6 +377,7 @@ func (idx *Indexer) Save() error {
 	return nil
 }
 
+// Load restores both the vector and BM25 indexes from disk.
 func (idx *Indexer) Load() error {
 	vectorPath := filepath.Join(idx.indexPath, "vector")
 	bm25Path := filepath.Join(idx.indexPath, "bm25")
@@ -315,6 +395,7 @@ func (idx *Indexer) Load() error {
 	return nil
 }
 
+// Close releases all resources held by the indexer.
 func (idx *Indexer) Close() error {
 	var firstErr error
 	if idx.bm25 != nil {
@@ -330,10 +411,12 @@ func (idx *Indexer) Close() error {
 	return firstErr
 }
 
+// GraphQuery returns the graph query interface for code relationship lookups.
 func (idx *Indexer) GraphQuery() *graph.Query {
 	return idx.graphQuery
 }
 
+// GraphBuilder returns the graph builder interface for constructing code relationships.
 func (idx *Indexer) GraphBuilder() *graph.Builder {
 	return idx.graphBuilder
 }
@@ -378,86 +461,28 @@ func embedWithProgress(ctx context.Context, embedder llm.Embedder, texts []strin
 func (idx *Indexer) collectDocs(root string) []docs.DocChunk {
 	var allChunks []docs.DocChunk
 
-	// Build extension -> collector mapping
-	extToCollectors := make(map[string][]docs.DataCollector)
-	for _, c := range docs.All() {
-		for _, ext := range c.Extensions() {
-			extToCollectors[ext] = append(extToCollectors[ext], c)
-		}
-	}
+	extToCollectors := buildExtCollectorMap()
 
-	// Walk project for doc files
 	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
 		if err != nil || info.IsDir() {
 			return nil
 		}
-
-		for _, exclude := range idx.config.Indexing.ExcludeDirs {
-			if strings.Contains(path, exclude) {
-				return nil
-			}
+		if idx.isExcludedDir(path) {
+			return nil
 		}
 
-		// Check if any collector handles this file
-		base := filepath.Base(path)
-		var collectors []docs.DataCollector
-
-		// Check by full filename (for patterns like "Dockerfile", "Makefile")
-		if cs, ok := extToCollectors[base]; ok {
-			collectors = append(collectors, cs...)
-		}
-
-		// Check by extension
-		ext := filepath.Ext(path)
-		if ext != "" {
-			if cs, ok := extToCollectors[ext]; ok {
-				collectors = append(collectors, cs...)
-			}
-		}
-
-		// Check by filename contains (for go.mod, package.json, etc.)
-		for _, c := range docs.All() {
-			for _, pattern := range c.Extensions() {
-				if !strings.Contains(pattern, ".") && base == pattern {
-					// Already matched by full filename above
-					continue
-				}
-				if strings.Contains(base, pattern) {
-					// Avoid duplicates
-					found := false
-					for _, existing := range collectors {
-						if existing.Name() == c.Name() {
-							found = true
-							break
-						}
-					}
-					if !found {
-						collectors = append(collectors, c)
-					}
-				}
-			}
-		}
-
+		collectors := findCollectorsForFile(path, extToCollectors)
 		if len(collectors) == 0 {
 			return nil
 		}
 
-		// Read file content
 		content, err := os.ReadFile(path)
 		if err != nil {
 			return nil
 		}
 
-		// Collect from each matching collector
-		relPath, _ := filepath.Rel(root, path)
-		for _, c := range collectors {
-			chunks, err := c.Collect(relPath, content)
-			if err != nil {
-				continue
-			}
-			allChunks = append(allChunks, chunks...)
-		}
-
+		chunks := collectFromFile(root, path, content, collectors)
+		allChunks = append(allChunks, chunks...)
 		return nil
 	})
 
@@ -466,4 +491,85 @@ func (idx *Indexer) collectDocs(root string) []docs.DocChunk {
 	}
 
 	return allChunks
+}
+
+// buildExtCollectorMap builds a mapping from file extensions and names to their data collectors.
+func buildExtCollectorMap() map[string][]docs.DataCollector {
+	extToCollectors := make(map[string][]docs.DataCollector)
+	for _, c := range docs.All() {
+		for _, ext := range c.Extensions() {
+			extToCollectors[ext] = append(extToCollectors[ext], c)
+		}
+	}
+	return extToCollectors
+}
+
+// findCollectorsForFile finds all data collectors that handle the given file,
+// matching by full filename, extension, or filename contains.
+func findCollectorsForFile(path string, extToCollectors map[string][]docs.DataCollector) []docs.DataCollector {
+	base := filepath.Base(path)
+	ext := filepath.Ext(path)
+	var collectors []docs.DataCollector
+
+	collectors = append(collectors, lookupCollectors(extToCollectors, base)...)
+
+	if ext != "" {
+		collectors = append(collectors, lookupCollectors(extToCollectors, ext)...)
+	}
+
+	for _, c := range docs.All() {
+		if matchesCollector(base, c) && !collectorAlreadyAdded(collectors, c) {
+			collectors = append(collectors, c)
+		}
+	}
+
+	return collectors
+}
+
+// lookupCollectors returns collectors matching a key in the map.
+func lookupCollectors(m map[string][]docs.DataCollector, key string) []docs.DataCollector {
+	if cs, ok := m[key]; ok {
+		return cs
+	}
+	return nil
+}
+
+// matchesCollector checks if a filename matches any extension pattern of a collector.
+func matchesCollector(base string, c docs.DataCollector) bool {
+	for _, pattern := range c.Extensions() {
+		if !strings.Contains(pattern, ".") && base == pattern {
+			return true
+		}
+		if strings.Contains(base, pattern) {
+			return true
+		}
+	}
+	return false
+}
+
+// collectorAlreadyAdded checks if a collector with the given name is already in the list.
+func collectorAlreadyAdded(collectors []docs.DataCollector, c docs.DataCollector) bool {
+	for _, existing := range collectors {
+		if existing.Name() == c.Name() {
+			return true
+		}
+	}
+	return false
+}
+
+// collectFromFile reads a file and collects doc chunks from all matching collectors.
+func collectFromFile(root, path string, content []byte, collectors []docs.DataCollector) []docs.DocChunk {
+	relPath, err := filepath.Rel(root, path)
+	if err != nil {
+		relPath = path
+	}
+	var chunks []docs.DocChunk
+	for _, c := range collectors {
+		fileChunks, err := c.Collect(relPath, content)
+		if err != nil {
+			continue
+		}
+		chunks = append(chunks, fileChunks...)
+	}
+	return chunks
 }

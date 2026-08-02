@@ -10,12 +10,14 @@ import (
 	"github.com/odvcencio/gotreesitter/grammars"
 )
 
+// Parser defines the interface for parsing source code into ASTs.
 type Parser interface {
 	Parse(src []byte) (*gts.Tree, error)
 	ParseIncremental(oldTree *gts.Tree, src []byte) (*gts.Tree, error)
 	ParseFileAuto(path string) (*gts.Tree, []byte, *gts.Language, error)
 }
 
+// ParserImpl implements the Parser interface and manages language-specific parsers.
 type ParserImpl struct {
 	parser  *gts.Parser
 	lang    *gts.Language
@@ -23,6 +25,7 @@ type ParserImpl struct {
 	parsers map[string]*gts.Parser
 }
 
+// CreateParser creates a new ParserImpl with default configuration and Go language support.
 func CreateParser() *ParserImpl {
 	lang := grammars.GoLanguage()
 	parser := gts.NewParser(lang)
@@ -31,6 +34,7 @@ func CreateParser() *ParserImpl {
 	return &ParserImpl{parser: parser, lang: lang, config: DefaultConfig(), parsers: parsers}
 }
 
+// DetectLanguage returns the tree-sitter language for the given filename extension.
 func DetectLanguage(filename string) (*gts.Language, error) {
 	entry := grammars.DetectLanguage(filename)
 	if entry == nil {
@@ -39,6 +43,7 @@ func DetectLanguage(filename string) (*gts.Language, error) {
 	return entry.Language(), nil
 }
 
+// ValidatePath cleans and validates the given file path, rejecting paths with ".." components.
 func ValidatePath(path string) (string, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -51,6 +56,7 @@ func ValidatePath(path string) (string, error) {
 	return cleaned, nil
 }
 
+// ReadFileSafe reads the file at path if it exists and does not exceed maxSize bytes.
 func ReadFileSafe(path string, maxSize int) ([]byte, error) {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -62,6 +68,7 @@ func ReadFileSafe(path string, maxSize int) ([]byte, error) {
 	return os.ReadFile(path)
 }
 
+// Parse parses the source code and returns the resulting AST tree.
 func (p *ParserImpl) Parse(src []byte) (*gts.Tree, error) {
 	tree, err := p.parser.Parse(src)
 	if err != nil {
@@ -70,6 +77,7 @@ func (p *ParserImpl) Parse(src []byte) (*gts.Tree, error) {
 	return tree, nil
 }
 
+// ParseFile reads and parses the file at the given path, returning the AST tree and source bytes.
 func (p *ParserImpl) ParseFile(path string) (*gts.Tree, []byte, error) {
 	src, err := ReadFileSafe(path, p.config.MaxFileSize)
 	if err != nil {
@@ -82,6 +90,7 @@ func (p *ParserImpl) ParseFile(path string) (*gts.Tree, []byte, error) {
 	return tree, src, nil
 }
 
+// ParseFileAuto validates the path, detects the language, and parses the file automatically.
 func (p *ParserImpl) ParseFileAuto(path string) (*gts.Tree, []byte, *gts.Language, error) {
 	cleanPath, err := ValidatePath(path)
 	if err != nil {
@@ -113,6 +122,7 @@ func (p *ParserImpl) parserForExt(ext string, lang *gts.Language) *gts.Parser {
 	return parser
 }
 
+// ParseIncremental performs an incremental parse using the old tree for efficiency.
 func (p *ParserImpl) ParseIncremental(oldTree *gts.Tree, src []byte) (*gts.Tree, error) {
 	tree, err := p.parser.ParseIncremental(src, oldTree)
 	if err != nil {
@@ -121,6 +131,7 @@ func (p *ParserImpl) ParseIncremental(oldTree *gts.Tree, src []byte) (*gts.Tree,
 	return tree, nil
 }
 
+// Lang returns the primary language supported by this parser.
 func (p *ParserImpl) Lang() *gts.Language {
 	return p.lang
 }

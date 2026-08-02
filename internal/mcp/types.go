@@ -1,5 +1,6 @@
 package mcp
 
+// SearchResult represents a single search result with file location, score, and snippet.
 type SearchResult struct {
 	FilePath  string  `json:"filePath"`
 	LineStart int     `json:"lineStart"`

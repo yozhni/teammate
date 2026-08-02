@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -23,55 +24,75 @@ func createSearchCmd() *cobra.Command {
 				root = args[1]
 			}
 
-			cfg, err := loadConfig()
+			idx, err := loadSearchIndexer(root)
 			if err != nil {
-				return fmt.Errorf("load config: %w", err)
+				return err
 			}
-
-			absRoot, _ := filepath.Abs(root)
-			cfg.Indexing.IndexPath = filepath.Join(absRoot, cfg.Indexing.IndexPath)
-
-			idx, err := index.CreateIndexer(cfg)
-			if err != nil {
-				return fmt.Errorf("create indexer: %w", err)
-			}
-			defer idx.Close()
+			defer index.CloseIndex(idx)
 
 			if err := idx.Load(); err != nil {
 				return fmt.Errorf("load index (run 'teammate index' first): %w", err)
 			}
 
-			results, err := idx.Search(cmd.Context(), query, topK)
-			if err != nil {
-				return fmt.Errorf("search: %w", err)
-			}
-
-			if len(results) == 0 {
-				fmt.Fprintln(os.Stderr, "No results found.")
-				return nil
-			}
-
-			fmt.Fprintf(os.Stderr, "Found %d results:\n\n", len(results))
-
-			for i, r := range results {
-				fmt.Printf("%d. %s (score: %.4f)\n", i+1, r.FilePath, r.Score)
-				fmt.Printf("   [%s] %s (lines %d-%d)\n",
-					r.ChunkType, r.ChunkName, r.LineStart, r.LineEnd)
-				if r.Snippet != "" {
-					snippet := r.Snippet
-					if len(snippet) > 200 {
-						snippet = snippet[:200] + "..."
-					}
-					fmt.Printf("   %s\n", snippet)
-				}
-				fmt.Println()
-			}
-
-			return nil
+			return runSearch(cmd.Context(), idx, query, topK)
 		},
 	}
 
 	cmd.Flags().IntVar(&topK, "top-k", 10, "number of results to return")
 
 	return cmd
+}
+
+func loadSearchIndexer(root string) (*index.Indexer, error) {
+	cfg, err := loadConfig()
+	if err != nil {
+		return nil, fmt.Errorf("load config: %w", err)
+	}
+
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return nil, fmt.Errorf("resolve path: %w", err)
+	}
+	cfg.Indexing.IndexPath = filepath.Join(absRoot, cfg.Indexing.IndexPath)
+
+	idx, err := index.CreateIndexer(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("create indexer: %w", err)
+	}
+	return idx, nil
+}
+
+func runSearch(ctx context.Context, idx *index.Indexer, query string, topK int) error {
+	results, err := idx.Search(ctx, query, topK)
+	if err != nil {
+		return fmt.Errorf("search: %w", err)
+	}
+
+	if len(results) == 0 {
+		fmt.Fprintln(os.Stderr, "No results found.")
+		return nil
+	}
+
+	fmt.Fprintf(os.Stderr, "Found %d results:\n\n", len(results))
+	printSearchResults(results)
+	return nil
+}
+
+func printSearchResults(results []index.Result) {
+	for i, r := range results {
+		fmt.Printf("%d. %s (score: %.4f)\n", i+1, r.FilePath, r.Score)
+		fmt.Printf("   [%s] %s (lines %d-%d)\n",
+			r.ChunkType, r.ChunkName, r.LineStart, r.LineEnd)
+		if r.Snippet != "" {
+			fmt.Printf("   %s\n", truncateSnippet(r.Snippet, 200))
+		}
+		fmt.Println()
+	}
+}
+
+func truncateSnippet(snippet string, maxLen int) string {
+	if len(snippet) > maxLen {
+		return snippet[:maxLen] + "..."
+	}
+	return snippet
 }

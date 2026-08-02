@@ -16,7 +16,10 @@ func init() {
 // from SQL and Prisma schema files using gotreesitter SQL grammar.
 type SQLCollector struct{}
 
-func (c *SQLCollector) Name() string       { return "sql" }
+// Name returns the collector identifier for SQL files.
+func (c *SQLCollector) Name() string { return "sql" }
+
+// Extensions returns the file extensions handled by the SQL collector.
 func (c *SQLCollector) Extensions() []string { return []string{".sql", ".prisma"} }
 
 var (
@@ -24,6 +27,7 @@ var (
 	prismaFieldRegex = regexp.MustCompile(`^\s+(\w+)\s+(\S+)`)
 )
 
+// Collect extracts schema information from SQL and Prisma files.
 func (c *SQLCollector) Collect(path string, content []byte) ([]DocChunk, error) {
 	if strings.HasSuffix(path, ".prisma") {
 		return c.collectPrisma(path, content)
@@ -75,7 +79,7 @@ func (c *SQLCollector) walkSQLNode(node *gts.Node, lang *gts.Language, content [
 	}
 
 	// Recurse into child nodes
-	for i := 0; i < int(node.ChildCount()); i++ {
+	for i := 0; i < node.ChildCount(); i++ {
 		child := node.Child(i)
 		c.walkSQLNode(child, lang, content, path, chunks)
 	}
@@ -85,7 +89,7 @@ func (c *SQLCollector) extractCreateTable(node *gts.Node, lang *gts.Language, co
 	tableName := ""
 	var columns []string
 
-	for i := 0; i < int(node.ChildCount()); i++ {
+	for i := 0; i < node.ChildCount(); i++ {
 		child := node.Child(i)
 		childType := child.Type(lang)
 
@@ -124,26 +128,12 @@ func (c *SQLCollector) extractCreateTable(node *gts.Node, lang *gts.Language, co
 func (c *SQLCollector) extractColumns(node *gts.Node, lang *gts.Language, content []byte) []string {
 	var columns []string
 
-	for i := 0; i < int(node.ChildCount()); i++ {
+	for i := 0; i < node.ChildCount(); i++ {
 		child := node.Child(i)
 		childType := child.Type(lang)
 
 		if childType == "column_definition" || childType == "column" || childType == "identifier" {
-			colName := ""
-			colType := ""
-
-			for j := 0; j < int(child.ChildCount()); j++ {
-				grandchild := child.Child(j)
-				gcType := grandchild.Type(lang)
-
-				if gcType == "identifier" || gcType == "column_name" {
-					colName = grandchild.Text(content)
-				}
-				if gcType == "type" || gcType == "data_type" || gcType == "primitive_type" {
-					colType = grandchild.Text(content)
-				}
-			}
-
+			colName, colType := c.extractColumnInfo(child, lang, content)
 			if colName != "" && colType != "" {
 				columns = append(columns, colName+": "+colType)
 			} else if colName != "" {
@@ -155,10 +145,29 @@ func (c *SQLCollector) extractColumns(node *gts.Node, lang *gts.Language, conten
 	return columns
 }
 
+func (c *SQLCollector) extractColumnInfo(child *gts.Node, lang *gts.Language, content []byte) (string, string) {
+	colName := ""
+	colType := ""
+
+	for j := 0; j < child.ChildCount(); j++ {
+		grandchild := child.Child(j)
+		gcType := grandchild.Type(lang)
+
+		if gcType == "identifier" || gcType == "column_name" {
+			colName = grandchild.Text(content)
+		}
+		if gcType == "type" || gcType == "data_type" || gcType == "primitive_type" {
+			colType = grandchild.Text(content)
+		}
+	}
+
+	return colName, colType
+}
+
 func (c *SQLCollector) extractAlterTable(node *gts.Node, lang *gts.Language, content []byte, path string) *DocChunk {
 	tableName := ""
 
-	for i := 0; i < int(node.ChildCount()); i++ {
+	for i := 0; i < node.ChildCount(); i++ {
 		child := node.Child(i)
 		childType := child.Type(lang)
 
@@ -190,33 +199,7 @@ func (c *SQLCollector) extractAlterTable(node *gts.Node, lang *gts.Language, con
 }
 
 func (c *SQLCollector) extractForeignKey(node *gts.Node, lang *gts.Language, content []byte, path string) *DocChunk {
-	fromCol := ""
-	toTable := ""
-	toCol := ""
-
-	for i := 0; i < int(node.ChildCount()); i++ {
-		child := node.Child(i)
-		childType := child.Type(lang)
-
-		if childType == "identifier" && fromCol == "" {
-			fromCol = child.Text(content)
-		}
-
-		if childType == "references_constraint" {
-			// Extract table and column from references_constraint
-			for j := 0; j < int(child.ChildCount()); j++ {
-				refChild := child.Child(j)
-				refType := refChild.Type(lang)
-				if refType == "identifier" {
-					if toTable == "" {
-						toTable = refChild.Text(content)
-					} else {
-						toCol = refChild.Text(content)
-					}
-				}
-			}
-		}
-	}
+	fromCol, toTable, toCol := c.parseForeignKeyParts(node, lang, content)
 
 	if fromCol == "" || toTable == "" {
 		return nil
@@ -239,6 +222,46 @@ func (c *SQLCollector) extractForeignKey(node *gts.Node, lang *gts.Language, con
 			"to_column":   toCol,
 		},
 	}
+}
+
+func (c *SQLCollector) parseForeignKeyParts(node *gts.Node, lang *gts.Language, content []byte) (string, string, string) {
+	fromCol := ""
+	toTable := ""
+	toCol := ""
+
+	for i := 0; i < node.ChildCount(); i++ {
+		child := node.Child(i)
+		childType := child.Type(lang)
+
+		if childType == "identifier" && fromCol == "" {
+			fromCol = child.Text(content)
+		}
+
+		if childType == "references_constraint" {
+			toTable, toCol = c.parseReferencesConstraint(child, lang, content)
+		}
+	}
+
+	return fromCol, toTable, toCol
+}
+
+func (c *SQLCollector) parseReferencesConstraint(child *gts.Node, lang *gts.Language, content []byte) (string, string) {
+	toTable := ""
+	toCol := ""
+
+	for j := 0; j < child.ChildCount(); j++ {
+		refChild := child.Child(j)
+		refType := refChild.Type(lang)
+		if refType == "identifier" {
+			if toTable == "" {
+				toTable = refChild.Text(content)
+			} else {
+				toCol = refChild.Text(content)
+			}
+		}
+	}
+
+	return toTable, toCol
 }
 
 func (c *SQLCollector) collectPrisma(path string, content []byte) ([]DocChunk, error) {
@@ -281,7 +304,7 @@ func (c *SQLCollector) collectPrisma(path string, content []byte) ([]DocChunk, e
 
 // collectSQLRegex is a fallback regex-based collector for when gotreesitter SQL grammar is not available.
 func (c *SQLCollector) collectSQLRegex(path string, content []byte) ([]DocChunk, error) {
-	var chunks []DocChunk
+	chunks := make([]DocChunk, 0, 8)
 	text := string(content)
 	lines := strings.Split(text, "\n")
 
@@ -294,38 +317,21 @@ func (c *SQLCollector) collectSQLRegex(path string, content []byte) ([]DocChunk,
 		"INDEX": true, "CONSTRAINT": true, "CHECK": true,
 	}
 
+	chunks = append(chunks, c.collectSQLCreateTables(path, text, lines, createTableRegex, columnRegex, keywords)...)
+	chunks = append(chunks, c.collectSQLForeignKeys(path, text, foreignKeyRegex)...)
+
+	return chunks, nil
+}
+
+func (c *SQLCollector) collectSQLCreateTables(path, text string, lines []string, createTableRegex, columnRegex *regexp.Regexp, keywords map[string]bool) []DocChunk {
+	chunks := make([]DocChunk, 0, 4)
+
 	for _, match := range createTableRegex.FindAllStringSubmatchIndex(text, -1) {
 		tableName := text[match[2]:match[3]]
 		startLine := strings.Count(text[:match[0]], "\n") + 1
+		endLine := c.findClosingParen(lines, startLine)
 
-		endLine := startLine
-		depth := 0
-		for i := startLine - 1; i < len(lines); i++ {
-			for _, ch := range lines[i] {
-				if ch == '(' {
-					depth++
-				} else if ch == ')' {
-					depth--
-					if depth == 0 {
-						endLine = i + 1
-					}
-				}
-			}
-			if depth == 0 && i > startLine-1 {
-				break
-			}
-		}
-
-		var columns []string
-		for i := startLine - 1; i < endLine && i < len(lines); i++ {
-			if m := columnRegex.FindStringSubmatch(lines[i]); m != nil {
-				colName := m[1]
-				colType := m[2]
-				if !keywords[strings.ToUpper(colName)] {
-					columns = append(columns, colName+": "+colType)
-				}
-			}
-		}
+		columns := c.extractRegexColumns(lines, startLine, endLine, columnRegex, keywords)
 
 		chunks = append(chunks, DocChunk{
 			Source:    path,
@@ -340,6 +346,48 @@ func (c *SQLCollector) collectSQLRegex(path string, content []byte) ([]DocChunk,
 			},
 		})
 	}
+
+	return chunks
+}
+
+func (c *SQLCollector) findClosingParen(lines []string, startLine int) int {
+	endLine := startLine
+	depth := 0
+	for i := startLine - 1; i < len(lines); i++ {
+		for _, ch := range lines[i] {
+			switch ch {
+			case '(':
+				depth++
+			case ')':
+				depth--
+				if depth == 0 {
+					endLine = i + 1
+				}
+			}
+		}
+		if depth == 0 && i > startLine-1 {
+			break
+		}
+	}
+	return endLine
+}
+
+func (c *SQLCollector) extractRegexColumns(lines []string, startLine, endLine int, columnRegex *regexp.Regexp, keywords map[string]bool) []string {
+	var columns []string
+	for i := startLine - 1; i < endLine && i < len(lines); i++ {
+		if m := columnRegex.FindStringSubmatch(lines[i]); m != nil {
+			colName := m[1]
+			colType := m[2]
+			if !keywords[strings.ToUpper(colName)] {
+				columns = append(columns, colName+": "+colType)
+			}
+		}
+	}
+	return columns
+}
+
+func (c *SQLCollector) collectSQLForeignKeys(path, text string, foreignKeyRegex *regexp.Regexp) []DocChunk {
+	chunks := make([]DocChunk, 0, 4)
 
 	for _, match := range foreignKeyRegex.FindAllStringSubmatch(text, -1) {
 		chunks = append(chunks, DocChunk{
@@ -358,5 +406,5 @@ func (c *SQLCollector) collectSQLRegex(path string, content []byte) ([]DocChunk,
 		})
 	}
 
-	return chunks, nil
+	return chunks
 }

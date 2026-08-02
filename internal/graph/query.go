@@ -5,36 +5,43 @@ import (
 	"strings"
 )
 
+// Query provides read-only query methods over the code dependency graph.
 type Query struct {
 	store *Store
 }
 
+// CreateQuery creates a new Query backed by the given Store.
 func CreateQuery(store *Store) *Query {
 	return &Query{store: store}
 }
 
+// CallerResult holds a node that calls the queried node.
 type CallerResult struct {
 	Caller   *Node
 	Edge     *Edge
 	CallSite string
 }
 
+// CalleeResult holds a node that is called by the queried node.
 type CalleeResult struct {
 	Callee   *Node
 	Edge     *Edge
 	CallSite string
 }
 
+// ImplementorResult holds a node that implements a type.
 type ImplementorResult struct {
 	Implementor *Node
 	Edge        *Edge
 }
 
+// DependencyResult holds a package dependency of the queried package.
 type DependencyResult struct {
-	Package  *Node
+	Package    *Node
 	IsExternal bool
 }
 
+// FindCallers returns all nodes that call the specified node.
 func (q *Query) FindCallers(nodeID int64) ([]*CallerResult, error) {
 	edges, err := q.store.FindEdgesByTarget(nodeID)
 	if err != nil {
@@ -62,6 +69,7 @@ func (q *Query) FindCallers(nodeID int64) ([]*CallerResult, error) {
 	return results, nil
 }
 
+// FindCallees returns all nodes called by the specified node.
 func (q *Query) FindCallees(nodeID int64) ([]*CalleeResult, error) {
 	edges, err := q.store.FindEdgesBySource(nodeID)
 	if err != nil {
@@ -89,6 +97,7 @@ func (q *Query) FindCallees(nodeID int64) ([]*CalleeResult, error) {
 	return results, nil
 }
 
+// FindImplementors returns all nodes that implement the specified type.
 func (q *Query) FindImplementors(typeID int64) ([]*ImplementorResult, error) {
 	edges, err := q.store.FindEdgesByTarget(typeID)
 	if err != nil {
@@ -115,6 +124,7 @@ func (q *Query) FindImplementors(typeID int64) ([]*ImplementorResult, error) {
 	return results, nil
 }
 
+// FindImplementations returns all types implemented by the specified node.
 func (q *Query) FindImplementations(typeID int64) ([]*ImplementorResult, error) {
 	edges, err := q.store.FindEdgesBySource(typeID)
 	if err != nil {
@@ -141,6 +151,7 @@ func (q *Query) FindImplementations(typeID int64) ([]*ImplementorResult, error) 
 	return results, nil
 }
 
+// FindPackageDependencies returns all packages imported by the named package.
 func (q *Query) FindPackageDependencies(packageName string) ([]*DependencyResult, error) {
 	nodes, err := q.store.FindNodesByName(packageName)
 	if err != nil {
@@ -181,6 +192,7 @@ func (q *Query) FindPackageDependencies(packageName string) ([]*DependencyResult
 	return results, nil
 }
 
+// FindExternalDependencies returns only external packages imported by the named package.
 func (q *Query) FindExternalDependencies(packageName string) ([]*DependencyResult, error) {
 	deps, err := q.FindPackageDependencies(packageName)
 	if err != nil {
@@ -197,6 +209,7 @@ func (q *Query) FindExternalDependencies(packageName string) ([]*DependencyResul
 	return external, nil
 }
 
+// FindInternalDependencies returns only internal packages imported by the named package.
 func (q *Query) FindInternalDependencies(packageName string) ([]*DependencyResult, error) {
 	deps, err := q.FindPackageDependencies(packageName)
 	if err != nil {
@@ -213,6 +226,7 @@ func (q *Query) FindInternalDependencies(packageName string) ([]*DependencyResul
 	return internal, nil
 }
 
+// SearchNodes returns nodes whose names contain the query string.
 func (q *Query) SearchNodes(query string) ([]*Node, error) {
 	allNodes, err := q.store.FindNodesByKinds([]NodeKind{NodeFunction, NodeType})
 	if err != nil {
@@ -231,6 +245,7 @@ func (q *Query) SearchNodes(query string) ([]*Node, error) {
 	return results, nil
 }
 
+// GetNodeContext returns a node together with its callers and callees.
 func (q *Query) GetNodeContext(nodeID int64) (*NodeContext, error) {
 	node, err := q.store.GetNodeByID(nodeID)
 	if err != nil {
@@ -254,12 +269,14 @@ func (q *Query) GetNodeContext(nodeID int64) (*NodeContext, error) {
 	}, nil
 }
 
+// NodeContext holds a node and its immediate call graph neighbors.
 type NodeContext struct {
 	Node    *Node
 	Callers []*CallerResult
 	Callees []*CalleeResult
 }
 
+// GetStats returns aggregate counts of nodes, edges, and packages.
 func (q *Query) GetStats() (*Stats, error) {
 	return q.store.GetStats()
 }

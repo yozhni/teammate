@@ -16,16 +16,21 @@ func init() {
 // from dependency manifest files.
 type DependencyCollector struct{}
 
-func (c *DependencyCollector) Name() string       { return "deps" }
-func (c *DependencyCollector) Extensions() []string { return []string{"go.mod", "package.json", "pom.xml", "Cargo.toml"} }
+// Name returns the collector identifier for dependency manifest files.
+func (c *DependencyCollector) Name() string { return "deps" }
+
+// Extensions returns the file extensions handled by the dependency collector.
+func (c *DependencyCollector) Extensions() []string {
+	return []string{"go.mod", "package.json", "pom.xml", "Cargo.toml"}
+}
 
 var (
-	npmDepRegex     = regexp.MustCompile(`"([^"]+)"\s*:\s*"([^"]+)"`)
 	mavenDepRegex   = regexp.MustCompile(`(?s)<dependency>.*?</dependency>`)
 	mavenFieldRegex = regexp.MustCompile(`<(\w+)>([^<]+)</`)
 	cargoDepRegex   = regexp.MustCompile(`^(\w+)\s*=\s*"(.+)"`)
 )
 
+// Collect extracts package names, versions, and dependencies from manifest files.
 func (c *DependencyCollector) Collect(path string, content []byte) ([]DocChunk, error) {
 	var chunks []DocChunk
 
@@ -224,31 +229,11 @@ func (c *DependencyCollector) collectCargo(path string, content []byte) []DocChu
 		}
 
 		if inPackage {
-			if m := cargoDepRegex.FindStringSubmatch(trimmed); m != nil {
-				switch m[1] {
-				case "name":
-					pkgName = m[2]
-				case "version":
-					pkgVersion = m[2]
-				}
-			}
+			pkgName, pkgVersion = c.parseCargoPackageField(trimmed, pkgName, pkgVersion)
 		}
 
 		if inDeps {
-			if m := cargoDepRegex.FindStringSubmatch(trimmed); m != nil {
-				chunks = append(chunks, DocChunk{
-					Source:    path,
-					ChunkType: "doc_dependency",
-					Name:      m[1],
-					Content:   m[1] + " " + m[2],
-					LineStart: i + 1,
-					LineEnd:   i + 1,
-					Metadata: map[string]string{
-						"dep_type": "cargo_dep",
-						"version":  m[2],
-					},
-				})
-			}
+			chunks = append(chunks, c.parseCargoDepLine(path, trimmed, i)...)
 		}
 	}
 
@@ -268,6 +253,36 @@ func (c *DependencyCollector) collectCargo(path string, content []byte) []DocChu
 	}
 
 	return chunks
+}
+
+func (c *DependencyCollector) parseCargoPackageField(trimmed, pkgName, pkgVersion string) (string, string) {
+	if m := cargoDepRegex.FindStringSubmatch(trimmed); m != nil {
+		switch m[1] {
+		case "name":
+			return m[2], pkgVersion
+		case "version":
+			return pkgName, m[2]
+		}
+	}
+	return pkgName, pkgVersion
+}
+
+func (c *DependencyCollector) parseCargoDepLine(path, trimmed string, lineIndex int) []DocChunk {
+	if m := cargoDepRegex.FindStringSubmatch(trimmed); m != nil {
+		return []DocChunk{{
+			Source:    path,
+			ChunkType: "doc_dependency",
+			Name:      m[1],
+			Content:   m[1] + " " + m[2],
+			LineStart: lineIndex + 1,
+			LineEnd:   lineIndex + 1,
+			Metadata: map[string]string{
+				"dep_type": "cargo_dep",
+				"version":  m[2],
+			},
+		}}
+	}
+	return nil
 }
 
 func extractMavenFields(block string) map[string]string {

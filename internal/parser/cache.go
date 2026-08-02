@@ -8,22 +8,26 @@ import (
 	gts "github.com/odvcencio/gotreesitter"
 )
 
+// CacheEntry holds a cached AST tree along with its source bytes and modification time.
 type CacheEntry struct {
 	Tree   *gts.Tree
 	Source []byte
 	Mtime  time.Time
 }
 
+// CacheReader defines the interface for reading cached AST trees.
 type CacheReader interface {
 	Get(path string) (*gts.Tree, []byte, bool)
 }
 
+// CacheWriter defines the interface for writing and managing cached AST trees.
 type CacheWriter interface {
 	Put(path string, tree *gts.Tree, src []byte)
 	Invalidate(path string)
 	Clear()
 }
 
+// TreeCache implements an LRU cache for AST trees with thread-safe access.
 type TreeCache struct {
 	config  *Config
 	entries map[string]*CacheEntry
@@ -31,10 +35,12 @@ type TreeCache struct {
 	mu      sync.RWMutex
 }
 
+// CreateTreeCache creates a new TreeCache with default configuration.
 func CreateTreeCache() *TreeCache {
 	return CreateTreeCacheWithConfig(DefaultConfig())
 }
 
+// CreateTreeCacheWithConfig creates a new TreeCache with the specified configuration.
 func CreateTreeCacheWithConfig(config *Config) *TreeCache {
 	return &TreeCache{
 		config:  config,
@@ -43,6 +49,7 @@ func CreateTreeCacheWithConfig(config *Config) *TreeCache {
 	}
 }
 
+// Get retrieves a cached tree and source bytes for the given path, validating the modification time.
 func (c *TreeCache) Get(path string) (*gts.Tree, []byte, bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -64,6 +71,7 @@ func (c *TreeCache) Get(path string) (*gts.Tree, []byte, bool) {
 	return entry.Tree, entry.Source, true
 }
 
+// Put stores a tree and source bytes in the cache for the given path, evicting if necessary.
 func (c *TreeCache) Put(path string, tree *gts.Tree, src []byte) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -90,6 +98,7 @@ func (c *TreeCache) evict() {
 	}
 }
 
+// Invalidate removes the cached entry for the given path from the cache.
 func (c *TreeCache) Invalidate(path string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -102,6 +111,7 @@ func (c *TreeCache) Invalidate(path string) {
 	}
 }
 
+// Clear removes all entries from the cache.
 func (c *TreeCache) Clear() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -109,6 +119,7 @@ func (c *TreeCache) Clear() {
 	c.order = make([]string, 0)
 }
 
+// Size returns the number of entries currently in the cache.
 func (c *TreeCache) Size() int {
 	c.mu.RLock()
 	defer c.mu.RUnlock()

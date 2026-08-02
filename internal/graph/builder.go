@@ -8,14 +8,17 @@ import (
 	"github.com/yozhni/teammate/internal/parser"
 )
 
+// Builder constructs graph nodes and edges from parsed source code.
 type Builder struct {
 	store *Store
 }
 
+// CreateBuilder creates a new Builder that persists data to the given Store.
 func CreateBuilder(store *Store) *Builder {
 	return &Builder{store: store}
 }
 
+// BuildFromChunks creates graph nodes for each parsed code chunk.
 func (b *Builder) BuildFromChunks(chunks []parser.Chunk, filePath string, packageName string) error {
 	for _, chunk := range chunks {
 		node := &Node{
@@ -37,91 +40,113 @@ func (b *Builder) BuildFromChunks(chunks []parser.Chunk, filePath string, packag
 	return nil
 }
 
+// BuildFromReferences creates graph edges for each parsed code reference.
 func (b *Builder) BuildFromReferences(refs []parser.Reference, filePath string, chunks []parser.Chunk) error {
 	for _, ref := range refs {
-		sourceName := filepath.Base(filePath)
-		for _, chunk := range chunks {
-			if chunk.StartRow+1 <= ref.StartLine && ref.StartLine <= chunk.EndRow+1 {
-				sourceName = chunk.Name
-				break
-			}
-		}
-
-		existingNodes, err := b.store.FindNodesByName(sourceName)
+		sourceID, err := b.resolveSourceNode(ref, filePath, chunks)
 		if err != nil {
-			return fmt.Errorf("find source node: %w", err)
-		}
-		var sourceID int64
-		for _, n := range existingNodes {
-			if n.Kind == NodeFunction && n.FilePath == filePath {
-				sourceID = n.ID
-				break
-			}
+			return err
 		}
 
-		if sourceID == 0 {
-			sourceNode := &Node{
-				Name:       sourceName,
-				Kind:       NodeFunction,
-				FilePath:   filePath,
-				StartLine:  1,
-				EndLine:    1,
-				Package:    extractPackageFromPath(filePath),
-				IsExternal: false,
-			}
-			sourceID, err = b.store.UpsertNode(sourceNode)
-			if err != nil {
-				return fmt.Errorf("upsert source node: %w", err)
-			}
-		}
-
-		targetKind := mapRefKind(ref.Kind)
-
-		existingTargets, err := b.store.FindNodesByName(ref.Name)
+		targetID, err := b.resolveTargetNode(ref)
 		if err != nil {
-			return fmt.Errorf("find target node: %w", err)
-		}
-		var targetID int64
-		for _, n := range existingTargets {
-			if n.Kind == targetKind && n.FilePath == ref.FilePath {
-				targetID = n.ID
-				break
-			}
+			return err
 		}
 
-		if targetID == 0 {
-			targetNode := &Node{
-				Name:       ref.Name,
-				Kind:       targetKind,
-				FilePath:   ref.FilePath,
-				StartLine:  ref.StartLine,
-				EndLine:    ref.EndLine,
-				Package:    extractPackage(ref.Name),
-				IsExternal: ref.IsExternal,
-			}
-			targetID, err = b.store.UpsertNode(targetNode)
-			if err != nil {
-				return fmt.Errorf("upsert target node: %w", err)
-			}
-		}
-
-		edge := &Edge{
-			SourceID:   sourceID,
-			TargetID:   targetID,
-			Kind:       mapRefEdgeKind(ref.Kind),
-			FilePath:   filePath,
-			LineNumber: ref.StartLine,
-		}
-
-		_, err = b.store.UpsertEdge(edge)
-		if err != nil {
-			return fmt.Errorf("upsert edge: %w", err)
+		if err := b.upsertEdge(sourceID, targetID, ref, filePath); err != nil {
+			return err
 		}
 	}
 
 	return nil
 }
 
+func (b *Builder) resolveSourceNode(ref parser.Reference, filePath string, chunks []parser.Chunk) (int64, error) {
+	sourceName := b.findEnclosingChunkName(ref, chunks, filePath)
+
+	existingNodes, err := b.store.FindNodesByName(sourceName)
+	if err != nil {
+		return 0, fmt.Errorf("find source node: %w", err)
+	}
+	for _, n := range existingNodes {
+		if n.Kind == NodeFunction && n.FilePath == filePath {
+			return n.ID, nil
+		}
+	}
+
+	sourceNode := &Node{
+		Name:       sourceName,
+		Kind:       NodeFunction,
+		FilePath:   filePath,
+		StartLine:  1,
+		EndLine:    1,
+		Package:    extractPackageFromPath(filePath),
+		IsExternal: false,
+	}
+	sourceID, err := b.store.UpsertNode(sourceNode)
+	if err != nil {
+		return 0, fmt.Errorf("upsert source node: %w", err)
+	}
+	return sourceID, nil
+}
+
+func (b *Builder) findEnclosingChunkName(ref parser.Reference, chunks []parser.Chunk, filePath string) string {
+	sourceName := filepath.Base(filePath)
+	for _, chunk := range chunks {
+		if chunk.StartRow+1 <= ref.StartLine && ref.StartLine <= chunk.EndRow+1 {
+			sourceName = chunk.Name
+			break
+		}
+	}
+	return sourceName
+}
+
+func (b *Builder) resolveTargetNode(ref parser.Reference) (int64, error) {
+	targetKind := mapRefKind(ref.Kind)
+
+	existingTargets, err := b.store.FindNodesByName(ref.Name)
+	if err != nil {
+		return 0, fmt.Errorf("find target node: %w", err)
+	}
+	for _, n := range existingTargets {
+		if n.Kind == targetKind && n.FilePath == ref.FilePath {
+			return n.ID, nil
+		}
+	}
+
+	targetNode := &Node{
+		Name:       ref.Name,
+		Kind:       targetKind,
+		FilePath:   ref.FilePath,
+		StartLine:  ref.StartLine,
+		EndLine:    ref.EndLine,
+		Package:    extractPackage(ref.Name),
+		IsExternal: ref.IsExternal,
+	}
+	targetID, err := b.store.UpsertNode(targetNode)
+	if err != nil {
+		return 0, fmt.Errorf("upsert target node: %w", err)
+	}
+	return targetID, nil
+}
+
+func (b *Builder) upsertEdge(sourceID, targetID int64, ref parser.Reference, filePath string) error {
+	edge := &Edge{
+		SourceID:   sourceID,
+		TargetID:   targetID,
+		Kind:       mapRefEdgeKind(ref.Kind),
+		FilePath:   filePath,
+		LineNumber: ref.StartLine,
+	}
+
+	_, err := b.store.UpsertEdge(edge)
+	if err != nil {
+		return fmt.Errorf("upsert edge: %w", err)
+	}
+	return nil
+}
+
+// BuildFromFile populates the graph from all chunks and references in a file.
 func (b *Builder) BuildFromFile(chunks []parser.Chunk, refs []parser.Reference, filePath string) error {
 	packageName := extractPackageFromPath(filePath)
 
@@ -138,6 +163,7 @@ func (b *Builder) BuildFromFile(chunks []parser.Chunk, refs []parser.Reference, 
 	return nil
 }
 
+// GetStats returns aggregate counts of nodes, edges, and packages.
 func (b *Builder) GetStats() (*Stats, error) {
 	return b.store.GetStats()
 }

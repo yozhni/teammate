@@ -12,9 +12,9 @@ var cfgFile string
 
 func createRootCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "teammate",
-		Short: "Local-first autonomous code companion",
-		Long:  "TeamMate is a local-first code companion that understands your project's architecture.",
+		Use:           "teammate",
+		Short:         "Local-first autonomous code companion",
+		Long:          "TeamMate is a local-first code companion that understands your project's architecture.",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}

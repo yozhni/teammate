@@ -1,4 +1,4 @@
-.PHONY: test unit integration integration-indexer bench spike multi-spike clean build build-cli install mcp-inspector re-index
+.PHONY: test unit integration integration-indexer bench spike multi-spike clean build build-cli install mcp-inspector re-index lint fmt check
 
 test:
 	@echo "Running all tests..."
@@ -20,7 +20,7 @@ integration-all: integration integration-indexer
 
 bench:
 	@echo "Running benchmarks..."
-	go test ./internal/parser/ -bench=. -benchmem
+	go test ./internal/parser/ -run=^$$ -bench=. -benchtime=1s -count=1 -benchmem
 
 spike: build
 	@echo "Running spike..."
@@ -110,3 +110,14 @@ mcp-inspector: build-cli
 	echo "Starting MCP Inspector..."; \
 	echo "Open http://localhost:6274 in your browser"; \
 	npx @modelcontextprotocol/inspector ./bin/teammate serve
+
+lint:
+	@echo "Running golangci-lint..."
+	golangci-lint run
+
+fmt:
+	@echo "Formatting code..."
+	gofmt -s -w .
+	@if command -v goimports >/dev/null 2>&1; then goimports -w .; fi
+
+check: fmt lint test

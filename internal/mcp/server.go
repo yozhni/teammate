@@ -5,6 +5,7 @@ import (
 	"github.com/yozhni/teammate/internal/index"
 )
 
+// CreateMCPServer builds and returns a configured MCP server with tools, resources, and prompts.
 func CreateMCPServer(readyIdx *ReadyIndexer) *server.MCPServer {
 	s := server.NewMCPServer(
 		"teammate",
@@ -22,6 +23,7 @@ func CreateMCPServer(readyIdx *ReadyIndexer) *server.MCPServer {
 	return s
 }
 
+// ServeStdio starts the MCP server over stdio with an eagerly loaded indexer.
 func ServeStdio(idx *index.Indexer) error {
 	readyIdx := CreateReadyIndexer()
 	readyIdx.Set(idx)
@@ -29,6 +31,7 @@ func ServeStdio(idx *index.Indexer) error {
 	return server.ServeStdio(s)
 }
 
+// ServeStdioLazy starts the MCP server over stdio with a lazily initialized indexer.
 func ServeStdioLazy(readyIdx *ReadyIndexer) error {
 	s := CreateMCPServer(readyIdx)
 	return server.ServeStdio(s)

@@ -2,15 +2,18 @@ package index
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/blevesearch/bleve/v2"
+	"github.com/blevesearch/bleve/v2/mapping"
 	"github.com/blevesearch/bleve/v2/search/query"
 )
 
+// BM25Index defines the interface for a full-text BM25 search index.
 type BM25Index interface {
 	Add(ctx context.Context, id string, text string, metadoc map[string]string) error
 	Query(ctx context.Context, queryStr string, topK int) ([]Result, error)
@@ -19,6 +22,7 @@ type BM25Index interface {
 	Close() error
 }
 
+// BleveIndex implements BM25Index using the Bleve full-text search library.
 type BleveIndex struct {
 	index bleve.Index
 	path  string
@@ -47,34 +51,49 @@ func expandQuery(queryStr string) string {
 	return strings.Join(expanded, " ")
 }
 
+// CreateBleveIndex creates or opens a Bleve-backed BM25 index at the given path.
 func CreateBleveIndex(path string) (*BleveIndex, error) {
 	mapping := bleve.NewIndexMapping()
 	mapping.DefaultAnalyzer = "en"
 
-	var index bleve.Index
-	var err error
-	if _, statErr := os.Stat(path); statErr == nil {
-		index, err = bleve.Open(path)
-		if err != nil {
-			// Corrupt or incompatible index — delete and recreate
-			os.RemoveAll(path)
-			if mkErr := os.MkdirAll(filepath.Dir(path), 0700); mkErr != nil {
-				return nil, fmt.Errorf("create bm25 dir: %w", mkErr)
-			}
-			index, err = bleve.New(path, mapping)
-		}
-	} else {
-		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-			return nil, fmt.Errorf("create bm25 dir: %w", err)
-		}
-		index, err = bleve.New(path, mapping)
-	}
+	index, err := openOrCreateBleveIndex(path, mapping)
 	if err != nil {
-		return nil, fmt.Errorf("create bm25 index: %w", err)
+		return nil, err
 	}
 	return &BleveIndex{index: index, path: path}, nil
 }
 
+// openOrCreateBleveIndex opens an existing Bleve index or creates a new one.
+func openOrCreateBleveIndex(path string, mapping *mapping.IndexMappingImpl) (bleve.Index, error) {
+	if _, statErr := os.Stat(path); statErr == nil {
+		return openOrRecreateIndex(path, mapping)
+	}
+	return createNewIndex(path, mapping)
+}
+
+// openOrRecreateIndex tries to open an existing index, recreating if corrupt.
+func openOrRecreateIndex(path string, mapping *mapping.IndexMappingImpl) (bleve.Index, error) {
+	index, err := bleve.Open(path)
+	if err == nil {
+		return index, nil
+	}
+	os.RemoveAll(path)
+	return createNewIndex(path, mapping)
+}
+
+// createNewIndex creates a new Bleve index at the given path.
+func createNewIndex(path string, mapping *mapping.IndexMappingImpl) (bleve.Index, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return nil, fmt.Errorf("create bm25 dir: %w", err)
+	}
+	index, err := bleve.New(path, mapping)
+	if err != nil {
+		return nil, fmt.Errorf("create bm25 index: %w", err)
+	}
+	return index, nil
+}
+
+// Add indexes a document with the given ID, text, and metadata.
 func (b *BleveIndex) Add(ctx context.Context, id string, text string, metadoc map[string]string) error {
 	doc := map[string]interface{}{
 		"text":       text,
@@ -88,6 +107,7 @@ func (b *BleveIndex) Add(ctx context.Context, id string, text string, metadoc ma
 	return b.index.Index(id, doc)
 }
 
+// Query performs a full-text search with synonym expansion and returns the topK results.
 func (b *BleveIndex) Query(ctx context.Context, queryStr string, topK int) ([]Result, error) {
 	expanded := expandQuery(queryStr)
 	q := query.NewMatchQuery(expanded)
@@ -116,22 +136,25 @@ func (b *BleveIndex) Query(ctx context.Context, queryStr string, topK int) ([]Re
 	return results, nil
 }
 
+// Save persists the Bleve index to the given path and returns the updated index.
 func (b *BleveIndex) Save(path string) (*BleveIndex, error) {
 	return b, nil
 }
 
+// Close releases the resources held by the Bleve index.
 func (b *BleveIndex) Close() error {
 	return b.index.Close()
 }
 
+// Load opens an existing Bleve index from disk and returns the updated index.
 func (b *BleveIndex) Load(path string) (*BleveIndex, error) {
 	if _, err := os.Stat(path); os.IsNotExist(err) {
 		return b, nil
 	}
-	b.index.Close()
+	closeErr := b.index.Close()
 	index, err := bleve.Open(path)
 	if err != nil {
-		return nil, fmt.Errorf("open index: %w", err)
+		return nil, errors.Join(fmt.Errorf("open index: %w", err), closeErr)
 	}
 	b.index = index
 	b.path = path

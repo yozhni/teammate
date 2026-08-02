@@ -38,7 +38,7 @@ func (m *mockBM25Index) Query(ctx context.Context, queryStr string, topK int) ([
 
 func (m *mockBM25Index) Save(path string) (*BleveIndex, error) { return nil, nil }
 func (m *mockBM25Index) Load(path string) (*BleveIndex, error) { return nil, nil }
-func (m *mockBM25Index) Close() error                         { return nil }
+func (m *mockBM25Index) Close() error                          { return nil }
 
 func TestHybridSearcher_RRFMerge(t *testing.T) {
 	vectorResults := []Result{

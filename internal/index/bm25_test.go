@@ -84,13 +84,15 @@ func TestBleveIndex_PersistAndReload(t *testing.T) {
 		t.Fatalf("Add() error: %v", err)
 	}
 
-	idx.Close()
+	if err := idx.Close(); err != nil {
+		t.Logf("cleanup: close idx: %v", err)
+	}
 
 	idx2, err := CreateBleveIndex(path)
 	if err != nil {
 		t.Fatalf("CreateBleveIndex() reload error: %v", err)
 	}
-	defer idx2.Close()
+	defer idx2.Close() //nolint:errcheck
 
 	results, err := idx2.Query(context.Background(), "Login", 2)
 	if err != nil {
@@ -112,7 +114,7 @@ func TestBleveIndex_LoadNonExistent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateBleveIndex() error: %v", err)
 	}
-	defer idx.Close()
+	defer idx.Close() //nolint:errcheck
 
 	results, err := idx.Query(context.Background(), "anything", 5)
 	if err != nil {
@@ -140,7 +142,9 @@ func TestBleveIndex_CorruptIndexRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Add() error: %v", err)
 	}
-	idx.Close()
+	if err := idx.Close(); err != nil {
+		t.Logf("cleanup: close idx: %v", err)
+	}
 
 	// Corrupt the index: remove the metadata file
 	metadataPath := filepath.Join(path, "index_meta.json")
@@ -153,7 +157,7 @@ func TestBleveIndex_CorruptIndexRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateBleveIndex() should recover from corrupt index, got error: %v", err)
 	}
-	defer idx2.Close()
+	defer idx2.Close() //nolint:errcheck
 
 	// Should be able to add and query after recovery
 	err = idx2.Add(context.Background(), "doc2", "func Query() {}", map[string]string{

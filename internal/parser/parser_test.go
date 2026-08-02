@@ -16,25 +16,62 @@ func main() {
 	p := CreateParser()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		p.Parse(src)
+		p.Parse(src) //nolint:errcheck // benchmarks measure parse timing only
 	}
 }
 
 func BenchmarkParseMedium(b *testing.B) {
-	src, _ := os.ReadFile("testdata/large_sample.go")
+	src, err := os.ReadFile("testdata/large_sample.go")
+	if err != nil {
+		b.Fatal(err)
+	}
 	p := CreateParser()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		p.Parse(src)
+		p.Parse(src) //nolint:errcheck // benchmarks measure parse timing only
+	}
+}
+
+func BenchmarkParseLarge(b *testing.B) {
+	src, err := os.ReadFile("testdata/large_real.go")
+	if err != nil {
+		b.Fatal(err)
+	}
+	p := CreateParser()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		p.Parse(src) //nolint:errcheck // benchmarks measure parse timing only
 	}
 }
 
 func BenchmarkExtractChunks(b *testing.B) {
-	src, _ := os.ReadFile("testdata/large_sample.go")
+	src, err := os.ReadFile("testdata/large_sample.go")
+	if err != nil {
+		b.Fatal(err)
+	}
 	p := CreateParser()
-	tree, _ := p.Parse(src)
+	tree, err := p.Parse(src)
+	if err != nil {
+		b.Fatal(err)
+	}
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		ExtractChunks(tree, src, p.Lang())
+	}
+}
+
+func BenchmarkExtractReferences(b *testing.B) {
+	src, err := os.ReadFile("testdata/large_sample.go")
+	if err != nil {
+		b.Fatal(err)
+	}
+	p := CreateParser()
+	tree, err := p.Parse(src)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		ExtractReferences(tree, src, p.Lang(), "bench.go")
 	}
 }

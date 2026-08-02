@@ -13,7 +13,7 @@ func TestCreateStore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
 	}
-	defer store.Close()
+	defer store.Close() //nolint:errcheck
 
 	stats, err := store.GetStats()
 	if err != nil {
@@ -36,7 +36,7 @@ func TestUpsertNode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
 	}
-	defer store.Close()
+	defer store.Close() //nolint:errcheck
 
 	node := &Node{
 		Name:      "testFunc",
@@ -77,7 +77,7 @@ func TestUpsertNodeDuplicate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
 	}
-	defer store.Close()
+	defer store.Close() //nolint:errcheck
 
 	node := &Node{
 		Name:      "testFunc",
@@ -111,7 +111,7 @@ func TestUpsertEdge(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
 	}
-	defer store.Close()
+	defer store.Close() //nolint:errcheck
 
 	node1 := &Node{Name: "caller", Kind: NodeFunction, FilePath: "a.go", StartLine: 1, EndLine: 10}
 	node2 := &Node{Name: "callee", Kind: NodeFunction, FilePath: "b.go", StartLine: 1, EndLine: 10}
@@ -152,18 +152,31 @@ func TestFindEdgesBySource(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
 	}
-	defer store.Close()
+	defer store.Close() //nolint:errcheck
 
 	node1 := &Node{Name: "caller", Kind: NodeFunction, FilePath: "a.go", StartLine: 1, EndLine: 10}
 	node2 := &Node{Name: "callee1", Kind: NodeFunction, FilePath: "b.go", StartLine: 1, EndLine: 10}
 	node3 := &Node{Name: "callee2", Kind: NodeFunction, FilePath: "c.go", StartLine: 1, EndLine: 10}
 
-	id1, _ := store.UpsertNode(node1)
-	id2, _ := store.UpsertNode(node2)
-	id3, _ := store.UpsertNode(node3)
+	id1, err := store.UpsertNode(node1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id2, err := store.UpsertNode(node2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id3, err := store.UpsertNode(node3)
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	store.UpsertEdge(&Edge{SourceID: id1, TargetID: id2, Kind: EdgeCalls, FilePath: "a.go", LineNumber: 5})
-	store.UpsertEdge(&Edge{SourceID: id1, TargetID: id3, Kind: EdgeCalls, FilePath: "a.go", LineNumber: 10})
+	if _, err := store.UpsertEdge(&Edge{SourceID: id1, TargetID: id2, Kind: EdgeCalls, FilePath: "a.go", LineNumber: 5}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.UpsertEdge(&Edge{SourceID: id1, TargetID: id3, Kind: EdgeCalls, FilePath: "a.go", LineNumber: 10}); err != nil {
+		t.Fatal(err)
+	}
 
 	edges, err := store.FindEdgesBySource(id1)
 	if err != nil {
@@ -183,18 +196,31 @@ func TestFindEdgesByTarget(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
 	}
-	defer store.Close()
+	defer store.Close() //nolint:errcheck
 
 	node1 := &Node{Name: "caller1", Kind: NodeFunction, FilePath: "a.go", StartLine: 1, EndLine: 10}
 	node2 := &Node{Name: "caller2", Kind: NodeFunction, FilePath: "b.go", StartLine: 1, EndLine: 10}
 	node3 := &Node{Name: "callee", Kind: NodeFunction, FilePath: "c.go", StartLine: 1, EndLine: 10}
 
-	id1, _ := store.UpsertNode(node1)
-	id2, _ := store.UpsertNode(node2)
-	id3, _ := store.UpsertNode(node3)
+	id1, err := store.UpsertNode(node1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id2, err := store.UpsertNode(node2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id3, err := store.UpsertNode(node3)
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	store.UpsertEdge(&Edge{SourceID: id1, TargetID: id3, Kind: EdgeCalls, FilePath: "a.go", LineNumber: 5})
-	store.UpsertEdge(&Edge{SourceID: id2, TargetID: id3, Kind: EdgeCalls, FilePath: "b.go", LineNumber: 10})
+	if _, err := store.UpsertEdge(&Edge{SourceID: id1, TargetID: id3, Kind: EdgeCalls, FilePath: "a.go", LineNumber: 5}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.UpsertEdge(&Edge{SourceID: id2, TargetID: id3, Kind: EdgeCalls, FilePath: "b.go", LineNumber: 10}); err != nil {
+		t.Fatal(err)
+	}
 
 	edges, err := store.FindEdgesByTarget(id3)
 	if err != nil {
@@ -214,14 +240,21 @@ func TestClear(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
 	}
-	defer store.Close()
+	defer store.Close() //nolint:errcheck
 
 	node := &Node{Name: "test", Kind: NodeFunction, FilePath: "test.go", StartLine: 1, EndLine: 10}
-	store.UpsertNode(node)
+	if _, err := store.UpsertNode(node); err != nil {
+		t.Fatal(err)
+	}
 
-	store.Clear()
+	if err := store.Clear(); err != nil {
+		t.Fatal(err)
+	}
 
-	stats, _ := store.GetStats()
+	stats, err := store.GetStats()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if stats.NodeCount != 0 {
 		t.Errorf("expected 0 nodes after clear, got %d", stats.NodeCount)
 	}
@@ -235,15 +268,23 @@ func TestGetStats(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
 	}
-	defer store.Close()
+	defer store.Close() //nolint:errcheck
 
 	node1 := &Node{Name: "a", Kind: NodeFunction, FilePath: "a.go", StartLine: 1, EndLine: 10}
 	node2 := &Node{Name: "b", Kind: NodeType, FilePath: "b.go", StartLine: 1, EndLine: 10}
 
-	id1, _ := store.UpsertNode(node1)
-	id2, _ := store.UpsertNode(node2)
+	id1, err := store.UpsertNode(node1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id2, err := store.UpsertNode(node2)
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	store.UpsertEdge(&Edge{SourceID: id1, TargetID: id2, Kind: EdgeCalls, FilePath: "a.go", LineNumber: 5})
+	if _, err := store.UpsertEdge(&Edge{SourceID: id1, TargetID: id2, Kind: EdgeCalls, FilePath: "a.go", LineNumber: 5}); err != nil {
+		t.Fatal(err)
+	}
 
 	stats, err := store.GetStats()
 	if err != nil {
@@ -271,7 +312,10 @@ func TestStore_UpsertNode_PreservesAllFields(t *testing.T) {
 		IsExternal: false,
 	}
 
-	id, _ := store.UpsertNode(node)
+	id, err := store.UpsertNode(node)
+	if err != nil {
+		t.Fatal(err)
+	}
 	fetched, err := store.GetNodeByID(id)
 	if err != nil {
 		t.Fatalf("GetNodeByID failed: %v", err)
@@ -303,11 +347,20 @@ func TestStore_UpsertNode_PreservesAllFields(t *testing.T) {
 func TestStore_FindNodesByName_ReturnsExactMatches(t *testing.T) {
 	store := createTestStore(t)
 
-	store.UpsertNode(&Node{Name: "Login", Kind: NodeFunction, FilePath: "a.go", StartLine: 1})
-	store.UpsertNode(&Node{Name: "Logout", Kind: NodeFunction, FilePath: "b.go", StartLine: 1})
-	store.UpsertNode(&Node{Name: "helper", Kind: NodeFunction, FilePath: "c.go", StartLine: 1})
+	if _, err := store.UpsertNode(&Node{Name: "Login", Kind: NodeFunction, FilePath: "a.go", StartLine: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.UpsertNode(&Node{Name: "Logout", Kind: NodeFunction, FilePath: "b.go", StartLine: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.UpsertNode(&Node{Name: "helper", Kind: NodeFunction, FilePath: "c.go", StartLine: 1}); err != nil {
+		t.Fatal(err)
+	}
 
-	nodes, _ := store.FindNodesByName("Login")
+	nodes, err := store.FindNodesByName("Login")
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if len(nodes) != 1 {
 		t.Fatalf("expected 1 result, got %d", len(nodes))
@@ -320,18 +373,34 @@ func TestStore_FindNodesByName_ReturnsExactMatches(t *testing.T) {
 func TestStore_Clear_RemovesAllData(t *testing.T) {
 	store := createTestStore(t)
 
-	n1, _ := store.UpsertNode(&Node{Name: "a", Kind: NodeFunction, FilePath: "a.go", StartLine: 1})
-	n2, _ := store.UpsertNode(&Node{Name: "b", Kind: NodeType, FilePath: "b.go", StartLine: 1})
-	store.UpsertEdge(&Edge{SourceID: n1, TargetID: n2, Kind: EdgeCalls, FilePath: "a.go", LineNumber: 5})
+	n1, err := store.UpsertNode(&Node{Name: "a", Kind: NodeFunction, FilePath: "a.go", StartLine: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n2, err := store.UpsertNode(&Node{Name: "b", Kind: NodeType, FilePath: "b.go", StartLine: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.UpsertEdge(&Edge{SourceID: n1, TargetID: n2, Kind: EdgeCalls, FilePath: "a.go", LineNumber: 5}); err != nil {
+		t.Fatal(err)
+	}
 
-	statsBefore, _ := store.GetStats()
+	statsBefore, err := store.GetStats()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if statsBefore.NodeCount != 2 {
 		t.Fatalf("precondition failed: expected 2 nodes, got %d", statsBefore.NodeCount)
 	}
 
-	store.Clear()
+	if err := store.Clear(); err != nil {
+		t.Fatal(err)
+	}
 
-	statsAfter, _ := store.GetStats()
+	statsAfter, err := store.GetStats()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if statsAfter.NodeCount != 0 {
 		t.Errorf("nodes: got %d, want 0", statsAfter.NodeCount)
 	}
@@ -345,14 +414,23 @@ func TestStore_UpsertNode_PreventsDuplicates(t *testing.T) {
 
 	node := &Node{Name: "Login", Kind: NodeFunction, FilePath: "a.go", StartLine: 10}
 
-	id1, _ := store.UpsertNode(node)
-	id2, _ := store.UpsertNode(node)
+	id1, err := store.UpsertNode(node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id2, err := store.UpsertNode(node)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if id1 != id2 {
 		t.Errorf("expected same ID, got %d and %d", id1, id2)
 	}
 
-	stats, _ := store.GetStats()
+	stats, err := store.GetStats()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if stats.NodeCount != 1 {
 		t.Errorf("expected 1 node, got %d", stats.NodeCount)
 	}
@@ -367,14 +445,18 @@ func TestStore_WALCheckpoint(t *testing.T) {
 		t.Fatalf("NewStore failed: %v", err)
 	}
 
-	store.UpsertNode(&Node{Name: "func1", Kind: NodeFunction, FilePath: "a.go", StartLine: 1, EndLine: 10})
-	store.Close()
+	if _, err := store.UpsertNode(&Node{Name: "func1", Kind: NodeFunction, FilePath: "a.go", StartLine: 1, EndLine: 10}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Logf("cleanup: close store: %v", err)
+	}
 
 	store2, err := CreateStore(dbPath)
 	if err != nil {
 		t.Fatalf("NewStore (reopen) failed: %v", err)
 	}
-	defer store2.Close()
+	defer store2.Close() //nolint:errcheck
 
 	stats, err := store2.GetStats()
 	if err != nil {

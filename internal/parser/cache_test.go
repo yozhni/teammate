@@ -11,7 +11,9 @@ func TestCacheHit(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "test.go")
 	src := []byte("package main\n\nfunc main() {}\n")
-	os.WriteFile(path, src, 0644)
+	if err := os.WriteFile(path, src, 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	p := CreateParser()
 	cache := CreateTreeCache()
@@ -39,7 +41,9 @@ func TestCacheInvalidation(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "test.go")
 	src := []byte("package main\n\nfunc main() {}\n")
-	os.WriteFile(path, src, 0644)
+	if err := os.WriteFile(path, src, 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	p := CreateParser()
 	cache := CreateTreeCache()
@@ -68,18 +72,25 @@ func TestCacheMtimeInvalidation(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "test.go")
 	src := []byte("package main\n\nfunc main() {}\n")
-	os.WriteFile(path, src, 0644)
+	if err := os.WriteFile(path, src, 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	p := CreateParser()
 	cache := CreateTreeCache()
 
-	tree, src, _ := p.ParseFile(path)
+	tree, src, err := p.ParseFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	cache.Put(path, tree, src)
 
 	time.Sleep(10 * time.Millisecond)
 
 	newSrc := []byte("package main\n\nfunc main() { println() }\n")
-	os.WriteFile(path, newSrc, 0644)
+	if err := os.WriteFile(path, newSrc, 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	_, _, ok := cache.Get(path)
 	if ok {
@@ -92,15 +103,25 @@ func TestCacheClear(t *testing.T) {
 	path1 := filepath.Join(dir, "a.go")
 	path2 := filepath.Join(dir, "b.go")
 	src := []byte("package main\n\nfunc main() {}\n")
-	os.WriteFile(path1, src, 0644)
-	os.WriteFile(path2, src, 0644)
+	if err := os.WriteFile(path1, src, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path2, src, 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	p := CreateParser()
 	cache := CreateTreeCache()
 
-	tree1, src1, _ := p.ParseFile(path1)
+	tree1, src1, err := p.ParseFile(path1)
+	if err != nil {
+		t.Fatal(err)
+	}
 	cache.Put(path1, tree1, src1)
-	tree2, src2, _ := p.ParseFile(path2)
+	tree2, src2, err := p.ParseFile(path2)
+	if err != nil {
+		t.Fatal(err)
+	}
 	cache.Put(path2, tree2, src2)
 	if cache.Size() != 2 {
 		t.Fatalf("expected 2 cached entries, got %d", cache.Size())
@@ -121,8 +142,13 @@ func TestCacheLRUEviction(t *testing.T) {
 		dir := t.TempDir()
 		path := filepath.Join(dir, "test.go")
 		src := []byte("package main\n\nfunc main() {}\n")
-		os.WriteFile(path, src, 0644)
-		tree, src, _ := p.ParseFile(path)
+		if err := os.WriteFile(path, src, 0644); err != nil {
+			t.Fatal(err)
+		}
+		tree, src, err := p.ParseFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
 		cache.Put(path, tree, src)
 	}
 

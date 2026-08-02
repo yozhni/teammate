@@ -14,7 +14,7 @@ type ReadyIndexer struct {
 	ch  chan struct{}
 }
 
-// NewReadyIndexer creates a ReadyIndexer that blocks on Get() until Set() is called.
+// CreateReadyIndexer creates a ReadyIndexer that blocks on Get() until Set() is called.
 func CreateReadyIndexer() *ReadyIndexer {
 	return &ReadyIndexer{
 		ch: make(chan struct{}),

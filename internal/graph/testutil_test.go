@@ -11,7 +11,11 @@ func createTestStore(t *testing.T) *Store {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { store.Close() })
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Logf("cleanup: close store: %v", err)
+		}
+	})
 	return store
 }
 
@@ -25,13 +29,4 @@ func assertNodeKind(t *testing.T, nodes []*Node, expected NodeKind) {
 			t.Errorf("node %q: got kind %q, want %q", n.Name, n.Kind, expected)
 		}
 	}
-}
-
-func findNodeByName(nodes []*Node, name string) *Node {
-	for _, n := range nodes {
-		if n.Name == name {
-			return n
-		}
-	}
-	return nil
 }

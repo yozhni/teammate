@@ -39,7 +39,9 @@ type User struct {
 }
 `)
 	path := filepath.Join(dir, "test.go")
-	os.WriteFile(path, src, 0644)
+	if err := os.WriteFile(path, src, 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	cfg := config.DefaultConfig()
 	cfg.Indexing.IndexPath = filepath.Join(dir, "index")
@@ -81,7 +83,9 @@ func Query(db string) ([]User, error) {
 }
 `)
 	path := filepath.Join(dir, "test.go")
-	os.WriteFile(path, src, 0644)
+	if err := os.WriteFile(path, src, 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	cfg := config.DefaultConfig()
 	cfg.Indexing.IndexPath = filepath.Join(dir, "index")

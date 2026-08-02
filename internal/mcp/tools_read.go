@@ -49,30 +49,63 @@ func readFileTool() mcp.Tool {
 	)
 }
 
+func validateAndStatFile(path string) (string, os.FileInfo, error) {
+	cleaned, err := validatePath(path)
+	if err != nil {
+		return "", nil, err
+	}
+	if err := rejectSymlink(cleaned); err != nil {
+		return "", nil, err
+	}
+	info, err := os.Stat(cleaned)
+	if err != nil {
+		return "", nil, err
+	}
+	if info.IsDir() {
+		return "", nil, fmt.Errorf("path is a directory, not a file")
+	}
+	if info.Size() > maxFileSize {
+		return "", nil, fmt.Errorf("file too large (max 50MB)")
+	}
+	return cleaned, info, nil
+}
+
+func sliceLines(lines []string, startLine, endLine int) ([]string, int, error) {
+	if startLine > 0 || endLine > 0 {
+		if startLine < 1 {
+			startLine = 1
+		}
+		if endLine > len(lines) || endLine == 0 {
+			endLine = len(lines)
+		}
+		if startLine > len(lines) {
+			return nil, 0, fmt.Errorf("start_line %d exceeds file length %d", startLine, len(lines))
+		}
+		if startLine > endLine {
+			return nil, 0, fmt.Errorf("start_line must be <= end_line")
+		}
+		return lines[startLine-1 : endLine], startLine - 1, nil
+	}
+	return lines, 0, nil
+}
+
+func formatNumberedLines(lines []string, offset int) string {
+	var sb strings.Builder
+	for i, line := range lines {
+		fmt.Fprintf(&sb, "%d: %s\n", i+1+offset, line)
+	}
+	return sb.String()
+}
+
 func handleReadFile(_ *ReadyIndexer) func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		rawPath := req.GetString("path", "")
 		startLine := req.GetInt("start_line", 0)
 		endLine := req.GetInt("end_line", 0)
 
-		path, err := validatePath(rawPath)
+		path, _, err := validateAndStatFile(rawPath)
 		if err != nil {
-			return mcp.NewToolResultError("invalid path"), nil
-		}
-
-		if err := rejectSymlink(path); err != nil {
-			return mcp.NewToolResultError("symlinks not allowed"), nil
-		}
-
-		info, err := os.Stat(path)
-		if err != nil {
-			return mcp.NewToolResultError("file not found"), nil
-		}
-		if info.IsDir() {
-			return mcp.NewToolResultError("path is a directory, not a file"), nil
-		}
-		if info.Size() > maxFileSize {
-			return mcp.NewToolResultError("file too large (max 50MB)"), nil
+			return mcp.NewToolResultError(err.Error()), nil
 		}
 
 		data, err := os.ReadFile(path)
@@ -82,33 +115,13 @@ func handleReadFile(_ *ReadyIndexer) func(ctx context.Context, req mcp.CallToolR
 
 		lines := strings.Split(string(data), "\n")
 
-		if startLine > 0 || endLine > 0 {
-			if startLine < 1 {
-				startLine = 1
-			}
-			if endLine > len(lines) || endLine == 0 {
-				endLine = len(lines)
-			}
-			if startLine > len(lines) {
-				return mcp.NewToolResultError(fmt.Sprintf("start_line %d exceeds file length %d", startLine, len(lines))), nil
-			}
-			if startLine > endLine {
-				return mcp.NewToolResultError("start_line must be <= end_line"), nil
-			}
-			lines = lines[startLine-1 : endLine]
-		}
-
-		var sb strings.Builder
-		offset := 0
-		if startLine > 0 {
-			offset = startLine - 1
-		}
-		for i, line := range lines {
-			fmt.Fprintf(&sb, "%d: %s\n", i+1+offset, line)
+		lines, offset, err := sliceLines(lines, startLine, endLine)
+		if err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
 		}
 
 		return &mcp.CallToolResult{
-			Content: []mcp.Content{mcp.TextContent{Type: "text", Text: sb.String()}},
+			Content: []mcp.Content{mcp.TextContent{Type: "text", Text: formatNumberedLines(lines, offset)}},
 		}, nil
 	}
 }
@@ -127,64 +140,76 @@ var skipDirs = map[string]bool{
 	"node_modules": true,
 }
 
+func validateAndStatDir(path string) (string, error) {
+	cleaned, err := validatePath(path)
+	if err != nil {
+		return "", err
+	}
+	if err := rejectSymlink(cleaned); err != nil {
+		return "", err
+	}
+	info, err := os.Stat(cleaned)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("path is a file, not a directory")
+	}
+	return cleaned, nil
+}
+
+func collectFiles(dir string, ext string) ([]string, error) {
+	var files []string
+	err := filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return nil
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return filepath.SkipDir
+		}
+		if info.IsDir() {
+			if skipDirs[info.Name()] {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if ext != "" && !strings.HasSuffix(path, ext) {
+			return nil
+		}
+		files = append(files, path)
+		return nil
+	})
+	return files, err
+}
+
+func formatFileList(files []string) string {
+	var sb strings.Builder
+	for _, f := range files {
+		fmt.Fprintf(&sb, "%s\n", f)
+	}
+	if len(files) == 0 {
+		sb.WriteString("No files found.")
+	}
+	return sb.String()
+}
+
 func handleListFiles(_ *ReadyIndexer) func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		dir := req.GetString("path", ".")
 		ext := req.GetString("extension", "")
 
-		cleanDir, err := validatePath(dir)
+		cleanDir, err := validateAndStatDir(dir)
 		if err != nil {
-			return mcp.NewToolResultError("invalid path"), nil
+			return mcp.NewToolResultError(err.Error()), nil
 		}
 
-		if err := rejectSymlink(cleanDir); err != nil {
-			return mcp.NewToolResultError("symlinks not allowed"), nil
-		}
-
-		info, err := os.Stat(cleanDir)
-		if err != nil {
-			return mcp.NewToolResultError("directory not found"), nil
-		}
-		if !info.IsDir() {
-			return mcp.NewToolResultError("path is a file, not a directory"), nil
-		}
-
-		var files []string
-
-		err = filepath.Walk(cleanDir, func(path string, info os.FileInfo, err error) error {
-			if err != nil {
-				return nil
-			}
-			if info.Mode()&os.ModeSymlink != 0 {
-				return filepath.SkipDir
-			}
-			if info.IsDir() {
-				if skipDirs[info.Name()] {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if ext != "" && !strings.HasSuffix(path, ext) {
-				return nil
-			}
-			files = append(files, path)
-			return nil
-		})
+		files, err := collectFiles(cleanDir, ext)
 		if err != nil {
 			return mcp.NewToolResultError("failed to walk directory"), nil
 		}
 
-		var sb strings.Builder
-		for _, f := range files {
-			fmt.Fprintf(&sb, "%s\n", f)
-		}
-
-		if len(files) == 0 {
-			sb.WriteString("No files found.")
-		}
-
 		return &mcp.CallToolResult{
-			Content: []mcp.Content{mcp.TextContent{Type: "text", Text: sb.String()}},
+			Content: []mcp.Content{mcp.TextContent{Type: "text", Text: formatFileList(files)}},
 		}, nil
 	}
 }
@@ -196,60 +221,80 @@ func getStructureTool() mcp.Tool {
 	)
 }
 
+func validateAndStatForRead(path string) (string, error) {
+	cleaned, err := validatePath(path)
+	if err != nil {
+		return "", err
+	}
+	if err := rejectSymlink(cleaned); err != nil {
+		return "", err
+	}
+	info, err := os.Stat(cleaned)
+	if err != nil {
+		return "", err
+	}
+	if info.IsDir() {
+		return "", fmt.Errorf("path is a directory, not a file")
+	}
+	return cleaned, nil
+}
+
+func parseFileChunks(path string) ([]parser.Chunk, error) {
+	p := parser.CreateParser()
+	tree, src, lang, err := p.ParseFileAuto(path)
+	if err != nil {
+		return nil, err
+	}
+	if tree != nil && lang != nil {
+		return parser.ExtractChunks(tree, src, lang), nil
+	}
+	return nil, nil
+}
+
+func groupChunksByType(chunks []parser.Chunk) map[string][]parser.Chunk {
+	byType := make(map[string][]parser.Chunk)
+	for _, c := range chunks {
+		byType[string(c.Type)] = append(byType[string(c.Type)], c)
+	}
+	return byType
+}
+
+func formatStructure(path string, chunks []parser.Chunk) string {
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "File: %s\n", path)
+
+	if len(chunks) == 0 {
+		sb.WriteString("\nNo structure found.")
+		return sb.String()
+	}
+
+	byType := groupChunksByType(chunks)
+	for chunkType, chunkList := range byType {
+		fmt.Fprintf(&sb, "\n%s (%d):\n", chunkType, len(chunkList))
+		for _, c := range chunkList {
+			fmt.Fprintf(&sb, "  - %s (line %d-%d)\n", c.Name, c.StartRow, c.EndRow)
+		}
+	}
+
+	return sb.String()
+}
+
 func handleGetStructure(_ *ReadyIndexer) func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		rawPath := req.GetString("path", "")
 
-		path, err := validatePath(rawPath)
+		path, err := validateAndStatForRead(rawPath)
 		if err != nil {
-			return mcp.NewToolResultError("invalid path"), nil
+			return mcp.NewToolResultError(err.Error()), nil
 		}
 
-		if err := rejectSymlink(path); err != nil {
-			return mcp.NewToolResultError("symlinks not allowed"), nil
-		}
-
-		info, err := os.Stat(path)
-		if err != nil {
-			return mcp.NewToolResultError("path not found"), nil
-		}
-		if info.IsDir() {
-			return mcp.NewToolResultError("path is a directory, not a file"), nil
-		}
-
-		p := parser.CreateParser()
-
-		tree, src, lang, err := p.ParseFileAuto(path)
+		chunks, err := parseFileChunks(path)
 		if err != nil {
 			return mcp.NewToolResultError("failed to parse file"), nil
 		}
 
-		var chunks []parser.Chunk
-		if tree != nil && lang != nil {
-			chunks = parser.ExtractChunks(tree, src, lang)
-		}
-
-		var sb strings.Builder
-		fmt.Fprintf(&sb, "File: %s\n", path)
-
-		byType := make(map[string][]parser.Chunk)
-		for _, c := range chunks {
-			byType[string(c.Type)] = append(byType[string(c.Type)], c)
-		}
-
-		for chunkType, chunkList := range byType {
-			fmt.Fprintf(&sb, "\n%s (%d):\n", chunkType, len(chunkList))
-			for _, c := range chunkList {
-				fmt.Fprintf(&sb, "  - %s (line %d-%d)\n", c.Name, c.StartRow, c.EndRow)
-			}
-		}
-
-		if len(chunks) == 0 {
-			sb.WriteString("\nNo structure found.")
-		}
-
 		return &mcp.CallToolResult{
-			Content: []mcp.Content{mcp.TextContent{Type: "text", Text: sb.String()}},
+			Content: []mcp.Content{mcp.TextContent{Type: "text", Text: formatStructure(path, chunks)}},
 		}, nil
 	}
 }

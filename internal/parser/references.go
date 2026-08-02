@@ -6,15 +6,18 @@ import (
 	gts "github.com/odvcencio/gotreesitter"
 )
 
+// ReferenceKind represents the type of reference found in source code.
 type ReferenceKind string
 
+// Reference kind constants.
 const (
-	RefCall      ReferenceKind = "call"
-	RefImport    ReferenceKind = "import"
-	RefType      ReferenceKind = "type"
-	RefPackage   ReferenceKind = "package"
+	RefCall    ReferenceKind = "call"
+	RefImport  ReferenceKind = "import"
+	RefType    ReferenceKind = "type"
+	RefPackage ReferenceKind = "package"
 )
 
+// Reference represents a reference found in source code, such as a call, import, or type usage.
 type Reference struct {
 	Kind       ReferenceKind
 	Name       string
@@ -73,6 +76,7 @@ func extractTypeName(node *gts.Node, src []byte, lang *gts.Language) string {
 	return ""
 }
 
+// ExtractReferences walks the AST tree and extracts all references (calls, imports, types) found.
 func ExtractReferences(tree *gts.Tree, src []byte, lang *gts.Language, filePath string) []Reference {
 	root := tree.RootNode()
 	var refs []Reference
@@ -87,48 +91,14 @@ func ExtractReferences(tree *gts.Tree, src []byte, lang *gts.Language, filePath 
 		startLine := int(node.StartPoint().Row) + 1
 		endLine := int(node.EndPoint().Row) + 1
 
-		if strings.Contains(nodeType, "call_expression") || strings.Contains(nodeType, "call") {
-			name := extractCallName(node, src, lang)
-			if name != "" {
-				isExternal := strings.Contains(name, ".")
-				refs = append(refs, Reference{
-					Kind:       RefCall,
-					Name:       name,
-					FilePath:   filePath,
-					StartLine:  startLine,
-					EndLine:    endLine,
-					IsExternal: isExternal,
-				})
-			}
+		if ref, ok := tryExtractCallRef(node, nodeType, src, lang, filePath, startLine, endLine); ok {
+			refs = append(refs, ref)
 		}
-
-		if strings.Contains(nodeType, "import_declaration") || strings.Contains(nodeType, "import") {
-			path := extractImportPath(node, src, lang)
-			if path != "" {
-				isExternal := strings.Contains(path, ".")
-				refs = append(refs, Reference{
-					Kind:       RefImport,
-					Name:       path,
-					FilePath:   filePath,
-					StartLine:  startLine,
-					EndLine:    endLine,
-					IsExternal: isExternal,
-				})
-			}
+		if ref, ok := tryExtractImportRef(node, nodeType, src, lang, filePath, startLine, endLine); ok {
+			refs = append(refs, ref)
 		}
-
-		if strings.Contains(nodeType, "type_declaration") || strings.Contains(nodeType, "type_spec") {
-			name := extractTypeName(node, src, lang)
-			if name != "" {
-				refs = append(refs, Reference{
-					Kind:       RefType,
-					Name:       name,
-					FilePath:   filePath,
-					StartLine:  startLine,
-					EndLine:    endLine,
-					IsExternal: false,
-				})
-			}
+		if ref, ok := tryExtractTypeRef(node, nodeType, src, lang, filePath, startLine, endLine); ok {
+			refs = append(refs, ref)
 		}
 
 		for i := 0; i < node.ChildCount(); i++ {
@@ -140,6 +110,61 @@ func ExtractReferences(tree *gts.Tree, src []byte, lang *gts.Language, filePath 
 	return refs
 }
 
+func tryExtractCallRef(node *gts.Node, nodeType string, src []byte, lang *gts.Language, filePath string, startLine, endLine int) (Reference, bool) {
+	if !strings.Contains(nodeType, "call_expression") && !strings.Contains(nodeType, "call") {
+		return Reference{}, false
+	}
+	name := extractCallName(node, src, lang)
+	if name == "" {
+		return Reference{}, false
+	}
+	return Reference{
+		Kind:       RefCall,
+		Name:       name,
+		FilePath:   filePath,
+		StartLine:  startLine,
+		EndLine:    endLine,
+		IsExternal: strings.Contains(name, "."),
+	}, true
+}
+
+func tryExtractImportRef(node *gts.Node, nodeType string, src []byte, lang *gts.Language, filePath string, startLine, endLine int) (Reference, bool) {
+	if !strings.Contains(nodeType, "import_declaration") && !strings.Contains(nodeType, "import") {
+		return Reference{}, false
+	}
+	path := extractImportPath(node, src, lang)
+	if path == "" {
+		return Reference{}, false
+	}
+	return Reference{
+		Kind:       RefImport,
+		Name:       path,
+		FilePath:   filePath,
+		StartLine:  startLine,
+		EndLine:    endLine,
+		IsExternal: strings.Contains(path, "."),
+	}, true
+}
+
+func tryExtractTypeRef(node *gts.Node, nodeType string, src []byte, lang *gts.Language, filePath string, startLine, endLine int) (Reference, bool) {
+	if !strings.Contains(nodeType, "type_declaration") && !strings.Contains(nodeType, "type_spec") {
+		return Reference{}, false
+	}
+	name := extractTypeName(node, src, lang)
+	if name == "" {
+		return Reference{}, false
+	}
+	return Reference{
+		Kind:       RefType,
+		Name:       name,
+		FilePath:   filePath,
+		StartLine:  startLine,
+		EndLine:    endLine,
+		IsExternal: false,
+	}, true
+}
+
+// ExtractReferencesFromChunks extracts references from pre-parsed chunks of source code.
 func ExtractReferencesFromChunks(chunks []Chunk, src []byte, lang *gts.Language, filePath string) []Reference {
 	var refs []Reference
 

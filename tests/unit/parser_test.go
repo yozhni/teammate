@@ -41,7 +41,10 @@ func World() string {
 `)
 
 	p := parser.CreateParser()
-	tree, _ := p.Parse(src)
+	tree, err := p.Parse(src)
+	if err != nil {
+		t.Fatal(err)
+	}
 	chunks := parser.ExtractChunks(tree, src, p.Lang())
 
 	funcCount := 0
@@ -70,7 +73,10 @@ type Repository interface {
 `)
 
 	p := parser.CreateParser()
-	tree, _ := p.Parse(src)
+	tree, err := p.Parse(src)
+	if err != nil {
+		t.Fatal(err)
+	}
 	chunks := parser.ExtractChunks(tree, src, p.Lang())
 
 	typeCount := 0
@@ -99,7 +105,10 @@ func main() {
 `)
 
 	p := parser.CreateParser()
-	tree, _ := p.Parse(src)
+	tree, err := p.Parse(src)
+	if err != nil {
+		t.Fatal(err)
+	}
 	chunks := parser.ExtractChunks(tree, src, p.Lang())
 
 	importCount := 0
@@ -373,10 +382,10 @@ type User struct {
 	// Verify the chunk starts at the doc comment, not the func keyword
 	chunkText := string(src[funcChunk.StartByte:funcChunk.EndByte])
 	if !strings.Contains(chunkText, "// GetUser retrieves") {
-		t.Errorf("chunk should include doc comment, got: %s", chunkText[:100])
+		t.Errorf("chunk should include doc comment, got: %s", truncateForDisplay(chunkText, 100))
 	}
 	if !strings.Contains(chunkText, "func GetUser") {
-		t.Errorf("chunk should include function body, got: %s", chunkText[:100])
+		t.Errorf("chunk should include function body, got: %s", truncateForDisplay(chunkText, 100))
 	}
 
 	// Find the type chunk
@@ -393,6 +402,13 @@ type User struct {
 
 	typeText := string(src[typeChunk.StartByte:typeChunk.EndByte])
 	if !strings.Contains(typeText, "// User represents") {
-		t.Errorf("type chunk should include doc comment, got: %s", typeText[:100])
+		t.Errorf("type chunk should include doc comment, got: %s", truncateForDisplay(typeText, 100))
 	}
+}
+
+func truncateForDisplay(s string, maxLen int) string {
+	if len(s) <= maxLen {
+		return s
+	}
+	return s[:maxLen] + "..."
 }

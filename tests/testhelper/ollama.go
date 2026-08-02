@@ -23,21 +23,24 @@ func ollamaURL() string {
 	return cfg.LLM.OllamaURL
 }
 
+// OllamaInstalled reports whether the ollama binary is available on PATH.
 func OllamaInstalled() bool {
 	_, err := exec.LookPath("ollama")
 	return err == nil
 }
 
+// OllamaRunning reports whether an Ollama server is reachable.
 func OllamaRunning() bool {
 	client := &http.Client{Timeout: 1 * time.Second}
 	resp, err := client.Get(ollamaURL() + "/api/version")
 	if err != nil {
 		return false
 	}
-	resp.Body.Close()
+	resp.Body.Close() //nolint:errcheck // cleanup in test helper
 	return resp.StatusCode == 200
 }
 
+// StartOllama launches an Ollama server and waits until it is ready.
 func StartOllama(t *testing.T) {
 	t.Helper()
 
@@ -67,6 +70,7 @@ func StartOllama(t *testing.T) {
 	t.Fatal("Ollama did not start within 15 seconds")
 }
 
+// PullModel downloads the specified model from the Ollama registry.
 func PullModel(t *testing.T, model string) {
 	t.Helper()
 
@@ -81,6 +85,7 @@ func PullModel(t *testing.T, model string) {
 	t.Logf("Model pulled: %s", model)
 }
 
+// EnsureModel verifies the model is available and pulls it if missing.
 func EnsureModel(t *testing.T, model string) {
 	t.Helper()
 
@@ -93,7 +98,7 @@ func EnsureModel(t *testing.T, model string) {
 	if err != nil {
 		t.Fatalf("failed to check models: %v", err)
 	}
-	defer resp.Body.Close()
+	defer resp.Body.Close() //nolint:errcheck // cleanup in test helper
 
 	if resp.StatusCode == 200 {
 		return
@@ -102,6 +107,7 @@ func EnsureModel(t *testing.T, model string) {
 	PullModel(t, model)
 }
 
+// StopOllama terminates the running Ollama server process.
 func StopOllama(t *testing.T) {
 	t.Helper()
 
@@ -111,6 +117,8 @@ func StopOllama(t *testing.T) {
 
 	t.Log("Stopping Ollama...")
 	cmd := exec.Command("pkill", "ollama")
-	cmd.Run()
+	if err := cmd.Run(); err != nil {
+		t.Logf("warning: failed to stop ollama: %v", err)
+	}
 	time.Sleep(1 * time.Second)
 }

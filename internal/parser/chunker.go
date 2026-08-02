@@ -6,16 +6,19 @@ import (
 	gts "github.com/odvcencio/gotreesitter"
 )
 
+// ChunkType represents the type of code chunk extracted from the AST.
 type ChunkType string
 
+// Chunk type constants.
 const (
-	ChunkFunction  ChunkType = "function"
-	ChunkTypeDecl  ChunkType = "type"
-	ChunkImport    ChunkType = "import"
-	ChunkVariable  ChunkType = "variable"
-	ChunkConstant  ChunkType = "constant"
+	ChunkFunction ChunkType = "function"
+	ChunkTypeDecl ChunkType = "type"
+	ChunkImport   ChunkType = "import"
+	ChunkVariable ChunkType = "variable"
+	ChunkConstant ChunkType = "constant"
 )
 
+// Chunk represents a code chunk extracted from the AST with its type, name, and position.
 type Chunk struct {
 	Type      ChunkType
 	Name      string
@@ -26,19 +29,19 @@ type Chunk struct {
 }
 
 var chunkPatterns = map[string]ChunkType{
-	"function":       ChunkFunction,
-	"func":           ChunkFunction,
-	"method":         ChunkFunction,
-	"class":          ChunkTypeDecl,
-	"type":           ChunkTypeDecl,
-	"struct":         ChunkTypeDecl,
-	"interface":      ChunkTypeDecl,
-	"import":         ChunkImport,
+	"function":        ChunkFunction,
+	"func":            ChunkFunction,
+	"method":          ChunkFunction,
+	"class":           ChunkTypeDecl,
+	"type":            ChunkTypeDecl,
+	"struct":          ChunkTypeDecl,
+	"interface":       ChunkTypeDecl,
+	"import":          ChunkImport,
 	"use_declaration": ChunkImport,
-	"var":            ChunkVariable,
-	"let":            ChunkVariable,
-	"const":          ChunkVariable,
-	"assignment":     ChunkVariable,
+	"var":             ChunkVariable,
+	"let":             ChunkVariable,
+	"const":           ChunkVariable,
+	"assignment":      ChunkVariable,
 }
 
 func classifyNodeType(nodeType string) ChunkType {
@@ -51,6 +54,13 @@ func classifyNodeType(nodeType string) ChunkType {
 }
 
 func extractName(node *gts.Node, src []byte, lang *gts.Language) string {
+	if name := extractNameFromDirectChildren(node, src, lang); name != "" {
+		return name
+	}
+	return extractNameFromGrandchildren(node, src, lang)
+}
+
+func extractNameFromDirectChildren(node *gts.Node, src []byte, lang *gts.Language) string {
 	for i := 0; i < node.ChildCount(); i++ {
 		child := node.Child(i)
 		if child == nil {
@@ -61,6 +71,10 @@ func extractName(node *gts.Node, src []byte, lang *gts.Language) string {
 			return child.Text(src)
 		}
 	}
+	return ""
+}
+
+func extractNameFromGrandchildren(node *gts.Node, src []byte, lang *gts.Language) string {
 	for i := 0; i < node.ChildCount(); i++ {
 		child := node.Child(i)
 		if child == nil {
@@ -80,6 +94,7 @@ func extractName(node *gts.Node, src []byte, lang *gts.Language) string {
 	return ""
 }
 
+// ExtractChunks extracts code chunks from the AST tree, including doc comments where present.
 func ExtractChunks(tree *gts.Tree, src []byte, lang *gts.Language) []Chunk {
 	root := tree.RootNode()
 	var chunks []Chunk
@@ -93,22 +108,10 @@ func ExtractChunks(tree *gts.Tree, src []byte, lang *gts.Language) []Chunk {
 		chunkType := classifyNodeType(nodeType)
 
 		if chunkType != "" {
-			startByte := child.StartByte()
-			startRow := int(child.StartPoint().Row)
-
-			// Walk backward to collect doc comments
-			for j := i - 1; j >= 0; j-- {
-				prev := root.Child(j)
-				if prev == nil {
-					break
-				}
-				prevType := prev.Type(lang)
-				if prevType == "comment" || prevType == "line_comment" || prevType == "block_comment" || strings.Contains(prevType, "comment") {
-					startByte = prev.StartByte()
-					startRow = int(prev.StartPoint().Row)
-				} else {
-					break
-				}
+			startByte, startRow, found := collectDocComments(root, i, lang)
+			if !found {
+				startByte = child.StartByte()
+				startRow = int(child.StartPoint().Row)
 			}
 
 			chunks = append(chunks, Chunk{
@@ -123,4 +126,27 @@ func ExtractChunks(tree *gts.Tree, src []byte, lang *gts.Language) []Chunk {
 	}
 
 	return chunks
+}
+
+func collectDocComments(root *gts.Node, childIndex int, lang *gts.Language) (uint32, int, bool) {
+	startByte := uint32(0)
+	startRow := 0
+	found := false
+
+	for j := childIndex - 1; j >= 0; j-- {
+		prev := root.Child(j)
+		if prev == nil {
+			break
+		}
+		prevType := prev.Type(lang)
+		if prevType == "comment" || prevType == "line_comment" || prevType == "block_comment" || strings.Contains(prevType, "comment") {
+			startByte = prev.StartByte()
+			startRow = int(prev.StartPoint().Row)
+			found = true
+		} else {
+			break
+		}
+	}
+
+	return startByte, startRow, found
 }

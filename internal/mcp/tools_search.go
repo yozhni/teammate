@@ -7,6 +7,7 @@ import (
 
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/yozhni/teammate/internal/graph"
+	"github.com/yozhni/teammate/internal/index"
 )
 
 func searchTool() mcp.Tool {
@@ -58,6 +59,30 @@ func findDefinitionTool() mcp.Tool {
 	)
 }
 
+func formatGraphDefinitions(exact []*graph.Node) string {
+	if len(exact) == 0 {
+		return ""
+	}
+	var sb strings.Builder
+	sb.WriteString("Graph definitions:\n")
+	for _, n := range exact {
+		fmt.Fprintf(&sb, "- %s [%s] %s:%d-%d\n", n.Name, n.Kind, n.FilePath, n.StartLine, n.EndLine)
+	}
+	return sb.String()
+}
+
+func formatSearchResults(results []index.Result) string {
+	if len(results) == 0 {
+		return ""
+	}
+	var sb strings.Builder
+	sb.WriteString("Code search results:\n")
+	for _, r := range results {
+		fmt.Fprintf(&sb, "- %s:%d-%d [%s] %s\n", r.FilePath, r.LineStart, r.LineEnd, r.ChunkType, r.ChunkName)
+	}
+	return sb.String()
+}
+
 func handleFindDefinition(readyIdx *ReadyIndexer) func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		idx := readyIdx.Get()
@@ -70,12 +95,7 @@ func handleFindDefinition(readyIdx *ReadyIndexer) func(ctx context.Context, req 
 			return mcp.NewToolResultError(fmt.Sprintf("search nodes failed: %v", err)), nil
 		}
 
-		var exact []*graph.Node
-		for _, n := range allNodes {
-			if strings.EqualFold(n.Name, name) {
-				exact = append(exact, n)
-			}
-		}
+		exact := filterExactNodes(allNodes, name)
 
 		results, err := idx.Search(ctx, name, 5)
 		if err != nil {
@@ -83,20 +103,8 @@ func handleFindDefinition(readyIdx *ReadyIndexer) func(ctx context.Context, req 
 		}
 
 		var sb strings.Builder
-
-		if len(exact) > 0 {
-			sb.WriteString("Graph definitions:\n")
-			for _, n := range exact {
-				fmt.Fprintf(&sb, "- %s [%s] %s:%d-%d\n", n.Name, n.Kind, n.FilePath, n.StartLine, n.EndLine)
-			}
-		}
-
-		if len(results) > 0 {
-			sb.WriteString("Code search results:\n")
-			for _, r := range results {
-				fmt.Fprintf(&sb, "- %s:%d-%d [%s] %s\n", r.FilePath, r.LineStart, r.LineEnd, r.ChunkType, r.ChunkName)
-			}
-		}
+		sb.WriteString(formatGraphDefinitions(exact))
+		sb.WriteString(formatSearchResults(results))
 
 		if len(exact) == 0 && len(results) == 0 {
 			sb.WriteString("No definitions found.")
@@ -115,6 +123,40 @@ func findReferencesTool() mcp.Tool {
 	)
 }
 
+func collectGraphReferences(gq *graph.Query, nodes []*graph.Node, name string) string {
+	var callers []*graph.CallerResult
+	for _, n := range nodes {
+		nodeCallers, err := gq.FindCallers(n.ID)
+		if err != nil {
+			continue
+		}
+		callers = append(callers, nodeCallers...)
+	}
+
+	if len(callers) == 0 {
+		return ""
+	}
+
+	var sb strings.Builder
+	sb.WriteString("References:\n")
+	for _, c := range callers {
+		fmt.Fprintf(&sb, "- %s calls %s at %s\n", c.Caller.Name, name, c.CallSite)
+	}
+	return sb.String()
+}
+
+func formatCodeReferences(results []index.Result) string {
+	if len(results) == 0 {
+		return ""
+	}
+	var sb strings.Builder
+	sb.WriteString("Code search results:\n")
+	for _, r := range results {
+		fmt.Fprintf(&sb, "- %s:%d-%d [%s] %s\n", r.FilePath, r.LineStart, r.LineEnd, r.ChunkType, r.ChunkName)
+	}
+	return sb.String()
+}
+
 func handleFindReferences(readyIdx *ReadyIndexer) func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		idx := readyIdx.Get()
@@ -128,36 +170,14 @@ func handleFindReferences(readyIdx *ReadyIndexer) func(ctx context.Context, req 
 		}
 
 		var sb strings.Builder
-		found := false
-
-		for _, n := range nodes {
-			callers, err := gq.FindCallers(n.ID)
-			if err != nil {
-				continue
-			}
-			if len(callers) > 0 {
-				if !found {
-					sb.WriteString("References:\n")
-					found = true
-				}
-				for _, c := range callers {
-					fmt.Fprintf(&sb, "- %s calls %s at %s\n", c.Caller.Name, name, c.CallSite)
-				}
-			}
-		}
+		sb.WriteString(collectGraphReferences(gq, nodes, name))
 
 		codeResults, err := idx.Search(ctx, "calls "+name, 10)
-		if err == nil && len(codeResults) > 0 {
-			if !found {
-				sb.WriteString("Code search results:\n")
-				found = true
-			}
-			for _, r := range codeResults {
-				fmt.Fprintf(&sb, "- %s:%d-%d [%s] %s\n", r.FilePath, r.LineStart, r.LineEnd, r.ChunkType, r.ChunkName)
-			}
+		if err == nil {
+			sb.WriteString(formatCodeReferences(codeResults))
 		}
 
-		if !found {
+		if sb.Len() == 0 {
 			sb.WriteString("No references found.")
 		}
 

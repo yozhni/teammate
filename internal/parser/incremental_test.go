@@ -168,7 +168,7 @@ func TestCacheParseFileIncremental(t *testing.T) {
 
 	writeTestFile(t, path, src2)
 
-	tree2, _, ok := cache.Get(path)
+	_, _, ok := cache.Get(path)
 	if ok {
 		t.Error("cache should miss after file change")
 	}

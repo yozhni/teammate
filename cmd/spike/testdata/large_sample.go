@@ -15,11 +15,11 @@ import (
 )
 
 var (
-	ErrNotFound      = errors.New("not found")
-	ErrUnauthorized  = errors.New("unauthorized")
-	ErrForbidden     = errors.New("forbidden")
-	ErrInternal      = errors.New("internal error")
-	ErrValidation    = errors.New("validation failed")
+	ErrNotFound     = errors.New("not found")
+	ErrUnauthorized = errors.New("unauthorized")
+	ErrForbidden    = errors.New("forbidden")
+	ErrInternal     = errors.New("internal error")
+	ErrValidation   = errors.New("validation failed")
 )
 
 type Config struct {
@@ -71,8 +71,8 @@ type UserRepository interface {
 }
 
 type SQLUserRepository struct {
-	db     *sql.DB
-	mu     sync.RWMutex
+	db *sql.DB
+	mu sync.RWMutex
 }
 
 func NewSQLUserRepository(db *sql.DB) *SQLUserRepository {

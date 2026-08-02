@@ -39,7 +39,11 @@ func createWatchCmd() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("create indexer: %w", err)
 			}
-			defer idx.Close()
+			defer func() {
+				if closeErr := idx.Close(); closeErr != nil {
+					fmt.Fprintf(os.Stderr, "Warning: close indexer: %v\n", closeErr)
+				}
+			}()
 
 			absRoot, err := filepath.Abs(cleanPath)
 			if err != nil {

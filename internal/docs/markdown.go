@@ -17,17 +17,21 @@ func init() {
 // references from Markdown files using goldmark AST parser.
 type MarkdownCollector struct{}
 
-func (c *MarkdownCollector) Name() string       { return "markdown" }
+// Name returns the collector identifier for Markdown files.
+func (c *MarkdownCollector) Name() string { return "markdown" }
+
+// Extensions returns the file extensions handled by the Markdown collector.
 func (c *MarkdownCollector) Extensions() []string { return []string{".md"} }
 
 var mdParser = goldmark.New()
 
+// Collect extracts headings and code blocks from Markdown files.
 func (c *MarkdownCollector) Collect(path string, content []byte) ([]DocChunk, error) {
 	reader := text.NewReader(content)
 	doc := mdParser.Parser().Parse(reader)
 	var chunks []DocChunk
 
-	ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+	if err := ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil
 		}
@@ -53,7 +57,7 @@ func (c *MarkdownCollector) Collect(path string, content []byte) ([]DocChunk, er
 		case *ast.FencedCodeBlock:
 			lang := ""
 			if info := node.Info; info != nil {
-				lang = string(info.Text(content))
+				lang = string(info.Segment.Value(content))
 			}
 			code := extractCodeBlock(node, content)
 			startLine, endLine := getLineRange(node, content)
@@ -74,7 +78,9 @@ func (c *MarkdownCollector) Collect(path string, content []byte) ([]DocChunk, er
 		}
 
 		return ast.WalkContinue, nil
-	})
+	}); err != nil {
+		return nil, err
+	}
 
 	return chunks, nil
 }
@@ -83,7 +89,7 @@ func extractText(n ast.Node, source []byte) string {
 	var buf bytes.Buffer
 	for child := n.FirstChild(); child != nil; child = child.NextSibling() {
 		if textNode, ok := child.(*ast.Text); ok {
-			buf.Write(textNode.Text(source))
+			buf.Write(textNode.Segment.Value(source))
 		}
 	}
 	return strings.TrimSpace(buf.String())

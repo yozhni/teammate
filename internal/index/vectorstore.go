@@ -9,6 +9,7 @@ import (
 	"github.com/philippgille/chromem-go"
 )
 
+// Result represents a single search result returned from the vector or BM25 index.
 type Result struct {
 	ID        string
 	Score     float64
@@ -20,6 +21,7 @@ type Result struct {
 	Snippet   string
 }
 
+// VectorStore defines the interface for a vector similarity search backend.
 type VectorStore interface {
 	Add(ctx context.Context, ids []string, embeddings [][]float32, metadocs []map[string]string) error
 	Query(ctx context.Context, embedding []float32, topK int) ([]Result, error)
@@ -28,12 +30,13 @@ type VectorStore interface {
 	Load(path string) error
 }
 
+// ChromemStore implements VectorStore using the chromem-go in-memory database.
 type ChromemStore struct {
 	coll *chromem.Collection
 	db   *chromem.DB
-	path string
 }
 
+// CreateChromemStore creates a new ChromemStore backed by an in-memory collection.
 func CreateChromemStore() (*ChromemStore, error) {
 	db := chromem.NewDB()
 	coll, err := db.CreateCollection("teammate", nil, nil)
@@ -43,10 +46,12 @@ func CreateChromemStore() (*ChromemStore, error) {
 	return &ChromemStore{coll: coll, db: db}, nil
 }
 
+// Add inserts embeddings with their metadata into the vector store.
 func (s *ChromemStore) Add(ctx context.Context, ids []string, embeddings [][]float32, metadocs []map[string]string) error {
 	return s.coll.Add(ctx, ids, embeddings, metadocs, nil)
 }
 
+// Query searches the vector store for the topK most similar embeddings.
 func (s *ChromemStore) Query(ctx context.Context, embedding []float32, topK int) ([]Result, error) {
 	res, err := s.coll.QueryEmbedding(ctx, embedding, topK, nil, nil)
 	if err != nil {
@@ -69,10 +74,12 @@ func (s *ChromemStore) Query(ctx context.Context, embedding []float32, topK int)
 	return results, nil
 }
 
+// Count returns the total number of embeddings stored in the collection.
 func (s *ChromemStore) Count() int {
 	return s.coll.Count()
 }
 
+// Save exports the vector store to the given file path.
 func (s *ChromemStore) Save(path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return fmt.Errorf("create dir: %w", err)
@@ -80,6 +87,7 @@ func (s *ChromemStore) Save(path string) error {
 	return s.db.ExportToFile(path, false, "")
 }
 
+// Load imports the vector store from the given file path if it exists.
 func (s *ChromemStore) Load(path string) error {
 	if _, err := os.Stat(path); os.IsNotExist(err) {
 		return nil

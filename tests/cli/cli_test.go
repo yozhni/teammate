@@ -322,10 +322,12 @@ func TestWatchCommand(t *testing.T) {
 
 	time.Sleep(500 * time.Millisecond)
 
-	os.WriteFile(filepath.Join(dir, "new.go"), []byte("package main"), 0644)
+	if err := os.WriteFile(filepath.Join(dir, "new.go"), []byte("package main"), 0644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
 
 	time.Sleep(1000 * time.Millisecond)
 
-	cmd.Process.Signal(os.Interrupt)
-	cmd.Wait()
+	cmd.Process.Signal(os.Interrupt) // may fail if process already exited from context timeout
+	cmd.Wait()                       //nolint:errcheck // process exits with error from interrupt/timeout
 }

@@ -46,12 +46,12 @@ func TestDebounceGroupsEvents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer w.watcher.Close()
+	defer w.watcher.Close() //nolint:errcheck
 
 	var (
 		mu      sync.Mutex
 		count   int
-		handler = func(path string) {
+		handler = func(_ string) {
 			mu.Lock()
 			count++
 			mu.Unlock()
@@ -61,12 +61,14 @@ func TestDebounceGroupsEvents(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
-	go w.Watch(ctx, handler)
+	go func() { w.Watch(ctx, handler) }() //nolint:errcheck // fire-and-forget goroutine
 
 	time.Sleep(50 * time.Millisecond)
 
 	for i := 0; i < 5; i++ {
-		os.WriteFile(filepath.Join(dir, "test.go"), []byte("package main"), 0644)
+		if err := os.WriteFile(filepath.Join(dir, "test.go"), []byte("package main"), 0644); err != nil {
+			t.Fatal(err)
+		}
 		time.Sleep(20 * time.Millisecond)
 	}
 
@@ -86,12 +88,12 @@ func TestDebounceResetsTimer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer w.watcher.Close()
+	defer w.watcher.Close() //nolint:errcheck
 
 	var (
 		mu      sync.Mutex
 		count   int
-		handler = func(path string) {
+		handler = func(_ string) {
 			mu.Lock()
 			count++
 			mu.Unlock()
@@ -101,14 +103,18 @@ func TestDebounceResetsTimer(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
-	go w.Watch(ctx, handler)
+	go func() { w.Watch(ctx, handler) }() //nolint:errcheck // fire-and-forget goroutine
 
 	time.Sleep(50 * time.Millisecond)
 
-	os.WriteFile(filepath.Join(dir, "test.go"), []byte("package main"), 0644)
+	if err := os.WriteFile(filepath.Join(dir, "test.go"), []byte("package main"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	time.Sleep(80 * time.Millisecond)
 
-	os.WriteFile(filepath.Join(dir, "test.go"), []byte("package main\n// updated"), 0644)
+	if err := os.WriteFile(filepath.Join(dir, "test.go"), []byte("package main\n// updated"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	time.Sleep(300 * time.Millisecond)
 
 	mu.Lock()
@@ -122,21 +128,25 @@ func TestExcludedDirsIgnored(t *testing.T) {
 	dir := t.TempDir()
 
 	gitDir := filepath.Join(dir, ".git")
-	os.Mkdir(gitDir, 0755)
+	if err := os.Mkdir(gitDir, 0755); err != nil {
+		t.Fatal(err)
+	}
 
 	vendorDir := filepath.Join(dir, "vendor")
-	os.Mkdir(vendorDir, 0755)
+	if err := os.Mkdir(vendorDir, 0755); err != nil {
+		t.Fatal(err)
+	}
 
 	w, err := CreateWatcher(dir, 50*time.Millisecond)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer w.watcher.Close()
+	defer w.watcher.Close() //nolint:errcheck
 
 	var (
 		mu      sync.Mutex
 		count   int
-		handler = func(path string) {
+		handler = func(_ string) {
 			mu.Lock()
 			count++
 			mu.Unlock()
@@ -146,12 +156,16 @@ func TestExcludedDirsIgnored(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
-	go w.Watch(ctx, handler)
+	go func() { w.Watch(ctx, handler) }() //nolint:errcheck // fire-and-forget goroutine
 
 	time.Sleep(50 * time.Millisecond)
 
-	os.WriteFile(filepath.Join(gitDir, "config.go"), []byte("package git"), 0644)
-	os.WriteFile(filepath.Join(vendorDir, "lib.go"), []byte("package vendor"), 0644)
+	if err := os.WriteFile(filepath.Join(gitDir, "config.go"), []byte("package git"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(vendorDir, "lib.go"), []byte("package vendor"), 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	time.Sleep(200 * time.Millisecond)
 
@@ -169,7 +183,7 @@ func TestContextCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer w.watcher.Close()
+	defer w.watcher.Close() //nolint:errcheck
 
 	handler := func(path string) {}
 
@@ -201,14 +215,14 @@ func TestSupportedExtensions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer w.watcher.Close()
+	defer w.watcher.Close() //nolint:errcheck
 
 	var (
 		mu      sync.Mutex
-		paths   []string
-		handler = func(path string) {
+		count   int
+		handler = func(_ string) {
 			mu.Lock()
-			paths = append(paths, path)
+			count++
 			mu.Unlock()
 		}
 	)
@@ -216,20 +230,28 @@ func TestSupportedExtensions(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
-	go w.Watch(ctx, handler)
+	go func() { w.Watch(ctx, handler) }() //nolint:errcheck // fire-and-forget goroutine
 
 	time.Sleep(50 * time.Millisecond)
 
-	os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main"), 0644)
-	os.WriteFile(filepath.Join(dir, "script.py"), []byte("print('hello')"), 0644)
-	os.WriteFile(filepath.Join(dir, "app.js"), []byte("console.log('hello')"), 0644)
-	os.WriteFile(filepath.Join(dir, "readme.txt"), []byte("# Hello"), 0644)
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "script.py"), []byte("print('hello')"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "app.js"), []byte("console.log('hello')"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "readme.txt"), []byte("# Hello"), 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	time.Sleep(200 * time.Millisecond)
 
 	mu.Lock()
-	if len(paths) != 3 {
-		t.Errorf("expected 3 handler calls for supported extensions, got %d", len(paths))
+	if count != 3 {
+		t.Errorf("expected 3 handler calls for supported extensions, got %d", count)
 	}
 	mu.Unlock()
 }

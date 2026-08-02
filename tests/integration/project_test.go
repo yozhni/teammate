@@ -32,7 +32,7 @@ func TestParseRealProject(t *testing.T) {
 			var slowest time.Duration
 			var slowestFile string
 
-			filepath.Walk(projectDir, func(path string, info os.FileInfo, err error) error {
+			if err := filepath.Walk(projectDir, func(path string, info os.FileInfo, err error) error {
 				if err != nil || info.IsDir() {
 					return nil
 				}
@@ -65,7 +65,9 @@ func TestParseRealProject(t *testing.T) {
 				}
 
 				return nil
-			})
+			}); err != nil {
+				t.Errorf("walk %s: %v", projectDir, err)
+			}
 
 			if fileCount == 0 {
 				t.Log("no files found")
@@ -96,7 +98,7 @@ func TestCacheIncrementalOnRealProject(t *testing.T) {
 	var firstPassTime time.Duration
 	fileCount := 0
 
-	filepath.Walk(projectDir, func(path string, info os.FileInfo, err error) error {
+	if err := filepath.Walk(projectDir, func(path string, info os.FileInfo, err error) error {
 		if err != nil || info.IsDir() {
 			return nil
 		}
@@ -119,14 +121,16 @@ func TestCacheIncrementalOnRealProject(t *testing.T) {
 		firstPassTime += elapsed
 		fileCount++
 		return nil
-	})
+	}); err != nil {
+		t.Errorf("walk %s: %v", projectDir, err)
+	}
 
 	t.Logf("First pass: %d files, %v total, %v avg", fileCount, firstPassTime, firstPassTime/time.Duration(fileCount))
 
 	// Second pass: should use cache
 	var secondPassTime time.Duration
 
-	filepath.Walk(projectDir, func(path string, info os.FileInfo, err error) error {
+	if err := filepath.Walk(projectDir, func(path string, info os.FileInfo, err error) error {
 		if err != nil || info.IsDir() {
 			return nil
 		}
@@ -145,7 +149,9 @@ func TestCacheIncrementalOnRealProject(t *testing.T) {
 			secondPassTime += elapsed
 		}
 		return nil
-	})
+	}); err != nil {
+		t.Errorf("walk %s: %v", projectDir, err)
+	}
 
 	t.Logf("Second pass (cached): %d files, %v total, %v avg", fileCount, secondPassTime, secondPassTime/time.Duration(fileCount))
 

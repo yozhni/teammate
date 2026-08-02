@@ -42,7 +42,7 @@ func TestOllamaEmbedder_Embed(t *testing.T) {
 			},
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(resp)
+		json.NewEncoder(w).Encode(resp) //nolint:errcheck // best-effort test handler
 	}))
 	defer server.Close()
 

@@ -15,7 +15,7 @@ func TestBuilderBuildFromChunks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
 	}
-	defer store.Close()
+	defer store.Close() //nolint:errcheck
 
 	builder := CreateBuilder(store)
 
@@ -29,7 +29,10 @@ func TestBuilderBuildFromChunks(t *testing.T) {
 		t.Fatalf("BuildFromChunks failed: %v", err)
 	}
 
-	stats, _ := store.GetStats()
+	stats, err := store.GetStats()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if stats.NodeCount != 2 {
 		t.Errorf("expected 2 nodes, got %d", stats.NodeCount)
 	}
@@ -43,7 +46,7 @@ func TestBuilderBuildFromReferences(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
 	}
-	defer store.Close()
+	defer store.Close() //nolint:errcheck
 
 	builder := CreateBuilder(store)
 
@@ -61,7 +64,10 @@ func TestBuilderBuildFromReferences(t *testing.T) {
 		t.Fatalf("BuildFromReferences failed: %v", err)
 	}
 
-	stats, _ := store.GetStats()
+	stats, err := store.GetStats()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if stats.NodeCount < 2 {
 		t.Errorf("expected at least 2 nodes, got %d", stats.NodeCount)
 	}
@@ -78,20 +84,25 @@ func TestQueryFindCallers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
 	}
-	defer store.Close()
+	defer store.Close() //nolint:errcheck
 
-	builder := CreateBuilder(store)
 	query := CreateQuery(store)
 
 	node1 := &Node{Name: "caller", Kind: NodeFunction, FilePath: "a.go", StartLine: 1, EndLine: 10}
 	node2 := &Node{Name: "callee", Kind: NodeFunction, FilePath: "b.go", StartLine: 1, EndLine: 10}
 
-	id1, _ := store.UpsertNode(node1)
-	id2, _ := store.UpsertNode(node2)
+	id1, err := store.UpsertNode(node1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id2, err := store.UpsertNode(node2)
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	store.UpsertEdge(&Edge{SourceID: id1, TargetID: id2, Kind: EdgeCalls, FilePath: "a.go", LineNumber: 5})
-
-	_ = builder
+	if _, err := store.UpsertEdge(&Edge{SourceID: id1, TargetID: id2, Kind: EdgeCalls, FilePath: "a.go", LineNumber: 5}); err != nil {
+		t.Fatal(err)
+	}
 
 	callers, err := query.FindCallers(id2)
 	if err != nil {
@@ -115,20 +126,25 @@ func TestQueryFindCallees(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
 	}
-	defer store.Close()
+	defer store.Close() //nolint:errcheck
 
-	builder := CreateBuilder(store)
 	query := CreateQuery(store)
 
 	node1 := &Node{Name: "caller", Kind: NodeFunction, FilePath: "a.go", StartLine: 1, EndLine: 10}
 	node2 := &Node{Name: "callee", Kind: NodeFunction, FilePath: "b.go", StartLine: 1, EndLine: 10}
 
-	id1, _ := store.UpsertNode(node1)
-	id2, _ := store.UpsertNode(node2)
+	id1, err := store.UpsertNode(node1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id2, err := store.UpsertNode(node2)
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	store.UpsertEdge(&Edge{SourceID: id1, TargetID: id2, Kind: EdgeCalls, FilePath: "a.go", LineNumber: 5})
-
-	_ = builder
+	if _, err := store.UpsertEdge(&Edge{SourceID: id1, TargetID: id2, Kind: EdgeCalls, FilePath: "a.go", LineNumber: 5}); err != nil {
+		t.Fatal(err)
+	}
 
 	callees, err := query.FindCallees(id1)
 	if err != nil {
@@ -152,7 +168,7 @@ func TestQuerySearchNodes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
 	}
-	defer store.Close()
+	defer store.Close() //nolint:errcheck
 
 	builder := CreateBuilder(store)
 	query := CreateQuery(store)
@@ -186,23 +202,33 @@ func TestQueryGetNodeContext(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
 	}
-	defer store.Close()
+	defer store.Close() //nolint:errcheck
 
-	builder := CreateBuilder(store)
 	query := CreateQuery(store)
 
 	node1 := &Node{Name: "caller", Kind: NodeFunction, FilePath: "a.go", StartLine: 1, EndLine: 10}
 	node2 := &Node{Name: "callee", Kind: NodeFunction, FilePath: "b.go", StartLine: 1, EndLine: 10}
 	node3 := &Node{Name: "other", Kind: NodeFunction, FilePath: "c.go", StartLine: 1, EndLine: 10}
 
-	id1, _ := store.UpsertNode(node1)
-	id2, _ := store.UpsertNode(node2)
-	id3, _ := store.UpsertNode(node3)
+	id1, err := store.UpsertNode(node1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id2, err := store.UpsertNode(node2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id3, err := store.UpsertNode(node3)
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	store.UpsertEdge(&Edge{SourceID: id1, TargetID: id2, Kind: EdgeCalls, FilePath: "a.go", LineNumber: 5})
-	store.UpsertEdge(&Edge{SourceID: id3, TargetID: id2, Kind: EdgeCalls, FilePath: "c.go", LineNumber: 10})
-
-	_ = builder
+	if _, err := store.UpsertEdge(&Edge{SourceID: id1, TargetID: id2, Kind: EdgeCalls, FilePath: "a.go", LineNumber: 5}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.UpsertEdge(&Edge{SourceID: id3, TargetID: id2, Kind: EdgeCalls, FilePath: "c.go", LineNumber: 10}); err != nil {
+		t.Fatal(err)
+	}
 
 	context, err := query.GetNodeContext(id2)
 	if err != nil {
@@ -228,15 +254,26 @@ func TestBuilder_BuildFromChunks_CreatesCorrectNodeTypes(t *testing.T) {
 		{Type: parser.ChunkImport, Name: "fmt", StartRow: 1, EndRow: 1},
 	}
 
-	builder.BuildFromChunks(chunks, "auth/login.go", "auth")
+	if err := builder.BuildFromChunks(chunks, "auth/login.go", "auth"); err != nil {
+		t.Fatal(err)
+	}
 
-	loginNodes, _ := store.FindNodesByName("Login")
+	loginNodes, err := store.FindNodesByName("Login")
+	if err != nil {
+		t.Fatal(err)
+	}
 	assertNodeKind(t, loginNodes, NodeFunction)
 
-	userNodes, _ := store.FindNodesByName("User")
+	userNodes, err := store.FindNodesByName("User")
+	if err != nil {
+		t.Fatal(err)
+	}
 	assertNodeKind(t, userNodes, NodeType)
 
-	fmtNodes, _ := store.FindNodesByName("fmt")
+	fmtNodes, err := store.FindNodesByName("fmt")
+	if err != nil {
+		t.Fatal(err)
+	}
 	assertNodeKind(t, fmtNodes, NodeImport)
 }
 
@@ -254,14 +291,22 @@ func TestBuilder_BuildFromReferences_LinksCallersCorrectly(t *testing.T) {
 		{Kind: parser.RefCall, Name: "Login", FilePath: "main.go", StartLine: 25},
 	}
 
-	builder.BuildFromReferences(refs, "main.go", chunks)
+	if err := builder.BuildFromReferences(refs, "main.go", chunks); err != nil {
+		t.Fatal(err)
+	}
 
-	loginNodes, _ := store.FindNodesByName("Login")
+	loginNodes, err := store.FindNodesByName("Login")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(loginNodes) == 0 {
 		t.Fatal("Login node not found")
 	}
 
-	callers, _ := query.FindCallers(loginNodes[0].ID)
+	callers, err := query.FindCallers(loginNodes[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(callers) != 1 {
 		t.Errorf("expected 1 caller (same file), got %d", len(callers))
 	}
@@ -284,9 +329,14 @@ func TestBuilder_BuildFromReferences_DistinguishesInternalExternal(t *testing.T)
 		{Kind: parser.RefCall, Name: "fmt.Println", FilePath: "main.go", StartLine: 6, IsExternal: true},
 	}
 
-	builder.BuildFromReferences(refs, "main.go", chunks)
+	if err := builder.BuildFromReferences(refs, "main.go", chunks); err != nil {
+		t.Fatal(err)
+	}
 
-	helperNodes, _ := store.FindNodesByName("helper")
+	helperNodes, err := store.FindNodesByName("helper")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(helperNodes) == 0 {
 		t.Fatal("helper node not found")
 	}
@@ -294,7 +344,10 @@ func TestBuilder_BuildFromReferences_DistinguishesInternalExternal(t *testing.T)
 		t.Error("expected helper to be internal")
 	}
 
-	fmtNodes, _ := store.FindNodesByName("fmt.Println")
+	fmtNodes, err := store.FindNodesByName("fmt.Println")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(fmtNodes) == 0 {
 		t.Fatal("fmt.Println node not found")
 	}
@@ -322,27 +375,42 @@ func TestBuilder_BuildFromFile_IntegratesChunksAndRefs(t *testing.T) {
 		t.Fatalf("BuildFromFile failed: %v", err)
 	}
 
-	stats, _ := store.GetStats()
+	stats, err := store.GetStats()
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Logf("Stats: nodes=%d, edges=%d", stats.NodeCount, stats.EdgeCount)
 
-	allNodes, _ := store.FindNodesByName("Login")
+	allNodes, err := store.FindNodesByName("Login")
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Logf("Login nodes: %d", len(allNodes))
 	for _, n := range allNodes {
 		t.Logf("  Login node: name=%s kind=%s file=%s start=%d end=%d", n.Name, n.Kind, n.FilePath, n.StartLine, n.EndLine)
 	}
 
-	allNodes, _ = store.FindNodesByName("Helper")
+	allNodes, err = store.FindNodesByName("Helper")
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Logf("Helper nodes: %d", len(allNodes))
 	for _, n := range allNodes {
 		t.Logf("  Helper node: name=%s kind=%s file=%s start=%d end=%d", n.Name, n.Kind, n.FilePath, n.StartLine, n.EndLine)
 	}
 
-	helperNodes, _ := store.FindNodesByName("Helper")
+	helperNodes, err := store.FindNodesByName("Helper")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(helperNodes) == 0 {
 		t.Fatal("Helper node not found")
 	}
 
-	callers, _ := query.FindCallers(helperNodes[0].ID)
+	callers, err := query.FindCallers(helperNodes[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Logf("Helper callers: %d", len(callers))
 	if len(callers) == 0 {
 		t.Error("expected Helper to have callers")

@@ -15,18 +15,25 @@ func init() {
 // OpenAPI/Swagger and GraphQL schema files.
 type OpenAPICollector struct{}
 
-func (c *OpenAPICollector) Name() string       { return "openapi" }
-func (c *OpenAPICollector) Extensions() []string { return []string{".yaml", ".yml", ".json", ".graphql", ".gql"} }
+// Name returns the collector identifier for OpenAPI files.
+func (c *OpenAPICollector) Name() string { return "openapi" }
 
+// Extensions returns the file extensions handled by the OpenAPI collector.
+func (c *OpenAPICollector) Extensions() []string {
+	return []string{".yaml", ".yml", ".json", ".graphql", ".gql"}
+}
+
+// Collect extracts API endpoints and schemas from OpenAPI and GraphQL files.
 func (c *OpenAPICollector) Collect(path string, content []byte) ([]DocChunk, error) {
 	base := strings.ToLower(strings.TrimSuffix(path, getExt(path)))
 	ext := strings.ToLower(strings.TrimPrefix(getExt(path), "."))
 
-	if strings.Contains(base, "openapi") || strings.Contains(base, "swagger") {
+	switch {
+	case strings.Contains(base, "openapi") || strings.Contains(base, "swagger"):
 		return c.collectOpenAPIYAML(path, content)
-	} else if ext == "json" && strings.Contains(string(content), "openapi") {
+	case ext == "json" && strings.Contains(string(content), "openapi"):
 		return c.collectOpenAPIJSON(path, content)
-	} else if ext == "graphql" || ext == "gql" {
+	case ext == "graphql" || ext == "gql":
 		return c.collectGraphQL(path, content)
 	}
 
@@ -147,55 +154,77 @@ func (c *OpenAPICollector) collectOpenAPIJSON(path string, content []byte) ([]Do
 		return nil, nil
 	}
 
-	var chunks []DocChunk
-
-	if paths, ok := doc["paths"].(map[string]interface{}); ok {
-		for apiPath, methods := range paths {
-			if methodMap, ok := methods.(map[string]interface{}); ok {
-				for method := range methodMap {
-					if !isHTTPMethod(strings.ToUpper(method)) {
-						continue
-					}
-					chunks = append(chunks, DocChunk{
-						Source:    path,
-						ChunkType: "doc_api",
-						Name:      strings.ToUpper(method) + " " + apiPath,
-						Content:   strings.ToUpper(method) + " " + apiPath,
-						LineStart: 0,
-						LineEnd:   0,
-						Metadata: map[string]string{
-							"api_type": "endpoint",
-							"method":   strings.ToUpper(method),
-							"path":     apiPath,
-						},
-					})
-				}
-			}
-		}
-	}
-
-	// Extract schemas from components/definitions
-	for _, schemasKey := range []string{"components", "definitions"} {
-		if schemas, ok := doc[schemasKey].(map[string]interface{}); ok {
-			if props, ok := schemas["schemas"].(map[string]interface{}); ok {
-				for schemaName := range props {
-					chunks = append(chunks, DocChunk{
-						Source:    path,
-						ChunkType: "doc_api",
-						Name:      schemaName,
-						Content:   schemaName,
-						LineStart: 0,
-						LineEnd:   0,
-						Metadata: map[string]string{
-							"api_type": "schema",
-						},
-					})
-				}
-			}
-		}
-	}
+	chunks := make([]DocChunk, 0, 8)
+	chunks = append(chunks, c.extractJSONEndpoints(path, doc)...)
+	chunks = append(chunks, c.extractJSONSchemas(path, doc)...)
 
 	return chunks, nil
+}
+
+func (c *OpenAPICollector) extractJSONEndpoints(path string, doc map[string]interface{}) []DocChunk {
+	var chunks []DocChunk
+
+	paths, ok := doc["paths"].(map[string]interface{})
+	if !ok {
+		return chunks
+	}
+
+	for apiPath, methods := range paths {
+		methodMap, ok := methods.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		for method := range methodMap {
+			if !isHTTPMethod(strings.ToUpper(method)) {
+				continue
+			}
+			chunks = append(chunks, DocChunk{
+				Source:    path,
+				ChunkType: "doc_api",
+				Name:      strings.ToUpper(method) + " " + apiPath,
+				Content:   strings.ToUpper(method) + " " + apiPath,
+				LineStart: 0,
+				LineEnd:   0,
+				Metadata: map[string]string{
+					"api_type": "endpoint",
+					"method":   strings.ToUpper(method),
+					"path":     apiPath,
+				},
+			})
+		}
+	}
+
+	return chunks
+}
+
+func (c *OpenAPICollector) extractJSONSchemas(path string, doc map[string]interface{}) []DocChunk {
+	var chunks []DocChunk
+
+	for _, schemasKey := range []string{"components", "definitions"} {
+		schemas, ok := doc[schemasKey].(map[string]interface{})
+		if !ok {
+			continue
+		}
+		props, ok := schemas["schemas"].(map[string]interface{})
+		if !ok {
+			continue
+		}
+		for schemaName := range props {
+			chunks = append(chunks, DocChunk{
+				Source:    path,
+				ChunkType: "doc_api",
+				Name:      schemaName,
+				Content:   schemaName,
+				LineStart: 0,
+				LineEnd:   0,
+				Metadata: map[string]string{
+					"api_type": "schema",
+				},
+			})
+		}
+	}
+
+	return chunks
 }
 
 func (c *OpenAPICollector) collectGraphQL(path string, content []byte) ([]DocChunk, error) {
@@ -206,19 +235,7 @@ func (c *OpenAPICollector) collectGraphQL(path string, content []byte) ([]DocChu
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "type ") && strings.HasSuffix(trimmed, "{") {
 			typeName := strings.TrimSuffix(strings.TrimPrefix(trimmed, "type "), " {")
-			endLine := i + 1
-			var fields []string
-
-			for j := i + 1; j < len(lines); j++ {
-				if strings.TrimSpace(lines[j]) == "}" {
-					endLine = j + 1
-					break
-				}
-				fieldLine := strings.TrimSpace(lines[j])
-				if fieldLine != "" && !strings.HasPrefix(fieldLine, "#") {
-					fields = append(fields, fieldLine)
-				}
-			}
+			endLine, fields := c.parseGraphQLTypeBlock(lines, i+1)
 
 			chunks = append(chunks, DocChunk{
 				Source:    path,
@@ -235,6 +252,24 @@ func (c *OpenAPICollector) collectGraphQL(path string, content []byte) ([]DocChu
 	}
 
 	return chunks, nil
+}
+
+func (c *OpenAPICollector) parseGraphQLTypeBlock(lines []string, startIdx int) (int, []string) {
+	endLine := startIdx + 1
+	var fields []string
+
+	for j := startIdx; j < len(lines); j++ {
+		if strings.TrimSpace(lines[j]) == "}" {
+			endLine = j + 1
+			break
+		}
+		fieldLine := strings.TrimSpace(lines[j])
+		if fieldLine != "" && !strings.HasPrefix(fieldLine, "#") {
+			fields = append(fields, fieldLine)
+		}
+	}
+
+	return endLine, fields
 }
 
 func isHTTPMethod(method string) bool {

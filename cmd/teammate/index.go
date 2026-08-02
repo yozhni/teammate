@@ -1,14 +1,67 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 
 	"github.com/spf13/cobra"
+	"github.com/yozhni/teammate/internal/config"
 	"github.com/yozhni/teammate/internal/index"
 	"github.com/yozhni/teammate/internal/parser"
 )
+
+func resolveIndexPath(root string, withBackup bool) (string, *config.Config, error) {
+	cleanPath, err := parser.ValidatePath(root)
+	if err != nil {
+		return "", nil, fmt.Errorf("invalid path: %w", err)
+	}
+
+	cfg, err := loadConfig()
+	if err != nil {
+		return "", nil, fmt.Errorf("load config: %w", err)
+	}
+
+	absRoot, err := filepath.Abs(cleanPath)
+	if err != nil {
+		return "", nil, fmt.Errorf("resolve path: %w", err)
+	}
+
+	cfg.Indexing.IndexPath = filepath.Join(absRoot, cfg.Indexing.IndexPath)
+	if withBackup {
+		cfg.Indexing.BackupPath = filepath.Join(absRoot, cfg.Indexing.BackupPath)
+	}
+	return absRoot, cfg, nil
+}
+
+func runIndexProject(ctx context.Context, idx *index.Indexer, absRoot string) error {
+	fmt.Fprintf(os.Stderr, "Indexing %s...\n", absRoot)
+
+	stats, err := idx.IndexProject(ctx, absRoot)
+	if err != nil {
+		return fmt.Errorf("index project: %w", err)
+	}
+
+	if err := idx.Save(); err != nil {
+		return fmt.Errorf("save index: %w", err)
+	}
+
+	printIndexStats(stats)
+	return nil
+}
+
+func printIndexStats(stats *index.IndexStats) {
+	fmt.Fprintf(os.Stderr, "Indexed %d files, %d chunks in %s\n",
+		stats.Files, stats.Chunks, stats.Duration.Round(1e6))
+
+	if len(stats.Errors) > 0 {
+		fmt.Fprintf(os.Stderr, "Warnings: %d files had errors\n", len(stats.Errors))
+		for _, e := range stats.Errors {
+			fmt.Fprintf(os.Stderr, "  %s\n", e)
+		}
+	}
+}
 
 func createIndexCmd() *cobra.Command {
 	return &cobra.Command{
@@ -21,52 +74,18 @@ func createIndexCmd() *cobra.Command {
 				root = args[0]
 			}
 
-			cleanPath, err := parser.ValidatePath(root)
+			absRoot, cfg, err := resolveIndexPath(root, true)
 			if err != nil {
-				return fmt.Errorf("invalid path: %w", err)
+				return err
 			}
-
-			cfg, err := loadConfig()
-			if err != nil {
-				return fmt.Errorf("load config: %w", err)
-			}
-
-			absRoot, err := filepath.Abs(cleanPath)
-			if err != nil {
-				return fmt.Errorf("resolve path: %w", err)
-			}
-
-			cfg.Indexing.IndexPath = filepath.Join(absRoot, cfg.Indexing.IndexPath)
-			cfg.Indexing.BackupPath = filepath.Join(absRoot, cfg.Indexing.BackupPath)
 
 			idx, err := index.CreateIndexer(cfg)
 			if err != nil {
 				return fmt.Errorf("create indexer: %w", err)
 			}
-			defer idx.Close()
+			defer index.CloseIndex(idx)
 
-			fmt.Fprintf(os.Stderr, "Indexing %s...\n", absRoot)
-
-			stats, err := idx.IndexProject(cmd.Context(), absRoot)
-			if err != nil {
-				return fmt.Errorf("index project: %w", err)
-			}
-
-			if err := idx.Save(); err != nil {
-				return fmt.Errorf("save index: %w", err)
-			}
-
-			fmt.Fprintf(os.Stderr, "Indexed %d files, %d chunks in %s\n",
-				stats.Files, stats.Chunks, stats.Duration.Round(1e6))
-
-			if len(stats.Errors) > 0 {
-				fmt.Fprintf(os.Stderr, "Warnings: %d files had errors\n", len(stats.Errors))
-				for _, e := range stats.Errors {
-					fmt.Fprintf(os.Stderr, "  %s\n", e)
-				}
-			}
-
-			return nil
+			return runIndexProject(cmd.Context(), idx, absRoot)
 		},
 	}
 }

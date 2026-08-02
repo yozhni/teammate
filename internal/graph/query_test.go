@@ -10,15 +10,33 @@ func TestQuery_FindCallers_MultipleCallersSameFunction(t *testing.T) {
 	store := createTestStore(t)
 	query := CreateQuery(store)
 
-	loginID, _ := store.UpsertNode(&Node{Name: "Login", Kind: NodeFunction, FilePath: "auth/login.go", StartLine: 5})
+	loginID, err := store.UpsertNode(&Node{Name: "Login", Kind: NodeFunction, FilePath: "auth/login.go", StartLine: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	caller1ID, _ := store.UpsertNode(&Node{Name: "main", Kind: NodeFunction, FilePath: "main.go", StartLine: 1})
-	caller2ID, _ := store.UpsertNode(&Node{Name: "handler", Kind: NodeFunction, FilePath: "handler.go", StartLine: 1})
-	caller3ID, _ := store.UpsertNode(&Node{Name: "service", Kind: NodeFunction, FilePath: "service.go", StartLine: 1})
+	caller1ID, err := store.UpsertNode(&Node{Name: "main", Kind: NodeFunction, FilePath: "main.go", StartLine: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	caller2ID, err := store.UpsertNode(&Node{Name: "handler", Kind: NodeFunction, FilePath: "handler.go", StartLine: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	caller3ID, err := store.UpsertNode(&Node{Name: "service", Kind: NodeFunction, FilePath: "service.go", StartLine: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	store.UpsertEdge(&Edge{SourceID: caller1ID, TargetID: loginID, Kind: EdgeCalls, FilePath: "main.go", LineNumber: 10})
-	store.UpsertEdge(&Edge{SourceID: caller2ID, TargetID: loginID, Kind: EdgeCalls, FilePath: "handler.go", LineNumber: 20})
-	store.UpsertEdge(&Edge{SourceID: caller3ID, TargetID: loginID, Kind: EdgeCalls, FilePath: "service.go", LineNumber: 30})
+	if _, err := store.UpsertEdge(&Edge{SourceID: caller1ID, TargetID: loginID, Kind: EdgeCalls, FilePath: "main.go", LineNumber: 10}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.UpsertEdge(&Edge{SourceID: caller2ID, TargetID: loginID, Kind: EdgeCalls, FilePath: "handler.go", LineNumber: 20}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.UpsertEdge(&Edge{SourceID: caller3ID, TargetID: loginID, Kind: EdgeCalls, FilePath: "service.go", LineNumber: 30}); err != nil {
+		t.Fatal(err)
+	}
 
 	callers, err := query.FindCallers(loginID)
 	if err != nil {
@@ -44,14 +62,30 @@ func TestQuery_FindCallees_ChainOfCalls(t *testing.T) {
 	store := createTestStore(t)
 	query := CreateQuery(store)
 
-	mainID, _ := store.UpsertNode(&Node{Name: "main", Kind: NodeFunction, FilePath: "main.go", StartLine: 1})
-	helperID, _ := store.UpsertNode(&Node{Name: "helper", Kind: NodeFunction, FilePath: "helper.go", StartLine: 1})
-	validateID, _ := store.UpsertNode(&Node{Name: "validate", Kind: NodeFunction, FilePath: "validate.go", StartLine: 1})
+	mainID, err := store.UpsertNode(&Node{Name: "main", Kind: NodeFunction, FilePath: "main.go", StartLine: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	helperID, err := store.UpsertNode(&Node{Name: "helper", Kind: NodeFunction, FilePath: "helper.go", StartLine: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	validateID, err := store.UpsertNode(&Node{Name: "validate", Kind: NodeFunction, FilePath: "validate.go", StartLine: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	store.UpsertEdge(&Edge{SourceID: mainID, TargetID: helperID, Kind: EdgeCalls, FilePath: "main.go", LineNumber: 10})
-	store.UpsertEdge(&Edge{SourceID: helperID, TargetID: validateID, Kind: EdgeCalls, FilePath: "helper.go", LineNumber: 20})
+	if _, err := store.UpsertEdge(&Edge{SourceID: mainID, TargetID: helperID, Kind: EdgeCalls, FilePath: "main.go", LineNumber: 10}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.UpsertEdge(&Edge{SourceID: helperID, TargetID: validateID, Kind: EdgeCalls, FilePath: "helper.go", LineNumber: 20}); err != nil {
+		t.Fatal(err)
+	}
 
-	mainCallees, _ := query.FindCallees(mainID)
+	mainCallees, err := query.FindCallees(mainID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(mainCallees) != 1 {
 		t.Errorf("main: expected 1 callee, got %d", len(mainCallees))
 	}
@@ -59,7 +93,10 @@ func TestQuery_FindCallees_ChainOfCalls(t *testing.T) {
 		t.Errorf("main's callee: got %q, want %q", mainCallees[0].Callee.Name, "helper")
 	}
 
-	helperCallees, _ := query.FindCallees(helperID)
+	helperCallees, err := query.FindCallees(helperID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(helperCallees) != 1 {
 		t.Errorf("helper: expected 1 callee, got %d", len(helperCallees))
 	}
@@ -78,9 +115,14 @@ func TestQuery_SearchNodes_PartialMatch(t *testing.T) {
 		{Type: parser.ChunkFunction, Name: "Logout", StartRow: 12, EndRow: 20},
 		{Type: parser.ChunkFunction, Name: "Helper", StartRow: 22, EndRow: 30},
 	}
-	builder.BuildFromChunks(chunks, "auth.go", "auth")
+	if err := builder.BuildFromChunks(chunks, "auth.go", "auth"); err != nil {
+		t.Fatal(err)
+	}
 
-	results, _ := query.SearchNodes("log")
+	results, err := query.SearchNodes("log")
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if len(results) != 2 {
 		t.Errorf("expected 2 results for 'log', got %d", len(results))
@@ -102,12 +144,25 @@ func TestQuery_GetNodeContext_CompleteContext(t *testing.T) {
 	store := createTestStore(t)
 	query := CreateQuery(store)
 
-	mainID, _ := store.UpsertNode(&Node{Name: "main", Kind: NodeFunction, FilePath: "main.go", StartLine: 1})
-	loginID, _ := store.UpsertNode(&Node{Name: "Login", Kind: NodeFunction, FilePath: "auth/login.go", StartLine: 5})
-	helperID, _ := store.UpsertNode(&Node{Name: "helper", Kind: NodeFunction, FilePath: "helper.go", StartLine: 1})
+	mainID, err := store.UpsertNode(&Node{Name: "main", Kind: NodeFunction, FilePath: "main.go", StartLine: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	loginID, err := store.UpsertNode(&Node{Name: "Login", Kind: NodeFunction, FilePath: "auth/login.go", StartLine: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	helperID, err := store.UpsertNode(&Node{Name: "helper", Kind: NodeFunction, FilePath: "helper.go", StartLine: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	store.UpsertEdge(&Edge{SourceID: mainID, TargetID: loginID, Kind: EdgeCalls, FilePath: "main.go", LineNumber: 10})
-	store.UpsertEdge(&Edge{SourceID: loginID, TargetID: helperID, Kind: EdgeCalls, FilePath: "auth/login.go", LineNumber: 15})
+	if _, err := store.UpsertEdge(&Edge{SourceID: mainID, TargetID: loginID, Kind: EdgeCalls, FilePath: "main.go", LineNumber: 10}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.UpsertEdge(&Edge{SourceID: loginID, TargetID: helperID, Kind: EdgeCalls, FilePath: "auth/login.go", LineNumber: 15}); err != nil {
+		t.Fatal(err)
+	}
 
 	ctx, err := query.GetNodeContext(loginID)
 	if err != nil {
@@ -137,7 +192,10 @@ func TestQuery_FindCallers_NoCallers(t *testing.T) {
 	store := createTestStore(t)
 	query := CreateQuery(store)
 
-	soloID, _ := store.UpsertNode(&Node{Name: "orphan", Kind: NodeFunction, FilePath: "orphan.go", StartLine: 1})
+	soloID, err := store.UpsertNode(&Node{Name: "orphan", Kind: NodeFunction, FilePath: "orphan.go", StartLine: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	callers, err := query.FindCallers(soloID)
 	if err != nil {

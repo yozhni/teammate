@@ -21,7 +21,11 @@ func createTestReadyIndexer(t *testing.T) *ReadyIndexer {
 	if err != nil {
 		t.Skipf("skip: cannot create indexer (Ollama required): %v", err)
 	}
-	t.Cleanup(func() { idx.Close() })
+	t.Cleanup(func() {
+		if err := idx.Close(); err != nil {
+			t.Logf("cleanup: close idx: %v", err)
+		}
+	})
 
 	readyIdx := CreateReadyIndexer()
 	readyIdx.Set(idx)
@@ -32,7 +36,9 @@ func createTestFile(t *testing.T, relPath, content string) string {
 	t.Helper()
 	dir := filepath.Dir(relPath)
 	if dir != "" {
-		os.MkdirAll(dir, 0755)
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := os.WriteFile(relPath, []byte(content), 0644); err != nil {
 		t.Fatal(err)
@@ -310,7 +316,9 @@ func TestReadFileTool_TooLarge(t *testing.T) {
 	handler := handleReadFile(readyIdx)
 
 	tmpFile := filepath.Join("testdata_read", "large.bin")
-	os.MkdirAll("testdata_read", 0755)
+	if err := os.MkdirAll("testdata_read", 0755); err != nil {
+		t.Fatal(err)
+	}
 	data := make([]byte, maxFileSize+1)
 	if err := os.WriteFile(tmpFile, data, 0644); err != nil {
 		t.Fatal(err)
@@ -337,7 +345,9 @@ func TestReadFileTool_DirectoryPath(t *testing.T) {
 	readyIdx := createTestReadyIndexer(t)
 	handler := handleReadFile(readyIdx)
 
-	os.MkdirAll("testdata_read/dir", 0755)
+	if err := os.MkdirAll("testdata_read/dir", 0755); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { os.RemoveAll("testdata_read/dir") })
 
 	req := createTestRequest(map[string]any{
@@ -360,11 +370,17 @@ func TestReadFileTool_Symlink(t *testing.T) {
 	readyIdx := createTestReadyIndexer(t)
 	handler := handleReadFile(readyIdx)
 
-	os.MkdirAll("testdata_read", 0755)
+	if err := os.MkdirAll("testdata_read", 0755); err != nil {
+		t.Fatal(err)
+	}
 	target := "testdata_read/target.go"
-	os.WriteFile(target, []byte("package main"), 0644)
+	if err := os.WriteFile(target, []byte("package main"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	symlink := "testdata_read/link.go"
-	os.Symlink(target, symlink)
+	if err := os.Symlink(target, symlink); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() {
 		os.Remove(symlink)
 		os.Remove(target)
@@ -390,7 +406,9 @@ func TestListFilesTool(t *testing.T) {
 	readyIdx := createTestReadyIndexer(t)
 	handler := handleListFiles(readyIdx)
 
-	os.MkdirAll("testdata_list", 0755)
+	if err := os.MkdirAll("testdata_list", 0755); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { os.RemoveAll("testdata_list") })
 
 	req := createTestRequest(map[string]any{
@@ -410,9 +428,15 @@ func TestListFilesTool_WithExtension(t *testing.T) {
 	readyIdx := createTestReadyIndexer(t)
 	handler := handleListFiles(readyIdx)
 
-	os.MkdirAll("testdata_list_ext", 0755)
-	os.WriteFile(filepath.Join("testdata_list_ext", "test.go"), []byte("package main"), 0644)
-	os.WriteFile(filepath.Join("testdata_list_ext", "test.py"), []byte("print()"), 0644)
+	if err := os.MkdirAll("testdata_list_ext", 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join("testdata_list_ext", "test.go"), []byte("package main"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join("testdata_list_ext", "test.py"), []byte("print()"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { os.RemoveAll("testdata_list_ext") })
 
 	req := createTestRequest(map[string]any{
@@ -495,7 +519,9 @@ func TestGetStructureTool_DirectoryPath(t *testing.T) {
 	readyIdx := createTestReadyIndexer(t)
 	handler := handleGetStructure(readyIdx)
 
-	os.MkdirAll("testdata_struct/dir", 0755)
+	if err := os.MkdirAll("testdata_struct/dir", 0755); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { os.RemoveAll("testdata_struct/dir") })
 
 	req := createTestRequest(map[string]any{
@@ -728,7 +754,7 @@ func TestHandleExplainPrompt(t *testing.T) {
 	handler := handleExplainPrompt(readyIdx)
 
 	req := createTestPromptRequest("explain", map[string]string{
-		"file_path":    "main.go",
+		"file_path":     "main.go",
 		"function_name": "main",
 	})
 
@@ -793,7 +819,11 @@ func TestContextHelpers(t *testing.T) {
 	if err != nil {
 		t.Skipf("skip: cannot create indexer (Ollama required): %v", err)
 	}
-	t.Cleanup(func() { idx.Close() })
+	t.Cleanup(func() {
+		if err := idx.Close(); err != nil {
+			t.Logf("cleanup: close idx: %v", err)
+		}
+	})
 
 	ctx := ContextWithIndexer(context.Background(), idx)
 	got := IndexerFromContext(ctx)

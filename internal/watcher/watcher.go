@@ -2,6 +2,8 @@ package watcher
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,26 +14,28 @@ import (
 )
 
 var supportedExtensions = map[string]bool{
-	".go":  true,
-	".py":  true,
-	".js":  true,
-	".ts":  true,
-	".rs":  true,
+	".go":   true,
+	".py":   true,
+	".js":   true,
+	".ts":   true,
+	".rs":   true,
 	".java": true,
 }
 
 var excludedDirs = map[string]bool{
-	".git":        true,
-	"vendor":      true,
+	".git":         true,
+	"vendor":       true,
 	"node_modules": true,
 }
 
+// Watcher monitors a directory tree for file changes and debounces notifications.
 type Watcher struct {
 	root     string
 	debounce time.Duration
 	watcher  *fsnotify.Watcher
 }
 
+// CreateWatcher initializes a Watcher that monitors the given root directory.
 func CreateWatcher(root string, debounce time.Duration) (*Watcher, error) {
 	w, err := fsnotify.NewWatcher()
 	if err != nil {
@@ -39,13 +43,11 @@ func CreateWatcher(root string, debounce time.Duration) (*Watcher, error) {
 	}
 
 	if err := w.Add(root); err != nil {
-		w.Close()
-		return nil, err
+		return nil, errors.Join(err, w.Close())
 	}
 
 	if err := addSubdirectories(w, root); err != nil {
-		w.Close()
-		return nil, err
+		return nil, errors.Join(err, w.Close())
 	}
 
 	return &Watcher{
@@ -76,8 +78,11 @@ func addSubdirectories(w *fsnotify.Watcher, root string) error {
 	})
 }
 
-func (w *Watcher) Watch(ctx context.Context, handler func(path string)) error {
-	defer w.watcher.Close()
+// Watch starts the file watching loop and invokes handler for each debounced change.
+func (w *Watcher) Watch(ctx context.Context, handler func(path string)) (retErr error) {
+	defer func() {
+		retErr = errors.Join(retErr, w.watcher.Close())
+	}()
 
 	var (
 		mu      sync.Mutex
@@ -87,44 +92,51 @@ func (w *Watcher) Watch(ctx context.Context, handler func(path string)) error {
 	for {
 		select {
 		case <-ctx.Done():
-			mu.Lock()
-			for _, t := range pending {
-				t.Stop()
-			}
-			mu.Unlock()
+			w.cancelPending(pending, &mu)
 			return nil
 
 		case event, ok := <-w.watcher.Events:
 			if !ok {
 				return nil
 			}
-			if !event.Has(fsnotify.Write) && !event.Has(fsnotify.Create) {
+			if !isRelevantEvent(event) || !shouldHandle(event.Name) {
 				continue
 			}
-			if !shouldHandle(event.Name) {
-				continue
-			}
+			w.debouncedHandle(event.Name, handler, pending, &mu)
 
-			mu.Lock()
-			if t, exists := pending[event.Name]; exists {
-				t.Stop()
-			}
-			path := event.Name
-			pending[event.Name] = time.AfterFunc(w.debounce, func() {
-				mu.Lock()
-				delete(pending, path)
-				mu.Unlock()
-				handler(path)
-			})
-			mu.Unlock()
-
-		case err, ok := <-w.watcher.Errors:
+		case watchErr, ok := <-w.watcher.Errors:
 			if !ok {
 				return nil
 			}
-			_ = err
+			fmt.Fprintf(os.Stderr, "watcher error: %v\n", watchErr)
 		}
 	}
+}
+
+func (w *Watcher) cancelPending(pending map[string]*time.Timer, mu *sync.Mutex) {
+	mu.Lock()
+	for _, t := range pending {
+		t.Stop()
+	}
+	mu.Unlock()
+}
+
+func (w *Watcher) debouncedHandle(path string, handler func(string), pending map[string]*time.Timer, mu *sync.Mutex) {
+	mu.Lock()
+	if t, exists := pending[path]; exists {
+		t.Stop()
+	}
+	pending[path] = time.AfterFunc(w.debounce, func() {
+		mu.Lock()
+		delete(pending, path)
+		mu.Unlock()
+		handler(path)
+	})
+	mu.Unlock()
+}
+
+func isRelevantEvent(event fsnotify.Event) bool {
+	return event.Has(fsnotify.Write) || event.Has(fsnotify.Create)
 }
 
 func shouldHandle(path string) bool {

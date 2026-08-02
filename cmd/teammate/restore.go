@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 
 	"github.com/spf13/cobra"
 	"github.com/yozhni/teammate/internal/index"
@@ -20,25 +19,15 @@ func createRestoreCmd() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("load config: %w", err)
 			}
+			if err := resolveConfigPaths(cfg); err != nil {
+				return err
+			}
 
-			root, _ := os.Getwd()
-			absRoot, _ := filepath.Abs(root)
-			indexPath := filepath.Join(absRoot, cfg.Indexing.IndexPath)
-			backupPath := filepath.Join(absRoot, cfg.Indexing.BackupPath)
+			bm := index.CreateBackupManager(cfg.Indexing.IndexPath, cfg.Indexing.BackupPath, cfg.Indexing.MaxBackups, cfg.Indexing.BackupVersion)
 
-			bm := index.CreateBackupManager(indexPath, backupPath, cfg.Indexing.MaxBackups, cfg.Indexing.BackupVersion)
-
-			var backupDir string
-			if len(args) == 0 {
-				backupDir, err = bm.LatestBackup()
-				if err != nil {
-					return fmt.Errorf("find latest backup: %w", err)
-				}
-			} else {
-				backupDir = args[0]
-				if _, err := os.Stat(backupDir); os.IsNotExist(err) {
-					return fmt.Errorf("backup not found: %s", backupDir)
-				}
+			backupDir, err := resolveBackupDir(bm, args)
+			if err != nil {
+				return err
 			}
 
 			if err := bm.Restore(backupDir); err != nil {
@@ -49,4 +38,22 @@ func createRestoreCmd() *cobra.Command {
 			return nil
 		},
 	}
+}
+
+// resolveBackupDir returns the backup directory for the given args, resolving
+// the latest backup when no timestamp argument is provided.
+func resolveBackupDir(bm *index.BackupManager, args []string) (string, error) {
+	if len(args) == 0 {
+		latest, err := bm.LatestBackup()
+		if err != nil {
+			return "", fmt.Errorf("find latest backup: %w", err)
+		}
+		return latest, nil
+	}
+
+	backupDir := args[0]
+	if _, err := os.Stat(backupDir); os.IsNotExist(err) {
+		return "", fmt.Errorf("backup not found: %s", backupDir)
+	}
+	return backupDir, nil
 }

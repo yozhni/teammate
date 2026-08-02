@@ -13,18 +13,22 @@ func init() {
 // test metadata for staleness detection.
 type TestCollector struct{}
 
-func (c *TestCollector) Name() string       { return "test" }
+// Name returns the collector identifier for test files.
+func (c *TestCollector) Name() string { return "test" }
+
+// Extensions returns the file extensions handled by the test collector.
 func (c *TestCollector) Extensions() []string {
 	return []string{"_test.go", "_test.py", ".test.js", ".test.ts", "Test.java"}
 }
 
 var (
-	goTestFuncRegex    = regexp.MustCompile(`^func\s+(Test\w+)\s*\(`)
+	goTestFuncRegex     = regexp.MustCompile(`^func\s+(Test\w+)\s*\(`)
 	pythonTestFuncRegex = regexp.MustCompile(`^(?:def\s+)?(test_\w+)\s*\(`)
-	jsTestFuncRegex    = regexp.MustCompile(`(?:it|test|describe)\s*\(\s*['"` + "`" + `]([^'"` + "`" + `]+)['"` + "`" + `]`)
-	javaTestFuncRegex  = regexp.MustCompile(`@(?:Test|TestFactory|ParameterizedTest).*?\n\s*(?:public\s+)?void\s+(\w+)`)
+	jsTestFuncRegex     = regexp.MustCompile(`(?:it|test|describe)\s*\(\s*['"` + "`" + `]([^'"` + "`" + `]+)['"` + "`" + `]`)
+	javaTestFuncRegex   = regexp.MustCompile(`@(?:Test|TestFactory|ParameterizedTest).*?\n\s*(?:public\s+)?void\s+(\w+)`)
 )
 
+// Collect extracts test function mappings and metadata from test files.
 func (c *TestCollector) Collect(path string, content []byte) ([]DocChunk, error) {
 	text := string(content)
 	lines := strings.Split(text, "\n")
@@ -38,7 +42,7 @@ func (c *TestCollector) Collect(path string, content []byte) ([]DocChunk, error)
 	case strings.HasSuffix(path, ".test.js") || strings.HasSuffix(path, ".test.ts"):
 		chunks = c.collectJSTests(path, lines)
 	case strings.HasSuffix(path, "Test.java"):
-		chunks = c.collectJavaTests(path, text, lines)
+		chunks = c.collectJavaTests(path, text)
 	}
 
 	return chunks, nil
@@ -124,8 +128,8 @@ func (c *TestCollector) collectJSTests(path string, lines []string) []DocChunk {
 	return chunks
 }
 
-func (c *TestCollector) collectJavaTests(path, text string, lines []string) []DocChunk {
-	var chunks []DocChunk
+func (c *TestCollector) collectJavaTests(path, text string) []DocChunk {
+	chunks := make([]DocChunk, 0, 4)
 
 	// Find test methods with @Test annotation
 	for _, match := range javaTestFuncRegex.FindAllStringSubmatchIndex(text, -1) {

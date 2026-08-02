@@ -83,7 +83,9 @@ func TestIndexer_BackupAndRestore(t *testing.T) {
 
 	src := []byte("package main\n\nfunc Hello() string { return \"hello\" }\n")
 	path := filepath.Join(dir, "test.go")
-	os.WriteFile(path, src, 0644)
+	if err := os.WriteFile(path, src, 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	cfg := config.DefaultConfig()
 	cfg.Indexing.IndexPath = filepath.Join(dir, "index")
@@ -115,7 +117,9 @@ func TestIndexer_BackupAndRestore(t *testing.T) {
 	}
 
 	newSrc := []byte("package main\n\nfunc Modified() string { return \"modified\" }\n")
-	os.WriteFile(path, newSrc, 0644)
+	if err := os.WriteFile(path, newSrc, 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	err = bm.Restore(backupDir)
 	if err != nil {
@@ -483,8 +487,12 @@ func (h *ConfigHandler) HandleConfigGet() string {
 
 	for path, content := range files {
 		fullPath := filepath.Join(dir, path)
-		os.MkdirAll(filepath.Dir(fullPath), 0755)
-		os.WriteFile(fullPath, []byte(content), 0644)
+		if err := os.MkdirAll(filepath.Dir(fullPath), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(fullPath, []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -562,7 +570,11 @@ CREATE TABLE sessions (
 
 	for path, content := range files {
 		fullPath := filepath.Join(dir, path)
-		os.MkdirAll(filepath.Dir(fullPath), 0755)
-		os.WriteFile(fullPath, []byte(content), 0644)
+		if err := os.MkdirAll(filepath.Dir(fullPath), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(fullPath, []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

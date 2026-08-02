@@ -6,6 +6,7 @@ import (
 	"strings"
 )
 
+// HybridSearcher combines vector similarity and BM25 full-text search using reciprocal rank fusion.
 type HybridSearcher struct {
 	vectorStore   VectorStore
 	bm25Index     BM25Index
@@ -14,6 +15,7 @@ type HybridSearcher struct {
 	minSimilarity float64
 }
 
+// CreateHybridSearcher builds a HybridSearcher with the given stores and ranking parameters.
 func CreateHybridSearcher(vectorStore VectorStore, bm25Index BM25Index, rrfK int, codeWeight float64, minSimilarity float64) *HybridSearcher {
 	return &HybridSearcher{
 		vectorStore:   vectorStore,
@@ -24,6 +26,7 @@ func CreateHybridSearcher(vectorStore VectorStore, bm25Index BM25Index, rrfK int
 	}
 }
 
+// Search executes a hybrid search across vector and BM25 indexes, returning the topK merged results.
 func (h *HybridSearcher) Search(ctx context.Context, query string, embedding []float32, topK int) ([]Result, error) {
 	count := h.vectorStore.Count()
 
@@ -58,6 +61,19 @@ func (h *HybridSearcher) rrfMerge(vectorResults, bm25Results []Result, query str
 
 	queryTerms := strings.Fields(strings.ToLower(query))
 
+	h.scoreVectorResults(vectorResults, scores, results)
+	h.scoreBM25Results(bm25Results, queryTerms, scores, results)
+
+	merged := h.buildSortedResults(scores, results)
+
+	if len(merged) > topK {
+		merged = merged[:topK]
+	}
+
+	return merged
+}
+
+func (h *HybridSearcher) scoreVectorResults(vectorResults []Result, scores map[string]float64, results map[string]Result) {
 	for rank, r := range vectorResults {
 		score := 1.0 / float64(h.rrfK+rank+1)
 		if r.ChunkType == "code" {
@@ -66,7 +82,9 @@ func (h *HybridSearcher) rrfMerge(vectorResults, bm25Results []Result, query str
 		scores[r.ID] += score
 		results[r.ID] = r
 	}
+}
 
+func (h *HybridSearcher) scoreBM25Results(bm25Results []Result, queryTerms []string, scores map[string]float64, results map[string]Result) {
 	for rank, r := range bm25Results {
 		score := 1.0 / float64(h.rrfK+rank+1)
 
@@ -90,7 +108,9 @@ func (h *HybridSearcher) rrfMerge(vectorResults, bm25Results []Result, query str
 			results[r.ID] = r
 		}
 	}
+}
 
+func (h *HybridSearcher) buildSortedResults(scores map[string]float64, results map[string]Result) []Result {
 	merged := make([]Result, 0, len(scores))
 	ids := make([]string, 0, len(scores))
 	for id := range scores {
@@ -109,10 +129,6 @@ func (h *HybridSearcher) rrfMerge(vectorResults, bm25Results []Result, query str
 		}
 		return merged[i].ID < merged[j].ID
 	})
-
-	if len(merged) > topK {
-		merged = merged[:topK]
-	}
 
 	return merged
 }

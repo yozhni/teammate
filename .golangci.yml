@@ -1,0 +1,57 @@
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  default: standard
+  enable:
+    - funlen
+    - gocognit
+    - gocyclo
+    - nestif
+    - gocritic
+    - revive
+    - misspell
+    - unconvert
+    - unparam
+    - prealloc
+
+  settings:
+    errcheck:
+      check-blank: true
+    funlen:
+      lines: 80
+      statements: 50
+    gocognit:
+      min-complexity: 15
+    gocyclo:
+      min-complexity: 15
+    nestif:
+      min-complexity: 5
+    revive:
+      rules:
+        - name: exported
+          arguments:
+            - "disableStutteringCheck"
+
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters:
+          - funlen
+          - gocognit
+          - gocyclo
+          - nestif
+      - linters:
+          - errcheck
+        text: "Error return value of `(os\\.Remove|os\\.RemoveAll|resp\\.Body\\.Close|rows\\.Close|cmd\\.Process\\.Signal)` is not checked"
+
+formatters:
+  enable:
+    - goimports
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

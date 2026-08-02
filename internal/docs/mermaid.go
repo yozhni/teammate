@@ -12,15 +12,20 @@ func init() {
 // MermaidCollector extracts diagram definitions from Mermaid and PlantUML files.
 type MermaidCollector struct{}
 
-func (c *MermaidCollector) Name() string       { return "mermaid" }
-func (c *MermaidCollector) Extensions() []string { return []string{".mmd", ".puml", ".plantuml", ".mermaid"} }
+// Name returns the collector identifier for Mermaid files.
+func (c *MermaidCollector) Name() string { return "mermaid" }
+
+// Extensions returns the file extensions handled by the Mermaid collector.
+func (c *MermaidCollector) Extensions() []string {
+	return []string{".mmd", ".puml", ".plantuml", ".mermaid"}
+}
 
 var (
 	mermaidDiagramRegex = regexp.MustCompile(`(?m)^(graph|flowchart|sequenceDiagram|classDiagram|stateDiagram|erDiagram|gantt|pie|gitGraph|journey)\s`)
 	mermaidNodeRegex    = regexp.MustCompile(`(\w+)(?:\[([^\]]*)\]|\{([^}]*)\}|\(([^)]*)\)|>"([^"]*)")`)
-	pumlActivityRegex   = regexp.MustCompile(`(?m)^@startuml|^\s*(?:actor|participant|->|-->|:.*;|\|.*\||if|endif|while|endwhile|switch|case|stop|end)`)
 )
 
+// Collect extracts diagram definitions from Mermaid and PlantUML files.
 func (c *MermaidCollector) Collect(path string, content []byte) ([]DocChunk, error) {
 	text := string(content)
 	lines := strings.Split(text, "\n")
@@ -96,16 +101,17 @@ func (c *MermaidCollector) collectMermaid(path, text string, lines []string) []D
 }
 
 func (c *MermaidCollector) collectPlantUML(path, text string, lines []string) []DocChunk {
-	var chunks []DocChunk
+	chunks := make([]DocChunk, 0, 1)
 
 	// Detect PlantUML diagram type
 	diagramType := "unknown"
 	if strings.Contains(text, "@startuml") {
-		if strings.Contains(text, "participant") || strings.Contains(text, "->") {
+		switch {
+		case strings.Contains(text, "participant") || strings.Contains(text, "->"):
 			diagramType = "sequence"
-		} else if strings.Contains(text, "|") {
+		case strings.Contains(text, "|"):
 			diagramType = "activity"
-		} else {
+		default:
 			diagramType = "class"
 		}
 	}

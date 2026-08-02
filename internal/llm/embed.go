@@ -10,16 +10,19 @@ import (
 	"time"
 )
 
+// Embedder defines the interface for generating text embeddings.
 type Embedder interface {
 	Embed(ctx context.Context, texts []string) ([][]float32, error)
 }
 
+// OllamaEmbedder generates embeddings using a local Ollama server.
 type OllamaEmbedder struct {
 	model      string
 	baseURL    string
 	httpClient *http.Client
 }
 
+// CreateOllamaEmbedder builds an OllamaEmbedder configured with the given model and endpoint.
 func CreateOllamaEmbedder(model, baseURL string, timeout time.Duration) *OllamaEmbedder {
 	return &OllamaEmbedder{
 		model:   model,
@@ -40,6 +43,7 @@ type embedResponse struct {
 	Error      string      `json:"error,omitempty"`
 }
 
+// Embed sends texts to the Ollama API and returns their vector embeddings.
 func (e *OllamaEmbedder) Embed(ctx context.Context, texts []string) ([][]float32, error) {
 	if len(texts) == 0 {
 		return nil, nil
@@ -64,7 +68,9 @@ func (e *OllamaEmbedder) Embed(ctx context.Context, texts []string) ([][]float32
 	if err != nil {
 		return nil, fmt.Errorf("connect to ollama: %w (is Ollama running?)", err)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		resp.Body.Close()
+	}()
 
 	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 10<<20))
 	if err != nil {

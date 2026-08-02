@@ -1,0 +1,26 @@
+#!/bin/bash
+set -e
+
+echo "Running pre-commit checks..."
+
+# 1. Compilation errors
+echo "→ go vet..."
+go vet ./...
+
+# 2. Buildable
+echo "→ go build..."
+go build -o /dev/null ./cmd/teammate
+
+# 3. Lint (blocks on errors, warnings are printed only)
+echo "→ golangci-lint..."
+golangci-lint run
+
+# 4. Tests (full mode)
+echo "→ go test..."
+go test -count=1 ./...
+
+# 5. Benchmarks
+echo "→ make bench..."
+make bench
+
+echo "All checks passed."

@@ -15,14 +15,20 @@ func TestBackupManager_BackupAndRestore(t *testing.T) {
 	indexPath := filepath.Join(dir, "index")
 	backupPath := filepath.Join(dir, "backups")
 
-	os.MkdirAll(indexPath, 0755)
+	if err := os.MkdirAll(indexPath, 0755); err != nil {
+		t.Fatal(err)
+	}
 	graphDB := filepath.Join(indexPath, "graph.db")
 	store, err := graph.CreateStore(graphDB)
 	if err != nil {
 		t.Fatalf("CreateStore() error: %v", err)
 	}
-	store.UpsertNode(&graph.Node{Name: "test", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1})
-	store.Close()
+	if _, err := store.UpsertNode(&graph.Node{Name: "test", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Logf("cleanup: close store: %v", err)
+	}
 
 	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1")
 
@@ -47,9 +53,16 @@ func TestBackupManager_BackupAndRestore(t *testing.T) {
 	}
 
 	os.Remove(graphDB)
-	store2, _ := graph.CreateStore(graphDB)
-	store2.UpsertNode(&graph.Node{Name: "modified", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1})
-	store2.Close()
+	store2, err := graph.CreateStore(graphDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store2.UpsertNode(&graph.Node{Name: "modified", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store2.Close(); err != nil {
+		t.Logf("cleanup: close store2: %v", err)
+	}
 	time.Sleep(1100 * time.Millisecond)
 
 	err = bm.Restore(backupDir)
@@ -61,8 +74,11 @@ func TestBackupManager_BackupAndRestore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("restore: CreateStore() error: %v", err)
 	}
-	defer store3.Close()
-	nodes, _ := store3.FindNodesByName("test")
+	defer store3.Close() //nolint:errcheck
+	nodes, err := store3.FindNodesByName("test")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(nodes) != 1 {
 		t.Errorf("expected 1 node 'test' after restore, got %d", len(nodes))
 	}
@@ -73,22 +89,42 @@ func TestBackupManager_ListBackups(t *testing.T) {
 	indexPath := filepath.Join(dir, "index")
 	backupPath := filepath.Join(dir, "backups")
 
-	os.MkdirAll(indexPath, 0755)
+	if err := os.MkdirAll(indexPath, 0755); err != nil {
+		t.Fatal(err)
+	}
 	graphDB := filepath.Join(indexPath, "graph.db")
-	store, _ := graph.CreateStore(graphDB)
-	store.UpsertNode(&graph.Node{Name: "v1", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1})
-	store.Close()
+	store, err := graph.CreateStore(graphDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.UpsertNode(&graph.Node{Name: "v1", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Logf("cleanup: close store: %v", err)
+	}
 
 	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1")
 
-	bm.Backup()
+	if _, err := bm.Backup(); err != nil {
+		t.Fatal(err)
+	}
 	time.Sleep(1100 * time.Millisecond)
 
 	os.Remove(graphDB)
-	store2, _ := graph.CreateStore(graphDB)
-	store2.UpsertNode(&graph.Node{Name: "v2", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1})
-	store2.Close()
-	bm.Backup()
+	store2, err := graph.CreateStore(graphDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store2.UpsertNode(&graph.Node{Name: "v2", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store2.Close(); err != nil {
+		t.Logf("cleanup: close store2: %v", err)
+	}
+	if _, err := bm.Backup(); err != nil {
+		t.Fatal(err)
+	}
 
 	backups, err := bm.ListBackups()
 	if err != nil {
@@ -105,21 +141,35 @@ func TestBackupManager_Cleanup(t *testing.T) {
 	indexPath := filepath.Join(dir, "index")
 	backupPath := filepath.Join(dir, "backups")
 
-	os.MkdirAll(indexPath, 0755)
+	if err := os.MkdirAll(indexPath, 0755); err != nil {
+		t.Fatal(err)
+	}
 
 	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1")
 
 	for i := 0; i < 5; i++ {
 		graphDB := filepath.Join(indexPath, "graph.db")
 		os.Remove(graphDB)
-		store, _ := graph.CreateStore(graphDB)
-		store.UpsertNode(&graph.Node{Name: fmt.Sprintf("v%d", i), Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1})
-		store.Close()
-		bm.Backup()
+		store, err := graph.CreateStore(graphDB)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.UpsertNode(&graph.Node{Name: fmt.Sprintf("v%d", i), Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1}); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Close(); err != nil {
+			t.Logf("cleanup: close store: %v", err)
+		}
+		if _, err := bm.Backup(); err != nil {
+			t.Fatal(err)
+		}
 		time.Sleep(1100 * time.Millisecond)
 	}
 
-	backups, _ := bm.ListBackups()
+	backups, err := bm.ListBackups()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(backups) != 1 {
 		t.Errorf("expected 1 backup (max=1), got %d", len(backups))
 	}
@@ -130,11 +180,20 @@ func TestBackupManager_DeltaDetection(t *testing.T) {
 	indexPath := filepath.Join(dir, "index")
 	backupPath := filepath.Join(dir, "backups")
 
-	os.MkdirAll(indexPath, 0755)
+	if err := os.MkdirAll(indexPath, 0755); err != nil {
+		t.Fatal(err)
+	}
 	graphDB := filepath.Join(indexPath, "graph.db")
-	store, _ := graph.CreateStore(graphDB)
-	store.UpsertNode(&graph.Node{Name: "test", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1})
-	store.Close()
+	store, err := graph.CreateStore(graphDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.UpsertNode(&graph.Node{Name: "test", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Logf("cleanup: close store: %v", err)
+	}
 
 	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1")
 
@@ -152,7 +211,10 @@ func TestBackupManager_DeltaDetection(t *testing.T) {
 		t.Errorf("expected same backup path when nothing changed, got %s and %s", backupDir1, backupDir2)
 	}
 
-	backups, _ := bm.ListBackups()
+	backups, err := bm.ListBackups()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(backups) != 1 {
 		t.Errorf("expected 1 backup, got %d", len(backups))
 	}
@@ -163,21 +225,39 @@ func TestBackupManager_DeltaAfterChange(t *testing.T) {
 	indexPath := filepath.Join(dir, "index")
 	backupPath := filepath.Join(dir, "backups")
 
-	os.MkdirAll(indexPath, 0755)
+	if err := os.MkdirAll(indexPath, 0755); err != nil {
+		t.Fatal(err)
+	}
 	graphDB := filepath.Join(indexPath, "graph.db")
-	store, _ := graph.CreateStore(graphDB)
-	store.UpsertNode(&graph.Node{Name: "v1", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1})
-	store.Close()
+	store, err := graph.CreateStore(graphDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.UpsertNode(&graph.Node{Name: "v1", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Logf("cleanup: close store: %v", err)
+	}
 
 	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1")
 
-	bm.Backup()
+	if _, err := bm.Backup(); err != nil {
+		t.Fatal(err)
+	}
 	time.Sleep(1100 * time.Millisecond)
 
 	os.Remove(graphDB)
-	store2, _ := graph.CreateStore(graphDB)
-	store2.UpsertNode(&graph.Node{Name: "v2", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1})
-	store2.Close()
+	store2, err := graph.CreateStore(graphDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store2.UpsertNode(&graph.Node{Name: "v2", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store2.Close(); err != nil {
+		t.Logf("cleanup: close store2: %v", err)
+	}
 
 	backupDir2, err := bm.Backup()
 	if err != nil {
@@ -192,8 +272,11 @@ func TestBackupManager_DeltaAfterChange(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read backup graph.db: %v", err)
 	}
-	defer store3.Close()
-	nodes, _ := store3.FindNodesByName("v2")
+	defer store3.Close() //nolint:errcheck
+	nodes, err := store3.FindNodesByName("v2")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(nodes) != 1 {
 		t.Errorf("expected backed up node 'v2', got %d nodes", len(nodes))
 	}
@@ -204,7 +287,9 @@ func TestBackupManager_RestoreSecurityCheck(t *testing.T) {
 	indexPath := filepath.Join(dir, "index")
 	backupPath := filepath.Join(dir, "backups")
 
-	os.MkdirAll(indexPath, 0755)
+	if err := os.MkdirAll(indexPath, 0755); err != nil {
+		t.Fatal(err)
+	}
 	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1")
 
 	err := bm.Restore("/tmp/evil-path")
@@ -218,14 +303,29 @@ func TestBackupManager_RestorePreservesComponents(t *testing.T) {
 	indexPath := filepath.Join(dir, "index")
 	backupPath := filepath.Join(dir, "backups")
 
-	os.MkdirAll(indexPath, 0755)
+	if err := os.MkdirAll(indexPath, 0755); err != nil {
+		t.Fatal(err)
+	}
 	graphDB := filepath.Join(indexPath, "graph.db")
-	store, _ := graph.CreateStore(graphDB)
-	store.UpsertNode(&graph.Node{Name: "original", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1})
-	store.Close()
-	os.WriteFile(filepath.Join(indexPath, "vector"), []byte("vector-data"), 0644)
-	os.MkdirAll(filepath.Join(indexPath, "bm25"), 0755)
-	os.WriteFile(filepath.Join(indexPath, "bm25", "index_meta"), []byte("bm25-data"), 0644)
+	store, err := graph.CreateStore(graphDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.UpsertNode(&graph.Node{Name: "original", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Logf("cleanup: close store: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(indexPath, "vector"), []byte("vector-data"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(indexPath, "bm25"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(indexPath, "bm25", "index_meta"), []byte("bm25-data"), 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1")
 	backupDir, err := bm.Backup()
@@ -244,8 +344,11 @@ func TestBackupManager_RestorePreservesComponents(t *testing.T) {
 	if err != nil {
 		t.Fatalf("restored graph.db not queryable: %v", err)
 	}
-	defer store2.Close()
-	nodes, _ := store2.FindNodesByName("original")
+	defer store2.Close() //nolint:errcheck
+	nodes, err := store2.FindNodesByName("original")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(nodes) != 1 {
 		t.Errorf("expected 1 node 'original' after restore, got %d", len(nodes))
 	}
@@ -268,7 +371,9 @@ func TestBackupManager_LatestBackup_NoBackups(t *testing.T) {
 	indexPath := filepath.Join(dir, "index")
 	backupPath := filepath.Join(dir, "backups")
 
-	os.MkdirAll(indexPath, 0755)
+	if err := os.MkdirAll(indexPath, 0755); err != nil {
+		t.Fatal(err)
+	}
 	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1")
 
 	_, err := bm.LatestBackup()
@@ -282,7 +387,9 @@ func TestBackupManager_ListBackups_Empty(t *testing.T) {
 	indexPath := filepath.Join(dir, "index")
 	backupPath := filepath.Join(dir, "backups")
 
-	os.MkdirAll(indexPath, 0755)
+	if err := os.MkdirAll(indexPath, 0755); err != nil {
+		t.Fatal(err)
+	}
 	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1")
 
 	backups, err := bm.ListBackups()
@@ -299,18 +406,31 @@ func TestBackupManager_BackupWithNoManifest(t *testing.T) {
 	indexPath := filepath.Join(dir, "index")
 	backupPath := filepath.Join(dir, "backups")
 
-	os.MkdirAll(indexPath, 0755)
+	if err := os.MkdirAll(indexPath, 0755); err != nil {
+		t.Fatal(err)
+	}
 	graphDB := filepath.Join(indexPath, "graph.db")
-	store, _ := graph.CreateStore(graphDB)
-	store.UpsertNode(&graph.Node{Name: "test", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1})
-	store.Close()
+	store, err := graph.CreateStore(graphDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.UpsertNode(&graph.Node{Name: "test", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Logf("cleanup: close store: %v", err)
+	}
 
 	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1")
 
 	// Create an old backup WITHOUT manifest.json
 	oldBackup := filepath.Join(backupPath, "20260101-000000")
-	os.MkdirAll(oldBackup, 0755)
-	os.WriteFile(filepath.Join(oldBackup, "graph.db"), []byte("old-data"), 0644)
+	if err := os.MkdirAll(oldBackup, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(oldBackup, "graph.db"), []byte("old-data"), 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	// Backup should NOT panic, should create new backup
 	backupDir, err := bm.Backup()
@@ -340,18 +460,31 @@ func TestBackupManager_BackupWithOldVersion(t *testing.T) {
 	indexPath := filepath.Join(dir, "index")
 	backupPath := filepath.Join(dir, "backups")
 
-	os.MkdirAll(indexPath, 0755)
+	if err := os.MkdirAll(indexPath, 0755); err != nil {
+		t.Fatal(err)
+	}
 	graphDB := filepath.Join(indexPath, "graph.db")
-	store, _ := graph.CreateStore(graphDB)
-	store.UpsertNode(&graph.Node{Name: "v1", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1})
-	store.Close()
+	store, err := graph.CreateStore(graphDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.UpsertNode(&graph.Node{Name: "v1", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Logf("cleanup: close store: %v", err)
+	}
 
 	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1")
 
 	// Create a backup with old version (0.0.0)
 	oldBackup := filepath.Join(backupPath, "20260101-000000")
-	os.MkdirAll(oldBackup, 0755)
-	os.WriteFile(filepath.Join(oldBackup, "graph.db"), []byte("old-data"), 0644)
+	if err := os.MkdirAll(oldBackup, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(oldBackup, "graph.db"), []byte("old-data"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	oldManifest := &BackupManifest{
 		Version:    "0.0.0",
 		Components: make(map[string]ComponentInfo),
@@ -362,13 +495,22 @@ func TestBackupManager_BackupWithOldVersion(t *testing.T) {
 		BackedUp: true,
 		IsDir:    false,
 	}
-	WriteManifest(oldBackup, oldManifest)
+	if err := WriteManifest(oldBackup, oldManifest); err != nil {
+		t.Fatal(err)
+	}
 
 	// Modify the index
 	os.Remove(graphDB)
-	store2, _ := graph.CreateStore(graphDB)
-	store2.UpsertNode(&graph.Node{Name: "v2", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1})
-	store2.Close()
+	store2, err := graph.CreateStore(graphDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store2.UpsertNode(&graph.Node{Name: "v2", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store2.Close(); err != nil {
+		t.Logf("cleanup: close store2: %v", err)
+	}
 
 	// Backup should create new backup (old version ignored)
 	backupDir, err := bm.Backup()
@@ -381,7 +523,10 @@ func TestBackupManager_BackupWithOldVersion(t *testing.T) {
 	}
 
 	// Verify new backup has correct version
-	manifest, _ := ReadManifest(backupDir)
+	manifest, err := ReadManifest(backupDir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if manifest == nil {
 		t.Fatal("manifest is nil")
 	}
@@ -395,11 +540,20 @@ func TestBackupManager_BackupWithCurrentVersionNoChange(t *testing.T) {
 	indexPath := filepath.Join(dir, "index")
 	backupPath := filepath.Join(dir, "backups")
 
-	os.MkdirAll(indexPath, 0755)
+	if err := os.MkdirAll(indexPath, 0755); err != nil {
+		t.Fatal(err)
+	}
 	graphDB := filepath.Join(indexPath, "graph.db")
-	store, _ := graph.CreateStore(graphDB)
-	store.UpsertNode(&graph.Node{Name: "test", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1})
-	store.Close()
+	store, err := graph.CreateStore(graphDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.UpsertNode(&graph.Node{Name: "test", Kind: graph.NodeFunction, FilePath: "a.go", StartLine: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Logf("cleanup: close store: %v", err)
+	}
 
 	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1")
 

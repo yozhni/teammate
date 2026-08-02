@@ -8,6 +8,7 @@ import (
 	"testing"
 )
 
+// RunCommand executes a binary with arguments and returns stdout, stderr, and any error.
 func RunCommand(t *testing.T, binary string, args ...string) (string, string, error) {
 	t.Helper()
 
@@ -20,6 +21,7 @@ func RunCommand(t *testing.T, binary string, args ...string) (string, string, er
 	return stdout.String(), stderr.String(), err
 }
 
+// BuildTeammate compiles the teammate binary and returns its path.
 func BuildTeammate(t *testing.T) string {
 	t.Helper()
 
@@ -57,6 +59,7 @@ func findProjectRoot(t *testing.T) string {
 	}
 }
 
+// SetupTestProject creates a temporary Go project with sample source files.
 func SetupTestProject(t *testing.T) string {
 	t.Helper()
 
@@ -104,6 +107,7 @@ func HandleRequest() {
 	return dir
 }
 
+// SetupTestProjectWithConfig creates a temporary Go project and writes a config file.
 func SetupTestProjectWithConfig(t *testing.T, configContent string) (string, string) {
 	t.Helper()
 

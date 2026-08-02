@@ -14,7 +14,10 @@ func init() {
 // Dockerfiles, CI/CD workflows, and Makefiles.
 type DockerfileCollector struct{}
 
+// Name returns the collector identifier for Dockerfile and CI files.
 func (c *DockerfileCollector) Name() string { return "dockerfile" }
+
+// Extensions returns the file extensions handled by the Dockerfile collector.
 func (c *DockerfileCollector) Extensions() []string {
 	return []string{"Dockerfile", ".yml", ".yaml", "Makefile", "makefile", "Justfile", "justfile"}
 }
@@ -22,19 +25,16 @@ func (c *DockerfileCollector) Extensions() []string {
 var (
 	dockerfileFromRegex   = regexp.MustCompile(`^FROM\s+(\S+)(?:\s+AS\s+(\S+))?`)
 	dockerfileRunRegex    = regexp.MustCompile(`^RUN\s+(.+)`)
-	dockerfileCopyRegex   = regexp.MustCompile(`^COPY\s+(.+)`)
-	dockerfileCmdRegex    = regexp.MustCompile(`^CMD\s+(.+)`)
 	dockerfileExposeRegex = regexp.MustCompile(`^EXPOSE\s+(\d+)`)
-	dockerfileComment     = regexp.MustCompile(`^#\s*(.+)`)
 
-	yamlJobRegex    = regexp.MustCompile(`^  (\w[\w-]*):`)
-	yamlStepRegex   = regexp.MustCompile(`^    -\s+(?:name:\s+)?(.+)`)
-	yamlUsesRegex   = regexp.MustCompile(`^\s+uses:\s+(.+)`)
-	yamlRunRegex    = regexp.MustCompile(`^\s+run:\s*(.*)`)
+	yamlJobRegex  = regexp.MustCompile(`^  (\w[\w-]*):`)
+	yamlStepRegex = regexp.MustCompile(`^    -\s+(?:name:\s+)?(.+)`)
+	yamlUsesRegex = regexp.MustCompile(`^\s+uses:\s+(.+)`)
 
 	makefileTargetRegex = regexp.MustCompile(`^([\w/-]+)\s*:\s*(.*)`)
 )
 
+// Collect extracts build stages, CI jobs, and Makefile targets from config files.
 func (c *DockerfileCollector) Collect(path string, content []byte) ([]DocChunk, error) {
 	text := string(content)
 	lines := strings.Split(text, "\n")
@@ -67,49 +67,67 @@ func (c *DockerfileCollector) collectDockerfile(path string, lines []string) []D
 
 		switch {
 		case strings.HasPrefix(trimmed, "FROM"):
-			if m := dockerfileFromRegex.FindStringSubmatch(trimmed); m != nil {
-				name := m[1]
-				if m[2] != "" {
-					name = m[2] + " (from " + m[1] + ")"
-				}
-				chunks = append(chunks, DocChunk{
-					Source:    path,
-					ChunkType: "doc_config",
-					Name:      name,
-					Content:   trimmed,
-					LineStart: i + 1,
-					LineEnd:   i + 1,
-					Metadata:  map[string]string{"config_type": "docker_stage"},
-				})
-			}
+			chunks = append(chunks, c.parseDockerFrom(path, trimmed, i)...)
 		case strings.HasPrefix(trimmed, "RUN"):
-			if m := dockerfileRunRegex.FindStringSubmatch(trimmed); m != nil {
-				chunks = append(chunks, DocChunk{
-					Source:    path,
-					ChunkType: "doc_config",
-					Name:      "run",
-					Content:   m[1],
-					LineStart: i + 1,
-					LineEnd:   i + 1,
-					Metadata:  map[string]string{"config_type": "docker_command"},
-				})
-			}
+			chunks = append(chunks, c.parseDockerRun(path, trimmed, i)...)
 		case strings.HasPrefix(trimmed, "EXPOSE"):
-			if m := dockerfileExposeRegex.FindStringSubmatch(trimmed); m != nil {
-				chunks = append(chunks, DocChunk{
-					Source:    path,
-					ChunkType: "doc_config",
-					Name:      "port " + m[1],
-					Content:   trimmed,
-					LineStart: i + 1,
-					LineEnd:   i + 1,
-					Metadata:  map[string]string{"config_type": "docker_port"},
-				})
-			}
+			chunks = append(chunks, c.parseDockerExpose(path, trimmed, i)...)
 		}
 	}
 
 	return chunks
+}
+
+func (c *DockerfileCollector) parseDockerFrom(path, trimmed string, lineIndex int) []DocChunk {
+	m := dockerfileFromRegex.FindStringSubmatch(trimmed)
+	if m == nil {
+		return nil
+	}
+	name := m[1]
+	if m[2] != "" {
+		name = m[2] + " (from " + m[1] + ")"
+	}
+	return []DocChunk{{
+		Source:    path,
+		ChunkType: "doc_config",
+		Name:      name,
+		Content:   trimmed,
+		LineStart: lineIndex + 1,
+		LineEnd:   lineIndex + 1,
+		Metadata:  map[string]string{"config_type": "docker_stage"},
+	}}
+}
+
+func (c *DockerfileCollector) parseDockerRun(path, trimmed string, lineIndex int) []DocChunk {
+	m := dockerfileRunRegex.FindStringSubmatch(trimmed)
+	if m == nil {
+		return nil
+	}
+	return []DocChunk{{
+		Source:    path,
+		ChunkType: "doc_config",
+		Name:      "run",
+		Content:   m[1],
+		LineStart: lineIndex + 1,
+		LineEnd:   lineIndex + 1,
+		Metadata:  map[string]string{"config_type": "docker_command"},
+	}}
+}
+
+func (c *DockerfileCollector) parseDockerExpose(path, trimmed string, lineIndex int) []DocChunk {
+	m := dockerfileExposeRegex.FindStringSubmatch(trimmed)
+	if m == nil {
+		return nil
+	}
+	return []DocChunk{{
+		Source:    path,
+		ChunkType: "doc_config",
+		Name:      "port " + m[1],
+		Content:   trimmed,
+		LineStart: lineIndex + 1,
+		LineEnd:   lineIndex + 1,
+		Metadata:  map[string]string{"config_type": "docker_port"},
+	}}
 }
 
 func (c *DockerfileCollector) collectCIWorkflow(path string, lines []string) []DocChunk {

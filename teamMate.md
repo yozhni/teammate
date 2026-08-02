@@ -1031,6 +1031,19 @@ github.com/yozhni/teammate/
 
 ---
 
+## Features Next Week (Week 7)
+
+1. **HTTP Transport** — Add HTTP/SSE transport alongside stdio for web-based clients
+2. **Session Management** — Persistent sessions with state across requests
+3. **Eval Suite Expansion** — Grow from 10 to 20+ eval queries covering edge cases
+4. **Cursor/Codex Integration** — Test MCP server with real AI coding assistants
+5. **Auth Layer** — API key or token-based authentication for HTTP transport
+6. **Parser Config Migration** — Move parser constants (MaxFileSize, MaxCacheEntries, IncrementalThreshold) to config.yaml
+7. **Code Quality** — Ongoing lint cleanup, increase test coverage to 80%+
+8. **Benchmark Extension** — Extend `make bench` beyond Go: add large synthetic fixtures + parse benchmarks for Python, JavaScript, and TypeScript (parser already supports all four via `grammars.DetectLanguage`); optionally benchmark `ExtractReferences` per language
+
+---
+
 ## Next Steps
 
 1. **Week 0:** ✅ AST parsing spike complete
