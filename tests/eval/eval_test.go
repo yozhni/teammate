@@ -74,6 +74,8 @@ type EvalQuery struct {
 	ExpectedKeywords []string
 	MinResults       int
 	MaxRank          int
+	ExpectedTop      string // assert top-1 result's file contains this
+	Negative         bool   // assert query returns few/no results
 }
 
 var evalCodeQueries = []EvalQuery{
@@ -176,6 +178,68 @@ var evalCodeQueries = []EvalQuery{
 		MinResults:       3,
 		MaxRank:          5,
 	},
+	// Category E: Ranking precision (top-1)
+	{
+		Query:         "Execute() entry point",
+		Type:          "navigation",
+		ExpectedTop:   "command.go",
+		MinResults:    1,
+		MaxRank:       5,
+		ExpectedFiles: []string{"command.go"},
+	},
+	{
+		Query:         "flag.FlagSet usage",
+		Type:          "navigation",
+		ExpectedTop:   "command.go",
+		MinResults:    1,
+		MaxRank:       5,
+		ExpectedFiles: []string{"command.go"},
+	},
+	// Category F: Negative (no relevant results)
+	{
+		Query:    "quantum entanglement",
+		Type:     "negative",
+		Negative: true,
+	},
+	{
+		Query:    "recipe for borscht",
+		Type:     "negative",
+		Negative: true,
+	},
+	// Category G: Cross-file refs
+	{
+		Query:            "pflag dependency usage",
+		Type:             "navigation",
+		ExpectedFiles:    []string{"go.mod", "command.go", "flag_groups.go"},
+		ExpectedKeywords: []string{"pflag"},
+		MinResults:       2,
+		MaxRank:          5,
+	},
+	{
+		Query:            "markdown doc generation helpers",
+		Type:             "navigation",
+		ExpectedFiles:    []string{"md_docs.go"},
+		ExpectedKeywords: []string{"markdown"},
+		MinResults:       2,
+		MaxRank:          5,
+	},
+	// Category H: Synonyms (stable top-3 across phrasings)
+	{
+		Query:         "run a command",
+		Type:          "navigation",
+		ExpectedTop:   "command.go",
+		MinResults:    1,
+		MaxRank:       5,
+		ExpectedFiles: []string{"command.go"},
+	},
+	{
+		Query:         "how do commands run",
+		Type:          "navigation",
+		ExpectedTop:   "command.go",
+		MinResults:    1,
+		MaxRank:       5,
+		ExpectedFiles: []string{"command.go"},
+	},
 }
 
 var evalDocQueries = []EvalQuery{
@@ -204,6 +268,38 @@ var evalDocQueries = []EvalQuery{
 		MinResults:       2,
 		MaxRank:          5,
 	},
+	{
+		Query:            "cobra license",
+		Type:             "doc",
+		ExpectedFiles:    []string{"LICENSE"},
+		ExpectedKeywords: []string{"license"},
+		MinResults:       1,
+		MaxRank:          5,
+	},
+	{
+		Query:            "cobra active help",
+		Type:             "doc",
+		ExpectedFiles:    []string{"active_help.md"},
+		ExpectedKeywords: []string{"active", "help"},
+		MinResults:       1,
+		MaxRank:          5,
+	},
+	{
+		Query:            "cobra completions documentation",
+		Type:             "doc",
+		ExpectedFiles:    []string{"user_guide.md"},
+		ExpectedKeywords: []string{"completion"},
+		MinResults:       1,
+		MaxRank:          5,
+	},
+	{
+		Query:            "cobra contributing guidelines",
+		Type:             "doc",
+		ExpectedFiles:    []string{"CONTRIBUTING.md"},
+		ExpectedKeywords: []string{"contributing"},
+		MinResults:       1,
+		MaxRank:          5,
+	},
 }
 
 func TestEvalQueries(t *testing.T) {
@@ -214,6 +310,9 @@ func TestEvalQueries(t *testing.T) {
 	idx := getCodeIndexer(t)
 
 	for _, q := range evalCodeQueries {
+		if q.Negative {
+			continue
+		}
 		t.Run(q.Query, func(t *testing.T) {
 			results, err := idx.Search(context.Background(), q.Query, 5)
 			if err != nil {
@@ -302,6 +401,50 @@ func TestEvalQueries_WithDocs(t *testing.T) {
 	t.Logf("total doc chunks found across all queries: %d", docCountTotal)
 }
 
+func TestEvalQueryPrecision(t *testing.T) {
+	if !testhelper.OllamaRunning() {
+		t.Skip("WARNING: Ollama not running, skipping eval test")
+	}
+
+	idx := getCodeIndexer(t)
+
+	for _, q := range evalCodeQueries {
+		if q.ExpectedTop == "" || q.Negative {
+			continue
+		}
+		t.Run(q.Query, func(t *testing.T) {
+			results, err := idx.Search(context.Background(), q.Query, 5)
+			if err != nil {
+				t.Fatalf("Search() error: %v", err)
+			}
+			evalResults(t, results, q)
+		})
+	}
+}
+
+func TestEvalNegativeQueries(t *testing.T) {
+	if !testhelper.OllamaRunning() {
+		t.Skip("WARNING: Ollama not running, skipping eval test")
+	}
+
+	idx := getCodeIndexer(t)
+
+	for _, q := range evalCodeQueries {
+		if !q.Negative {
+			continue
+		}
+		t.Run(q.Query, func(t *testing.T) {
+			results, err := idx.Search(context.Background(), q.Query, 5)
+			if err != nil {
+				t.Fatalf("Search() error: %v", err)
+			}
+			if len(results) > 1 {
+				t.Errorf("negative query %q returned %d results, want 0 or 1", q.Query, len(results))
+			}
+		})
+	}
+}
+
 func evalResults(t *testing.T, results []index.Result, q EvalQuery) {
 	t.Helper()
 
@@ -313,6 +456,18 @@ func evalResults(t *testing.T, results []index.Result, q EvalQuery) {
 		}
 		t.Logf("  %d. %s:%d-%d [%s] %s (score: %.4f) snippet=%q",
 			i+1, filepath.Base(r.FilePath), r.LineStart, r.LineEnd, r.ChunkType, r.ChunkName, r.Score, snippet)
+	}
+
+	if q.MaxRank > 0 && len(results) > q.MaxRank {
+		t.Errorf("got %d results, want at most %d (MaxRank)", len(results), q.MaxRank)
+	}
+
+	if q.ExpectedTop != "" {
+		if len(results) == 0 {
+			t.Error("no results to check ExpectedTop")
+		} else if !strings.Contains(results[0].FilePath, q.ExpectedTop) {
+			t.Errorf("top-1 result file %q does not contain %q", results[0].FilePath, q.ExpectedTop)
+		}
 	}
 
 	if len(q.ExpectedFiles) > 0 {

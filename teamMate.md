@@ -1047,7 +1047,7 @@ github.com/yozhni/teammate/
 
 1. **HTTP Transport** — Add HTTP/SSE transport alongside stdio for web-based clients
 2. **Session Management** — Persistent sessions with state across requests
-3. **Eval Suite Expansion** — Grow from 10 to 20+ eval queries covering edge cases
+3. **Eval Suite Expansion** — ✅ Done: expanded from 15 to 25 queries (ranking precision, negative, cross-file, synonym categories); added ExpectedTop/Negative fields; enforce MaxRank
 4. **Cursor/Codex Integration** — Test MCP server with real AI coding assistants
 5. **Auth Layer** — API key or token-based authentication for HTTP transport
 6. **Parser Config Migration** — ✅ Done: MaxFileSize and MaxCacheEntries configurable via config.yaml; removed dead IncrementalThreshold
