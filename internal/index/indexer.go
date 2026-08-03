@@ -54,8 +54,12 @@ func CreateIndexer(cfg *config.Config) (*Indexer, error) {
 		timeout = 5 * time.Minute
 	}
 	embedder := llm.CreateOllamaEmbedder(cfg.LLM.Model, cfg.LLM.OllamaURL, timeout)
-	p := parser.CreateParser()
-	cache := parser.CreateTreeCache()
+	parserCfg := &parser.Config{
+		MaxFileSize:     cfg.Parser.MaxFileSize,
+		MaxCacheEntries: cfg.Parser.MaxCacheEntries,
+	}
+	p := parser.CreateParserWithConfig(parserCfg)
+	cache := parser.CreateTreeCacheWithConfig(parserCfg)
 
 	backup := CreateBackupManager(indexPath, cfg.Indexing.BackupPath, cfg.Indexing.MaxBackups, cfg.Indexing.BackupVersion)
 

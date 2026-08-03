@@ -1050,9 +1050,10 @@ github.com/yozhni/teammate/
 3. **Eval Suite Expansion** — Grow from 10 to 20+ eval queries covering edge cases
 4. **Cursor/Codex Integration** — Test MCP server with real AI coding assistants
 5. **Auth Layer** — API key or token-based authentication for HTTP transport
-6. **Parser Config Migration** — Move parser constants (MaxFileSize, MaxCacheEntries, IncrementalThreshold) to config.yaml
+6. **Parser Config Migration** — ✅ Done: MaxFileSize and MaxCacheEntries configurable via config.yaml; removed dead IncrementalThreshold
 7. **Code Quality** — Ongoing lint cleanup, increase test coverage to 80%+
 8. **Benchmark Extension** — ✅ Done: added Python/JS/TS large fixtures + parse benchmarks; column headers in Makefile
+9. **GitHub Branch Protection** — Enable branch protection on main: require PRs, require 1 approval, require review from Code Owners (CODEOWNERS file added; protection rule must be enabled manually in Settings → Branches)
 
 ---
 

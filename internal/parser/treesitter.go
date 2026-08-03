@@ -27,11 +27,16 @@ type ParserImpl struct {
 
 // CreateParser creates a new ParserImpl with default configuration and Go language support.
 func CreateParser() *ParserImpl {
+	return CreateParserWithConfig(DefaultConfig())
+}
+
+// CreateParserWithConfig creates a new ParserImpl with the given configuration.
+func CreateParserWithConfig(cfg *Config) *ParserImpl {
 	lang := grammars.GoLanguage()
 	parser := gts.NewParser(lang)
 	parsers := make(map[string]*gts.Parser)
 	parsers[".go"] = parser
-	return &ParserImpl{parser: parser, lang: lang, config: DefaultConfig(), parsers: parsers}
+	return &ParserImpl{parser: parser, lang: lang, config: cfg, parsers: parsers}
 }
 
 // DetectLanguage returns the tree-sitter language for the given filename extension.

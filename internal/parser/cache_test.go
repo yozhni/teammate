@@ -134,7 +134,7 @@ func TestCacheClear(t *testing.T) {
 }
 
 func TestCacheLRUEviction(t *testing.T) {
-	config := &Config{IncrementalThreshold: DefaultIncrementalThreshold, MaxCacheEntries: 3}
+	config := &Config{MaxCacheEntries: 3}
 	cache := CreateTreeCacheWithConfig(config)
 	p := CreateParser()
 

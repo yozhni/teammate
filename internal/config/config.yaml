@@ -88,3 +88,14 @@ ranking:
   # Higher values = fewer results (may miss relevant matches).
   # Default: 0.22
   min_similarity: 0.22
+
+parser:
+  # Maximum file size in bytes the parser will process.
+  # Files larger than this are skipped with an error.
+  # Default: 52428800 (50MB)
+  max_file_size: 52428800
+
+  # Maximum number of parsed ASTs held in the LRU cache.
+  # Older entries are evicted when this limit is exceeded.
+  # Default: 1000
+  max_cache_entries: 1000

@@ -3,6 +3,14 @@ set -e
 
 echo "Running pre-commit checks..."
 
+# 0. Warn if baseline.txt is being committed
+if git diff --cached --name-only | grep -q "benchmarks/baseline.txt"; then
+  echo ""
+  echo "⚠️  WARNING: benchmarks/baseline.txt is being committed."
+  echo "   Only @yozhni should approve changes to this file."
+  echo ""
+fi
+
 # 1. Compilation errors
 echo "→ go vet..."
 go vet ./...

@@ -26,6 +26,20 @@ type Config struct {
 	LLM      LLMConfig      `yaml:"llm"`
 	Indexing IndexingConfig `yaml:"indexing"`
 	Ranking  RankingConfig  `yaml:"ranking"`
+	Parser   ParserConfig   `yaml:"parser"`
+}
+
+// ParserConfig controls parser behavior and file limits.
+type ParserConfig struct {
+	// MaxFileSize is the maximum file size in bytes the parser will process.
+	// Files larger than this are skipped with an error.
+	// Default: 52428800 (50MB)
+	MaxFileSize int `yaml:"max_file_size"`
+
+	// MaxCacheEntries is the maximum number of parsed ASTs held in the LRU cache.
+	// Older entries are evicted when this limit is exceeded.
+	// Default: 1000
+	MaxCacheEntries int `yaml:"max_cache_entries"`
 }
 
 // RankingConfig controls search result ranking.
