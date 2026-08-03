@@ -2,6 +2,7 @@ package parser
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -73,5 +74,32 @@ func BenchmarkExtractReferences(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		ExtractReferences(tree, src, p.Lang(), "bench.go")
+	}
+}
+
+func BenchmarkParsePython(b *testing.B) {
+	path := filepath.Join("testdata", "large_python.py")
+	p := CreateParser()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		p.ParseFileAuto(path) //nolint:errcheck // benchmarks measure parse timing only
+	}
+}
+
+func BenchmarkParseJavaScript(b *testing.B) {
+	path := filepath.Join("testdata", "large_javascript.js")
+	p := CreateParser()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		p.ParseFileAuto(path) //nolint:errcheck // benchmarks measure parse timing only
+	}
+}
+
+func BenchmarkParseTypeScript(b *testing.B) {
+	path := filepath.Join("testdata", "large_typescript.ts")
+	p := CreateParser()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		p.ParseFileAuto(path) //nolint:errcheck // benchmarks measure parse timing only
 	}
 }

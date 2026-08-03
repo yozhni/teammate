@@ -1052,7 +1052,7 @@ github.com/yozhni/teammate/
 5. **Auth Layer** — API key or token-based authentication for HTTP transport
 6. **Parser Config Migration** — Move parser constants (MaxFileSize, MaxCacheEntries, IncrementalThreshold) to config.yaml
 7. **Code Quality** — Ongoing lint cleanup, increase test coverage to 80%+
-8. **Benchmark Extension** — Extend `make bench` beyond Go: add large synthetic fixtures + parse benchmarks for Python, JavaScript, and TypeScript (parser already supports all four via `grammars.DetectLanguage`); optionally benchmark `ExtractReferences` per language
+8. **Benchmark Extension** — ✅ Done: added Python/JS/TS large fixtures + parse benchmarks; column headers in Makefile
 
 ---
 

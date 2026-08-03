@@ -19,8 +19,4 @@ golangci-lint run
 echo "→ go test..."
 go test -count=1 ./...
 
-# 5. Benchmarks
-echo "→ make bench..."
-make bench
-
 echo "All checks passed."

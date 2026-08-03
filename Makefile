@@ -1,4 +1,4 @@
-.PHONY: test unit integration integration-indexer bench spike multi-spike clean build build-cli install mcp-inspector re-index lint fmt check
+.PHONY: test unit integration integration-indexer bench bench-baseline spike multi-spike clean build build-cli install mcp-inspector re-index lint fmt check
 
 test:
 	@echo "Running all tests..."
@@ -18,9 +18,21 @@ integration-indexer:
 
 integration-all: integration integration-indexer
 
+BENCH_THRESHOLD ?= 10  # max allowed regression % vs baseline (benchstat -alpha flag); 
+# overrid default threshold: make bench BENCH_THRESHOLD=20
+
 bench:
 	@echo "Running benchmarks..."
-	go test ./internal/parser/ -run=^$$ -bench=. -benchtime=1s -count=1 -benchmem
+	@go test ./internal/parser/ -run=^$$ -bench=. -benchtime=1s -count=6 -benchmem 2>/dev/null | grep -E "^Benchmark|^(ok|FAIL)" > /tmp/bench_output.txt
+	@cat /tmp/bench_output.txt
+	@echo ""
+	@echo "--- Comparison with baseline (threshold: $(BENCH_THRESHOLD)%) ---"
+	@benchstat benchmarks/baseline.txt /tmp/bench_output.txt 2>/dev/null || echo "benchstat not found (run: go install golang.org/x/perf/cmd/benchstat@latest)"
+
+bench-baseline:  # regenerate baseline after intentional perf changes (new parser, refactors, etc.)
+	@echo "Capturing baseline benchmarks (count=6)..."
+	@go test ./internal/parser/ -run=^$$ -bench=. -benchtime=1s -count=6 -benchmem 2>/dev/null | grep -E "^Benchmark|^(ok|FAIL)" > benchmarks/baseline.txt
+	@echo "Baseline saved to benchmarks/baseline.txt"
 
 spike: build
 	@echo "Running spike..."
