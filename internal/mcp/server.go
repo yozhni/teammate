@@ -36,3 +36,10 @@ func ServeStdioLazy(readyIdx *ReadyIndexer) error {
 	s := CreateMCPServer(readyIdx)
 	return server.ServeStdio(s)
 }
+
+// ServeHTTP starts the MCP server over Streamable HTTP with a lazily initialized indexer.
+func ServeHTTP(readyIdx *ReadyIndexer, addr string) error {
+	s := CreateMCPServer(readyIdx)
+	httpSrv := server.NewStreamableHTTPServer(s)
+	return httpSrv.Start(addr)
+}

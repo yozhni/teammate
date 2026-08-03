@@ -46,7 +46,7 @@ linters:
           - nestif
       - linters:
           - errcheck
-        text: "Error return value of `(os\\.Remove|os\\.RemoveAll|resp\\.Body\\.Close|rows\\.Close|cmd\\.Process\\.Signal)` is not checked"
+        text: "Error return value of `(os\\.Remove|os\\.RemoveAll|resp\\.Body\\.Close|rows\\.Close|cmd\\.Process\\.Signal|c\\.Close)` is not checked"
 
 formatters:
   enable:

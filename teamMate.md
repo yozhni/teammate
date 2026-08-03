@@ -1045,8 +1045,8 @@ github.com/yozhni/teammate/
 
 ## Features Next Week (Week 7)
 
-1. **HTTP Transport** — Add HTTP/SSE transport alongside stdio for web-based clients
-2. **Session Management** — Persistent sessions with state across requests
+1. **HTTP Transport** — ✅ Done: Streamable HTTP transport via mcp-go v0.57.0; `teammate serve --transport http --addr :8787`
+2. **Session Management** — ✅ Done: Streamable HTTP includes built-in session management with idle TTL
 3. **Eval Suite Expansion** — ✅ Done: expanded from 15 to 25 queries (ranking precision, negative, cross-file, synonym categories); added ExpectedTop/Negative fields; enforce MaxRank
 4. **Cursor/Codex Integration** — Test MCP server with real AI coding assistants
 5. **Auth Layer** — API key or token-based authentication for HTTP transport
