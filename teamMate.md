@@ -431,6 +431,18 @@ indexing:
 
 **Performance:** 66s total (2 indexing operations: code + docs, shared via sync.Once)
 
+#### Parser Performance Tests — HARDENED
+
+- [x] De-flaked `TestParseRealProject` (was flaky under machine load)
+  - Root cause: wall-clock timing inflated by load from other processes → false failures
+  - Fix: warm-up pass (parse each file once to reach steady state) + **CPU-time measurement** via `getrusage` (user + system time), which is immune to external load
+  - Budget kept: avg CPU parse time ≤ 10ms per file (measured: cobra ~3.7ms, gin ~3.2ms)
+- [x] Added `TestParseRealProjectLatency` — catches latency-only regressions (e.g., an added `sleep` or lock wait per file) that CPU time cannot detect
+  - Method: parse each file 7×, take min wall-clock vs min CPU-time; fail if `min_wall > min_cpu + 20ms`
+  - Why it works: a deterministic delay appears in every sample and survives the minimum; load noise hits only some samples and does not
+  - Verified: 50ms-sleep regression detected end-to-end; 0 false positives in simulation (even under pathological 200ms load noise); 10/10 clean passes under load 16
+- [x] Shared helpers extracted: `walkGoFiles`, `warmUpParse`, `cpuTime` (`tests/integration/project_test.go`)
+
 #### Future MCP Tools (when dependencies are implemented)
 - [ ] `get_git_status` — git branch, modified files, uncommitted changes (requires go-git or os/exec)
 - [ ] `get_test_coverage` — test coverage per function/file (requires coverage.out parsing)
@@ -1061,5 +1073,5 @@ github.com/yozhni/teammate/
 
 ---
 
-*Last Updated: July 31, 2026*
+*Last Updated: August 3, 2026*
 *Author: TeamMate Team*
