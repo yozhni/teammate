@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -42,14 +41,14 @@ func TestParseRealProject(t *testing.T) {
 			var slowestFile string
 
 			if err := walkGoFiles(projectDir, func(path string) error {
-				start := cpuTime()
+				start := testhelper.CPUTime()
 				tree, src, err := p.ParseFile(path)
 				if err != nil {
 					t.Errorf("failed to parse %s: %v", path, err)
 					return nil
 				}
 				cache.Put(path, tree, src)
-				elapsed := cpuTime() - start
+				elapsed := testhelper.CPUTime() - start
 
 				totalTime += elapsed
 				fileCount++
@@ -148,11 +147,11 @@ func TestParseRealProjectLatency(t *testing.T) {
 				minWall := time.Duration(1<<63 - 1)
 
 				for i := 0; i < samples; i++ {
-					cpuStart := cpuTime()
+					cpuStart := testhelper.CPUTime()
 					wallStart := time.Now()
 					_, _, err := p.ParseFile(path)
 					wall := time.Since(wallStart)
-					cpu := cpuTime() - cpuStart
+					cpu := testhelper.CPUTime() - cpuStart
 					if err != nil {
 						t.Errorf("failed to parse %s: %v", path, err)
 						return nil
@@ -181,21 +180,6 @@ func TestParseRealProjectLatency(t *testing.T) {
 			t.Logf("Worst latency gap: %s (%v)", worstFile, worstDiff)
 		})
 	}
-}
-
-// cpuTime returns the user and system CPU time consumed by this process.
-// Measuring CPU time instead of wall time keeps the parse assertions immune
-// to system load: other processes can stretch the wall clock but cannot
-// inflate the CPU time the parser actually uses.
-func cpuTime() time.Duration {
-	var ru syscall.Rusage
-	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &ru); err != nil {
-		return 0
-	}
-	return time.Duration(ru.Utime.Sec)*time.Second +
-		time.Duration(ru.Utime.Usec)*time.Microsecond +
-		time.Duration(ru.Stime.Sec)*time.Second +
-		time.Duration(ru.Stime.Usec)*time.Microsecond
 }
 
 func TestCacheIncrementalOnRealProject(t *testing.T) {

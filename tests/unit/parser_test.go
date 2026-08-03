@@ -7,6 +7,7 @@ import (
 
 	"github.com/odvcencio/gotreesitter/grammars"
 	"github.com/yozhni/teammate/internal/parser"
+	"github.com/yozhni/teammate/tests/testhelper"
 )
 
 func TestParseSimple(t *testing.T) {
@@ -192,9 +193,9 @@ func main() {
 `)
 
 	p := parser.CreateParser()
-	start := time.Now()
+	start := testhelper.CPUTime()
 	_, err := p.Parse(src)
-	elapsed := time.Since(start)
+	elapsed := testhelper.CPUTime() - start
 
 	if err != nil {
 		t.Fatalf("parse failed: %v", err)
