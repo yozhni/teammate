@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "teammate": {
+      "url": "http://127.0.0.1:87870/mcp"
+    }
+  }
+}

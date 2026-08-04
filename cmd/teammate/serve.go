@@ -31,6 +31,14 @@ func createServeCmd() *cobra.Command {
 				return err
 			}
 
+			// Use config values as defaults; flags override if explicitly set.
+			if !cmd.Flags().Changed("transport") {
+				transport = cfg.MCP.Transport
+			}
+			if !cmd.Flags().Changed("addr") {
+				addr = cfg.MCP.Addr()
+			}
+
 			readyIdx := mcp.CreateReadyIndexer()
 			loadedIdx := startBackgroundIndexLoad(cfg, readyIdx)
 

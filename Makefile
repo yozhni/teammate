@@ -1,4 +1,4 @@
-.PHONY: test unit integration integration-indexer bench bench-baseline spike multi-spike clean build build-cli install mcp-inspector re-index lint fmt check
+.PHONY: test unit integration integration-indexer bench bench-baseline spike multi-spike clean build build-cli install mcp-inspector mcp-config re-index lint fmt check
 
 test:
 	@echo "Running all tests..."
@@ -122,6 +122,11 @@ mcp-inspector: build-cli
 	echo "Starting MCP Inspector..."; \
 	echo "Open http://localhost:6274 in your browser"; \
 	npx @modelcontextprotocol/inspector ./bin/teammate serve
+
+# Generate MCP config files (.cursor/mcp.json, .codex/config.json, .windsurf/config.json)
+# Reads host/port from config.yaml; override with --addr flag.
+mcp-config:
+	@go run ./cmd/teammate mcp-config
 
 lint:
 	@echo "Running golangci-lint..."

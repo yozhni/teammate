@@ -99,3 +99,16 @@ parser:
   # Older entries are evicted when this limit is exceeded.
   # Default: 1000
   max_cache_entries: 1000
+
+mcp:
+  # Listen host for HTTP transport.
+  # Default: "127.0.0.1"
+  host: "127.0.0.1"
+
+  # Listen port for HTTP transport.
+  # Default: 8787
+  port: 8787
+
+  # Default transport type: "stdio" or "http".
+  # Default: "stdio"
+  transport: "stdio"

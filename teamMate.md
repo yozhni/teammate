@@ -1048,7 +1048,7 @@ github.com/yozhni/teammate/
 1. **HTTP Transport** — ✅ Done: Streamable HTTP transport via mcp-go v0.57.0; `teammate serve --transport http --addr :8787`
 2. **Session Management** — ✅ Done: Streamable HTTP includes built-in session management with idle TTL
 3. **Eval Suite Expansion** — ✅ Done: expanded from 15 to 25 queries (ranking precision, negative, cross-file, synonym categories); added ExpectedTop/Negative fields; enforce MaxRank
-4. **Cursor/Codex Integration** — Test MCP server with real AI coding assistants
+4. **Cursor/Codex Integration** — ✅ Done: integration tests verify 13 tools via Streamable HTTP; smoke test script; config snippets for Cursor/Codex/Windsurf
 5. **Auth Layer** — API key or token-based authentication for HTTP transport
 6. **Parser Config Migration** — ✅ Done: MaxFileSize and MaxCacheEntries configurable via config.yaml; removed dead IncrementalThreshold
 7. **Code Quality** — Ongoing lint cleanup, increase test coverage to 80%+
@@ -1071,6 +1071,49 @@ github.com/yozhni/teammate/
 10. **Week 9:** Agent Logic + Staleness Detection (`teammate check`, semantic analysis)
 11. **Week 10-11:** VS Code Extension
 12. **Week 12:** Multi-Project Ecosystem + Release
+
+---
+
+## MCP Server Workflow
+
+### Quick Start
+1. Index your project: `teammate index .`
+2. Generate AI assistant configs: `teammate mcp-config`
+3. Start HTTP server: `teammate serve --transport http`
+4. Open AI assistant in your project — config auto-detected
+
+### Supported AI Assistants
+| Assistant | Config Path | Auto-detected |
+|-----------|-------------|---------------|
+| Cursor | `.cursor/mcp.json` | Yes |
+| Codex | `.codex/config.json` | Yes |
+| Windsurf | `.windsurf/config.json` | Yes |
+
+### Manual Test
+```bash
+# Start server
+teammate serve --transport http --addr :8787
+
+# Run smoke test
+./scripts/test-mcp-client.sh
+```
+
+### Available Tools (13)
+| Tool | Description |
+|------|-------------|
+| `search` | Natural language code search |
+| `find_definition` | Go to definition |
+| `find_references` | Find all usages |
+| `get_structure` | AST overview of a file |
+| `read_file` | Read file with line range |
+| `list_files` | List project files |
+| `status` | Index statistics |
+| `get_callers` | Find all callers of a function |
+| `get_callees` | Find all functions called by a function |
+| `get_dependencies` | Package dependencies |
+| `get_implementors` | Interface implementations |
+| `get_node_context` | Full function context (callers + callees) |
+| `search_nodes` | Search functions/types by name |
 
 ---
 

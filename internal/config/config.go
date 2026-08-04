@@ -27,6 +27,27 @@ type Config struct {
 	Indexing IndexingConfig `yaml:"indexing"`
 	Ranking  RankingConfig  `yaml:"ranking"`
 	Parser   ParserConfig   `yaml:"parser"`
+	MCP      MCPConfig      `yaml:"mcp"`
+}
+
+// MCPConfig controls MCP server behavior.
+type MCPConfig struct {
+	// Host is the listen host for HTTP transport.
+	// Default: "127.0.0.1"
+	Host string `yaml:"host"`
+
+	// Port is the listen port for HTTP transport.
+	// Default: 8787
+	Port int `yaml:"port"`
+
+	// Transport is the default transport type: "stdio" or "http".
+	// Default: "stdio"
+	Transport string `yaml:"transport"`
+}
+
+// Addr returns host:port string.
+func (m MCPConfig) Addr() string {
+	return fmt.Sprintf("%s:%d", m.Host, m.Port)
 }
 
 // ParserConfig controls parser behavior and file limits.
