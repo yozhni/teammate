@@ -1049,7 +1049,7 @@ github.com/yozhni/teammate/
 2. **Session Management** — ✅ Done: Streamable HTTP includes built-in session management with idle TTL
 3. **Eval Suite Expansion** — ✅ Done: expanded from 15 to 25 queries (ranking precision, negative, cross-file, synonym categories); added ExpectedTop/Negative fields; enforce MaxRank
 4. **Cursor/Codex Integration** — ✅ Done: integration tests verify 13 tools via Streamable HTTP; smoke test script; config snippets for Cursor/Codex/Windsurf
-5. **Auth Layer** — API key or token-based authentication for HTTP transport
+5. **Auth Layer** — API key or token-based authentication for HTTP transport; mTLS (per-user certificates) planned for future
 6. **Parser Config Migration** — ✅ Done: MaxFileSize and MaxCacheEntries configurable via config.yaml; removed dead IncrementalThreshold
 7. **Code Quality** — Ongoing lint cleanup, increase test coverage to 80%+
 8. **Benchmark Extension** — ✅ Done: added Python/JS/TS large fixtures + parse benchmarks; column headers in Makefile

@@ -311,6 +311,56 @@ All values have sensible defaults — edit as needed.
 - Path validation prevents directory traversal
 - File size limits prevent memory exhaustion
 
+## Remote Access
+
+TeamMate runs locally by default (127.0.0.1). For remote access, use an SSH tunnel.
+
+### Remote Server Setup
+
+```bash
+# SSH into remote server
+ssh user@remote-server
+
+# Install TeamMate
+go install github.com/yozhni/teammate/cmd/teammate@latest
+
+# Index your project
+teammate index .
+
+# Start HTTP server (binds to localhost only)
+teammate serve --transport http --addr 127.0.0.1:8787
+```
+
+### Local Machine (SSH Tunnel)
+
+```bash
+# Create SSH tunnel (run on your local machine)
+ssh -L 8787:localhost:8787 user@remote-server
+```
+
+### Connect AI Assistant
+
+```
+┌─────────────────┐     SSH tunnel      ┌─────────────────┐
+│  Local Machine  │ ◄──────────────────► │ Remote Server   │
+│                 │                      │                 │
+│  AI Assistant   │                      │ TeamMate Server │
+│  connects to    │                      │ running on      │
+│  localhost:8787 │                      │ 127.0.0.1:8787  │
+└─────────────────┘                      └─────────────────┘
+```
+
+### Generate AI Assistant Configs
+
+```bash
+teammate mcp-config
+# Creates .cursor/mcp.json, .codex/config.json, .windsurf/config.json
+```
+
+### Future: mTLS (Stronger Security)
+
+For production deployments with per-user certificates, mTLS support is planned.
+
 ## Current Status
 
 - ✅ Week 0-1: AST parser, chunker, multi-language support, test infrastructure
