@@ -385,6 +385,15 @@ indexing:
 - [x] Parser injected via `CreateMCPServer(readyIdx, p)` and `handleGetStructure(readyIdx, p)`
 - [x] All tests pass, lint clean
 
+##### Phase 3.3: Single Responsibility ✅ COMPLETE
+- [x] Extract `FileCollector` (`internal/index/filecollector.go`) — walks directories, filters by extension, excludes dirs/test files
+- [x] Extract `DocCollector` (`internal/index/doccollector.go`) — collects documentation chunks from Markdown, Mermaid, OpenAPI, etc.
+- [x] Extract `ChunkEmbedder` (`internal/index/chunkembedder.go`) — embeds and stores chunks in vector + BM25 stores
+- [x] Extract `ProjectIndexer` (`internal/index/project.go`) — orchestrates full indexing pipeline (backup → collect → parse → embed → store)
+- [x] Split `BackupManager` into `DeltaDetector` (`internal/index/delta.go`) + `RestoreManager` (`internal/index/restore.go`)
+- [x] `indexer.go` shrinks from 575 → ~350 lines
+- [x] All tests pass, lint clean
+
 #### Week 6: MCP Server Core — PARTIAL
 
 **Implemented:**
@@ -1031,6 +1040,9 @@ github.com/yozhni/teammate/
 - [x] 3 prompts (code review, explain, refactor)
 - [x] Eval suite with 9 test functions, shared indexers, verified assertions
 - [x] `minSimilarity: 0.22` config for vector result filtering
+- [x] SOLID Phase 3.1: Interface Segregation (BM25Querier/VectorQuerier)
+- [x] SOLID Phase 3.2: Dependency Inversion (IndexSearcher interface)
+- [x] SOLID Phase 3.3: Single Responsibility (FileCollector, DocCollector, ChunkEmbedder, ProjectIndexer, DeltaDetector, RestoreManager)
 - [ ] MCP server works with Cursor
 - [ ] MCP server works with Codex
 - [ ] HTTP transport functional
@@ -1134,5 +1146,5 @@ teammate serve --transport http --addr :8787
 
 ---
 
-*Last Updated: August 3, 2026*
+*Last Updated: August 6, 2026*
 *Author: TeamMate Team*

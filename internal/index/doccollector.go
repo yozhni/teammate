@@ -1,0 +1,144 @@
+package index
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/yozhni/teammate/internal/docs"
+)
+
+// DocCollector collects documentation chunks from a project.
+type DocCollector struct {
+	collectors []docs.DataCollector
+	extMap     map[string][]docs.DataCollector
+}
+
+// NewDocCollector creates a DocCollector with all registered collectors.
+func NewDocCollector() *DocCollector {
+	allCollectors := docs.All()
+	extMap := make(map[string][]docs.DataCollector)
+
+	for _, c := range allCollectors {
+		for _, ext := range c.Extensions() {
+			extMap[ext] = append(extMap[ext], c)
+		}
+	}
+
+	return &DocCollector{
+		collectors: allCollectors,
+		extMap:     extMap,
+	}
+}
+
+// Collect walks root and returns doc chunks from matching files.
+func (dc *DocCollector) Collect(root string, excludeDirs []string) []docs.DocChunk {
+	var allChunks []docs.DocChunk
+
+	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() {
+			return nil
+		}
+		if isExcludedDir(path, excludeDirs) {
+			return nil
+		}
+
+		collectors := dc.findCollectors(path)
+		if len(collectors) == 0 {
+			return nil
+		}
+
+		content, err := os.ReadFile(path)
+		if err != nil {
+			return nil
+		}
+
+		chunks := dc.collectFromFile(root, path, content, collectors)
+		allChunks = append(allChunks, chunks...)
+		return nil
+	})
+
+	if err != nil {
+		return nil
+	}
+
+	return allChunks
+}
+
+// findCollectors returns collectors that handle the given file.
+func (dc *DocCollector) findCollectors(path string) []docs.DataCollector {
+	base := filepath.Base(path)
+	ext := filepath.Ext(path)
+	var collectors []docs.DataCollector
+
+	// Match by full filename
+	if cs, ok := dc.extMap[base]; ok {
+		collectors = append(collectors, cs...)
+	}
+
+	// Match by extension
+	if ext != "" {
+		if cs, ok := dc.extMap[ext]; ok {
+			collectors = append(collectors, cs...)
+		}
+	}
+
+	// Match by filename contains (for patterns like "Dockerfile", "Makefile")
+	for _, c := range dc.collectors {
+		if dc.matchesCollector(base, c) && !dc.collectorAlreadyAdded(collectors, c) {
+			collectors = append(collectors, c)
+		}
+	}
+
+	return collectors
+}
+
+// matchesCollector checks if filename matches any extension pattern of a collector.
+func (dc *DocCollector) matchesCollector(base string, c docs.DataCollector) bool {
+	for _, pattern := range c.Extensions() {
+		if !strings.Contains(pattern, ".") && base == pattern {
+			return true
+		}
+		if strings.Contains(base, pattern) {
+			return true
+		}
+	}
+	return false
+}
+
+// collectorAlreadyAdded checks if a collector with the given name is already in the list.
+func (dc *DocCollector) collectorAlreadyAdded(collectors []docs.DataCollector, c docs.DataCollector) bool {
+	for _, existing := range collectors {
+		if existing.Name() == c.Name() {
+			return true
+		}
+	}
+	return false
+}
+
+// collectFromFile reads a file and collects doc chunks from all matching collectors.
+func (dc *DocCollector) collectFromFile(root, path string, content []byte, collectors []docs.DataCollector) []docs.DocChunk {
+	relPath, err := filepath.Rel(root, path)
+	if err != nil {
+		relPath = path
+	}
+	var chunks []docs.DocChunk
+	for _, c := range collectors {
+		fileChunks, err := c.Collect(relPath, content)
+		if err != nil {
+			continue
+		}
+		chunks = append(chunks, fileChunks...)
+	}
+	return chunks
+}
+
+// isExcludedDir checks if path is in an excluded directory.
+func isExcludedDir(path string, excludeDirs []string) bool {
+	for _, exclude := range excludeDirs {
+		if strings.Contains(path, exclude) {
+			return true
+		}
+	}
+	return false
+}
