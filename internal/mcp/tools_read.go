@@ -239,8 +239,7 @@ func validateAndStatForRead(path string) (string, error) {
 	return cleaned, nil
 }
 
-func parseFileChunks(path string) ([]parser.Chunk, error) {
-	p := parser.CreateParser()
+func parseFileChunks(p parser.Parser, path string) ([]parser.Chunk, error) {
 	tree, src, lang, err := p.ParseFileAuto(path)
 	if err != nil {
 		return nil, err
@@ -279,7 +278,7 @@ func formatStructure(path string, chunks []parser.Chunk) string {
 	return sb.String()
 }
 
-func handleGetStructure(_ *ReadyIndexer) func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func handleGetStructure(_ *ReadyIndexer, p parser.Parser) func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		rawPath := req.GetString("path", "")
 
@@ -288,7 +287,7 @@ func handleGetStructure(_ *ReadyIndexer) func(ctx context.Context, req mcp.CallT
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 
-		chunks, err := parseFileChunks(path)
+		chunks, err := parseFileChunks(p, path)
 		if err != nil {
 			return mcp.NewToolResultError("failed to parse file"), nil
 		}

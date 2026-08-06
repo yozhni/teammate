@@ -9,6 +9,7 @@ import (
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/yozhni/teammate/internal/config"
 	"github.com/yozhni/teammate/internal/index"
+	"github.com/yozhni/teammate/internal/parser"
 )
 
 func createTestReadyIndexer(t *testing.T) *ReadyIndexer {
@@ -74,7 +75,7 @@ func createTestResourceRequest(uri string) mcp.ReadResourceRequest {
 
 func TestCreateMCPServer(t *testing.T) {
 	readyIdx := createTestReadyIndexer(t)
-	s := CreateMCPServer(readyIdx)
+	s := CreateMCPServer(readyIdx, parser.CreateParser())
 
 	if s == nil {
 		t.Fatal("NewMCPServer returned nil")
@@ -497,7 +498,7 @@ func TestListFilesTool_FilePath(t *testing.T) {
 
 func TestGetStructureTool(t *testing.T) {
 	readyIdx := createTestReadyIndexer(t)
-	handler := handleGetStructure(readyIdx)
+	handler := handleGetStructure(readyIdx, parser.CreateParser())
 
 	content := "package main\n\nfunc main() {}\n"
 	tmpFile := createTestFile(t, "testdata_struct/test.go", content)
@@ -517,7 +518,7 @@ func TestGetStructureTool(t *testing.T) {
 
 func TestGetStructureTool_DirectoryPath(t *testing.T) {
 	readyIdx := createTestReadyIndexer(t)
-	handler := handleGetStructure(readyIdx)
+	handler := handleGetStructure(readyIdx, parser.CreateParser())
 
 	if err := os.MkdirAll("testdata_struct/dir", 0755); err != nil {
 		t.Fatal(err)
@@ -542,7 +543,7 @@ func TestGetStructureTool_DirectoryPath(t *testing.T) {
 
 func TestGetStructureTool_NotFound(t *testing.T) {
 	readyIdx := createTestReadyIndexer(t)
-	handler := handleGetStructure(readyIdx)
+	handler := handleGetStructure(readyIdx, parser.CreateParser())
 
 	req := createTestRequest(map[string]any{
 		"path": "nonexistent/file.go",
@@ -562,7 +563,7 @@ func TestGetStructureTool_NotFound(t *testing.T) {
 
 func TestGetStructureTool_PathTraversal(t *testing.T) {
 	readyIdx := createTestReadyIndexer(t)
-	handler := handleGetStructure(readyIdx)
+	handler := handleGetStructure(readyIdx, parser.CreateParser())
 
 	req := createTestRequest(map[string]any{
 		"path": "../../etc/passwd",

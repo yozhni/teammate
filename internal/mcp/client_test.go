@@ -12,12 +12,13 @@ import (
 	"github.com/mark3labs/mcp-go/server"
 	"github.com/yozhni/teammate/internal/config"
 	"github.com/yozhni/teammate/internal/index"
+	"github.com/yozhni/teammate/internal/parser"
 	"github.com/yozhni/teammate/tests/testhelper"
 )
 
 func TestMCPServerIntegration(t *testing.T) {
 	readyIdx := CreateReadyIndexer()
-	s := CreateMCPServer(readyIdx)
+	s := CreateMCPServer(readyIdx, parser.CreateParser())
 	httpSrv := server.NewStreamableHTTPServer(s)
 
 	ts := newTestHTTPServer(t, httpSrv)
@@ -99,7 +100,7 @@ func TestMCPServerToolCalls(t *testing.T) {
 
 	readyIdx := CreateReadyIndexer()
 	readyIdx.Set(idx)
-	s := CreateMCPServer(readyIdx)
+	s := CreateMCPServer(readyIdx, parser.CreateParser())
 	httpSrv := server.NewStreamableHTTPServer(s)
 
 	ts := newTestHTTPServer(t, httpSrv)

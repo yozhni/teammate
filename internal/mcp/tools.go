@@ -2,9 +2,10 @@ package mcp
 
 import (
 	"github.com/mark3labs/mcp-go/server"
+	"github.com/yozhni/teammate/internal/parser"
 )
 
-func registerTools(s *server.MCPServer, readyIdx *ReadyIndexer) {
+func registerTools(s *server.MCPServer, readyIdx *ReadyIndexer, p parser.Parser) {
 	s.AddTool(searchTool(), handleSearch(readyIdx))
 	s.AddTool(findDefinitionTool(), handleFindDefinition(readyIdx))
 	s.AddTool(findReferencesTool(), handleFindReferences(readyIdx))
@@ -12,7 +13,7 @@ func registerTools(s *server.MCPServer, readyIdx *ReadyIndexer) {
 
 	s.AddTool(readFileTool(), handleReadFile(readyIdx))
 	s.AddTool(listFilesTool(), handleListFiles(readyIdx))
-	s.AddTool(getStructureTool(), handleGetStructure(readyIdx))
+	s.AddTool(getStructureTool(), handleGetStructure(readyIdx, p))
 
 	s.AddTool(getCallersTool(), handleGetCallers(readyIdx))
 	s.AddTool(getCalleesTool(), handleCallees(readyIdx))

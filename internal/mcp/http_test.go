@@ -9,6 +9,7 @@ import (
 	"github.com/mark3labs/mcp-go/client"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
+	"github.com/yozhni/teammate/internal/parser"
 )
 
 func newTestHTTPServer(t *testing.T, handler http.Handler) *httptest.Server {
@@ -20,7 +21,7 @@ func newTestHTTPServer(t *testing.T, handler http.Handler) *httptest.Server {
 
 func TestServeHTTP(t *testing.T) {
 	readyIdx := CreateReadyIndexer()
-	s := CreateMCPServer(readyIdx)
+	s := CreateMCPServer(readyIdx, parser.CreateParser())
 	httpSrv := server.NewStreamableHTTPServer(s)
 
 	ts := newTestHTTPServer(t, httpSrv)

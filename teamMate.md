@@ -369,6 +369,22 @@ indexing:
 
 **Goal:** MCP server that works with Claude Code, Cursor, Codex; eval suite for quality tracking.
 
+#### SOLID Refactoring (Phase 3.1-3.2)
+
+##### Phase 3.1: Interface Segregation ✅ COMPLETE
+- [x] Split `BM25Index` → `BM25Querier` (read-only) + `BM25Store` (full)
+- [x] Split `VectorStore` → `VectorQuerier` (read-only) + `VectorStore` (full)
+- [x] `HybridSearcher` depends on minimal querier interfaces
+- [x] Fixed `Save`/`Load` to return `error` not concrete type
+- [x] Consistent field naming (`vectorQuerier`, `bm25Querier`)
+- [x] Simplified mocks in `hybrid_test.go`
+
+##### Phase 3.2: Dependency Inversion ✅ COMPLETE
+- [x] Added `IndexSearcher` interface (`Search` + `GraphQuery`) in `internal/mcp/ready.go`
+- [x] `ReadyIndexer` depends on `IndexSearcher` not `*index.Indexer`
+- [x] Parser injected via `CreateMCPServer(readyIdx, p)` and `handleGetStructure(readyIdx, p)`
+- [x] All tests pass, lint clean
+
 #### Week 6: MCP Server Core — PARTIAL
 
 **Implemented:**
@@ -1054,6 +1070,7 @@ github.com/yozhni/teammate/
 7. **Code Quality** — Ongoing lint cleanup, increase test coverage to 80%+
 8. **Benchmark Extension** — ✅ Done: added Python/JS/TS large fixtures + parse benchmarks; column headers in Makefile
 9. **GitHub Branch Protection** — Enable branch protection on main: require PRs, require 1 approval, require review from Code Owners (CODEOWNERS file added; protection rule must be enabled manually in Settings → Branches)
+10. **Parser Flexibility** — Future: Configurable parser injection for testing (mock parser returns specific AST) and multiple parser implementations (tree-sitter vs regex-based fallback)
 
 ---
 

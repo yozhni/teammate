@@ -1,16 +1,25 @@
 package mcp
 
 import (
+	"context"
 	"sync"
 
+	"github.com/yozhni/teammate/internal/graph"
 	"github.com/yozhni/teammate/internal/index"
 )
 
-// ReadyIndexer wraps an Indexer that loads asynchronously.
+// IndexSearcher provides code search and graph query capabilities.
+// This is the minimal interface needed by MCP tool handlers.
+type IndexSearcher interface {
+	Search(ctx context.Context, query string, topK int) ([]index.Result, error)
+	GraphQuery() *graph.Query
+}
+
+// ReadyIndexer wraps an IndexSearcher that loads asynchronously.
 // Tool handlers call Get() which blocks until Set() is called.
 type ReadyIndexer struct {
 	mu  sync.Mutex
-	idx *index.Indexer
+	idx IndexSearcher
 	ch  chan struct{}
 }
 
@@ -22,7 +31,7 @@ func CreateReadyIndexer() *ReadyIndexer {
 }
 
 // Set provides the loaded indexer and unblocks all waiting Get() calls.
-func (r *ReadyIndexer) Set(idx *index.Indexer) {
+func (r *ReadyIndexer) Set(idx IndexSearcher) {
 	r.mu.Lock()
 	r.idx = idx
 	r.mu.Unlock()
@@ -30,7 +39,7 @@ func (r *ReadyIndexer) Set(idx *index.Indexer) {
 }
 
 // Get blocks until the indexer is ready, then returns it.
-func (r *ReadyIndexer) Get() *index.Indexer {
+func (r *ReadyIndexer) Get() IndexSearcher {
 	<-r.ch
 	r.mu.Lock()
 	defer r.mu.Unlock()

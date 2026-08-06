@@ -3,10 +3,11 @@ package mcp
 import (
 	"github.com/mark3labs/mcp-go/server"
 	"github.com/yozhni/teammate/internal/index"
+	"github.com/yozhni/teammate/internal/parser"
 )
 
 // CreateMCPServer builds and returns a configured MCP server with tools, resources, and prompts.
-func CreateMCPServer(readyIdx *ReadyIndexer) *server.MCPServer {
+func CreateMCPServer(readyIdx *ReadyIndexer, p parser.Parser) *server.MCPServer {
 	s := server.NewMCPServer(
 		"teammate",
 		"0.1.0",
@@ -16,7 +17,7 @@ func CreateMCPServer(readyIdx *ReadyIndexer) *server.MCPServer {
 		server.WithLogging(),
 	)
 
-	registerTools(s, readyIdx)
+	registerTools(s, readyIdx, p)
 	registerResources(s, readyIdx)
 	registerPrompts(s, readyIdx)
 
@@ -27,19 +28,19 @@ func CreateMCPServer(readyIdx *ReadyIndexer) *server.MCPServer {
 func ServeStdio(idx *index.Indexer) error {
 	readyIdx := CreateReadyIndexer()
 	readyIdx.Set(idx)
-	s := CreateMCPServer(readyIdx)
+	s := CreateMCPServer(readyIdx, parser.CreateParser())
 	return server.ServeStdio(s)
 }
 
 // ServeStdioLazy starts the MCP server over stdio with a lazily initialized indexer.
 func ServeStdioLazy(readyIdx *ReadyIndexer) error {
-	s := CreateMCPServer(readyIdx)
+	s := CreateMCPServer(readyIdx, parser.CreateParser())
 	return server.ServeStdio(s)
 }
 
 // ServeHTTP starts the MCP server over Streamable HTTP with a lazily initialized indexer.
 func ServeHTTP(readyIdx *ReadyIndexer, addr string) error {
-	s := CreateMCPServer(readyIdx)
+	s := CreateMCPServer(readyIdx, parser.CreateParser())
 	httpSrv := server.NewStreamableHTTPServer(s)
 	return httpSrv.Start(addr)
 }
