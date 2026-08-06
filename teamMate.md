@@ -32,6 +32,8 @@ TeamMate is an open-source, local-first code companion that understands your pro
 | Phase 1: Parser | ✅ Complete | Go/Python/JS/TS, 205 grammars via heuristic |
 | Phase 2: Indexing | ✅ Complete | Ollama + CodeRankEmbed, chromem-go + Bleve, hybrid search, graph |
 | Phase 3: CLI | ✅ Complete | Cobra CLI with all commands (index, search, graph, status, watch, backups, restore) |
+| Phase 3.3: SOLID | ✅ Complete | Interface Segregation, Dependency Inversion, Single Responsibility |
+| Phase 3.4: Test Coverage | 🔲 Not started | `docs` 40.8% → 60%+, `graph` 54.4% → 70%+ |
 | Phase 4: Docs Collection | ✅ Complete | 7 collectors, `collect_docs: true`, doc chunks indexed alongside code |
 | Phase 5: Eval Suite | ✅ Complete | 9 test functions, shared indexers, minSimilarity threshold, verified assertions |
 | Phase 6: MCP Server | 🔲 Not started | Next: HTTP transport, session management, auth, Cursor/Codex testing |
@@ -385,8 +387,204 @@ indexing:
 - [x] Parser injected via `CreateMCPServer(readyIdx, p)` and `handleGetStructure(readyIdx, p)`
 - [x] All tests pass, lint clean
 
-##### Phase 3.3: Single Responsibility — PLANNED
-- [ ] See detailed plan below
+##### Phase 3.3: Single Responsibility — COMPLETE
+- [x] Extract `FileCollector` (reused in indexer + watcher)
+- [x] Extract `DocCollector` (single filesystem walk)
+- [x] Extract `DeltaDetector` (testable delta detection)
+- [x] `componentDelta` as single source of truth
+- [x] Benchmarks for backup cycle
+
+#### Phase 3.4: Test Coverage — PLANNED
+
+**Goal:** Increase test coverage from current baseline to 60%+ for `docs` and 70%+ for `graph`.
+
+##### 3.4.1 `docs` package (40.8% → 60%+)
+
+**`deps.go` (6 functions)**
+
+| Function | Test Name | Input | Expected |
+|----------|-----------|-------|----------|
+| `collectPackageJSON` | `AllFields` | `{"name":"myapp","version":"1.2.3","dependencies":{"react":"^18.0.0"},"devDependencies":{"jest":"^29.0.0"}}` | 3 chunks: package + 1 dep + 1 devDep |
+| `collectPackageJSON` | `NoName` | `{"dependencies":{"lodash":"^4.17.0"}}` | 1 chunk: only dep, no package |
+| `collectPackageJSON` | `InvalidJSON` | `this is not json` | 0 chunks |
+| `collectPomXML` | `WithProjectAndDeps` | `<project><groupId>com.example</groupId><artifactId>myapp</artifactId><version>1.0</version><dependencies><dependency><groupId>org.springframework</groupId><artifactId>spring-core</artifactId><version>5.3.0</version></dependency></dependencies></project>` | 2 chunks: project + dep |
+| `collectPomXML` | `ProjectOnly` | `<project><groupId>org.lib</groupId><artifactId>core</artifactId><version>2.0</version></project>` | 1 chunk: project only |
+| `collectPomXML` | `MissingGroupId` | `<project><artifactId>orphan</artifactId><version>1.0</version></project>` | 0 chunks |
+| `collectCargo` | `Full` | `[package]\nname = "myapp"\nversion = "0.1.0"\n\n[dependencies]\nserde = "1.0"\ntokio = { version = "1.0" }` | 3 chunks: package + 2 deps |
+| `collectCargo` | `PackageOnly` | `[package]\nname = "lib"\nversion = "1.0"` | 1 chunk: package only |
+| `collectCargo` | `Empty` | `""` | 0 chunks |
+| `parseCargoPackageField` | `Name` | `("name = \"myapp\"", "", "")` | `("myapp", "")` |
+| `parseCargoPackageField` | `Version` | `("version = \"0.1.0\"", "myapp", "")` | `("myapp", "0.1.0")` |
+| `parseCargoPackageField` | `UnknownField` | `("edition = \"2021\"", "myapp", "0.1.0")` | `("myapp", "0.1.0")` unchanged |
+| `parseCargoDepLine` | `Simple` | `("Cargo.toml", "serde = \"1.0\"", 5)` | 1 chunk: Name="serde", version="1.0" |
+| `parseCargoDepLine` | `ComplexTable` | `("Cargo.toml", "tokio = { version = \"1.0\" }", 7)` | 0 chunks (regex requires quoted value) |
+| `parseCargoDepLine` | `NoMatch` | `("Cargo.toml", "[dev-dependencies]", 10)` | 0 chunks |
+| `extractMavenFields` | `Standard` | `<groupId>com.example</groupId><artifactId>myapp</artifactId><version>1.0</version>` | `{"groupId":"com.example","artifactId":"myapp","version":"1.0"}` |
+| `extractMavenFields` | `Empty` | `""` | `{}` |
+| `extractMavenFields` | `DuplicateTags` | `<scope>test</scope><scope>compile</scope>` | `{"scope":"compile"}` last wins |
+
+**`sql.go` (9 functions)**
+
+| Function | Test Name | Input | Expected |
+|----------|-----------|-------|----------|
+| `findClosingParen` | `SingleLine` | `["CREATE TABLE t (id INT);"]`, startLine=1 | 1 |
+| `findClosingParen` | `MultiLine` | `["CREATE TABLE t (", "  id INT,", "  name TEXT", ");"]`, startLine=1 | 4 |
+| `findClosingParen` | `Nested` | `["CREATE TABLE t (", "  id INT CHECK (x > 0),", ");"]`, startLine=1 | 3 |
+| `extractRegexColumns` | `Standard` | `["  id INTEGER PRIMARY KEY", "  name TEXT"]`, keywords excludes PRIMARY/KEY | `["id: INTEGER", "name: TEXT"]` |
+| `extractRegexColumns` | `KeywordFiltering` | `["  PRIMARY KEY", "  id INT"]` | `["id: INT"]` only |
+| `extractRegexColumns` | `NoMatch` | `["-- comment", ""]` | `[]` |
+| `collectSQLForeignKeys` | `Single` | `"FOREIGN KEY (user_id) REFERENCES users(id)"` | 1 chunk: Name="user_id -> users.id" |
+| `collectSQLForeignKeys` | `Multiple` | `"FOREIGN KEY (a) REFERENCES t1(x)\nFOREIGN KEY (b) REFERENCES t2(y)"` | 2 chunks |
+| `collectSQLForeignKeys` | `None` | `"CREATE TABLE t (id INT);"` | 0 chunks |
+| `collectSQLCreateTables` | `Single` | `"CREATE TABLE t (id INT, name TEXT);\n"` | 1 chunk: Name="t", columns="id: INT, name: TEXT" |
+| `collectSQLCreateTables` | `Multiple` | Two CREATE TABLE statements | 2 chunks |
+| `collectSQLCreateTables` | `KeywordsFiltered` | `"CREATE TABLE t (PRIMARY KEY, id INT, FOREIGN KEY, name TEXT);\n"` | 1 chunk: columns exclude PRIMARY KEY, FOREIGN KEY |
+| `collectSQLRegex` | `TablesAndFK` | `"CREATE TABLE users (...);\nCREATE TABLE posts (...FOREIGN KEY...);\n"` | 3 chunks: 2 tables + 1 FK |
+| `collectSQLRegex` | `TablesOnly` | `"CREATE TABLE items (id INT, name TEXT);\n"` | 1 chunk |
+| `collectSQLRegex` | `IfNotExists` | `"CREATE TABLE IF NOT EXISTS logs (id INT, msg TEXT);\n"` | 1 chunk |
+| `collectPrisma` | `SingleModel` | `"model User {\n  id    Int    @id\n  name  String\n}\n"` | 1 chunk: Name="User", schema_type=prisma_model |
+| `collectPrisma` | `MultipleModels` | Two model blocks | 2 chunks |
+| `collectPrisma` | `NoModels` | `"// just a comment\ndb = postgresql\n"` | 0 chunks |
+| `extractColumns` | `Integration` | `CREATE TABLE t (id INTEGER, name TEXT);` via tree-sitter | `["id: INTEGER", "name: TEXT"]` |
+| `extractColumns` | `Empty` | `CREATE TABLE t ();` | `[]` |
+| `extractColumnInfo` | `Standard` | `id INTEGER NOT NULL` via tree-sitter | `("id", "INTEGER")` |
+| `extractColumnInfo` | `NameOnly` | Node with identifier but no type child | `("id", "")` |
+| `extractAlterTable` | `AddColumn` | `ALTER TABLE users ADD COLUMN age INT;` via tree-sitter | chunk: Name="ALTER users", schema_type=alter_table |
+| `extractAlterTable` | `NoTable` | Malformed ALTER with no table reference | `nil` |
+
+**`openapi.go` (6 functions)**
+
+| Function | Test Name | Input | Expected |
+|----------|-----------|-------|----------|
+| `extractJSONEndpoints` | `MultipleMethods` | `{"paths":{"/api":{"get":{},"post":{},"delete":{}}}}` | 3 chunks: GET, POST, DELETE |
+| `extractJSONEndpoints` | `SkipsNonHTTP` | `{"paths":{"/api":{"get":{},"parameters":{}}}}` | 1 chunk (only GET) |
+| `extractJSONEndpoints` | `NoPaths` | `{}` | 0 chunks |
+| `extractJSONSchemas` | `Components` | `{"components":{"schemas":{"User":{},"Order":{}}}}` | 2 chunks |
+| `extractJSONSchemas` | `Definitions` | `{"definitions":{"schemas":{"Pet":{}}}}` | 1 chunk |
+| `extractJSONSchemas` | `Neither` | `{}` | 0 chunks |
+| `collectOpenAPIJSON` | `Full` | `{"paths":{"/users":{"get":{},"post":{}}},"components":{"schemas":{"User":{}}}}` | 3 chunks |
+| `collectOpenAPIJSON` | `EndpointsOnly` | `{"paths":{"/items":{"get":{}}}}` | 1 chunk |
+| `collectOpenAPIJSON` | `InvalidJSON` | `{invalid json` | 0 chunks |
+| `collectGraphQL` | `SingleType` | `"type User {\n  id: ID!\n  name: String\n}\n"` | 1 chunk: Name="User", api_type=graphql_type |
+| `collectGraphQL` | `MultipleTypes` | Two type blocks | 2 chunks |
+| `collectGraphQL` | `CommentsSkipped` | `"type User {\n  # comment\n  id: ID!\n}\n"` | 1 chunk: Content="id: ID!" (no comment) |
+| `parseGraphQLTypeBlock` | `Standard` | `["type User {", "  id: ID!", "  name: String", "}"]`, startIdx=1 | `(4, ["id: ID!", "name: String"])` |
+| `parseGraphQLTypeBlock` | `EmptyBlock` | `["type Empty {", "}"]`, startIdx=1 | `(2, [])` |
+| `parseGraphQLTypeBlock` | `WithComment` | `["type User {", "  # internal", "  id: ID!", "}"]`, startIdx=1 | `(4, ["id: ID!"])` |
+| `extractYAMLSchemas` | `TwoSchemas` | YAML node with User and Post | 2 chunks: api_type=schema |
+| `extractYAMLSchemas` | `Empty` | YAML node with no pairs | 0 chunks |
+
+**`dockerfile.go` (2 functions)**
+
+| Function | Test Name | Input | Expected |
+|----------|-----------|-------|----------|
+| `collectCIWorkflow` | `JobAndSteps` | `["jobs:", "  build:", "    - name: Checkout", "      uses: actions/checkout@v4", "    - Run tests"]` | 3 chunks: job + step + action |
+| `collectCIWorkflow` | `MultipleJobs` | `["jobs:", "  build:", "    - Build", "  test:", "    - Test"]` | 4 chunks: 2 jobs + 2 steps |
+| `collectCIWorkflow` | `NoSteps` | `["jobs:", "  deploy:"]` | 1 chunk: job only |
+| `collectMakefile` | `WithDeps` | `["build: dep1 dep2", "\tgo build"]` | 1 chunk: Name="build", config_type=make_target |
+| `collectMakefile` | `NoDeps` | `["clean:", "\trm -rf dist"]` | 1 chunk: Name="clean" |
+| `collectMakefile` | `SkipsDotTargets` | `[".PHONY: build", "build:", "test:"]` | 2 chunks: build + test (.PHONY skipped) |
+
+**`markdown.go` (1 function)**
+
+| Function | Test Name | Input | Expected |
+|----------|-----------|-------|----------|
+| `extractCodeBlock` | `MultiLine` | `` ```go\nfunc main() {\n    fmt.Println("hello")\n}\n``` `` | `"func main() {\n    fmt.Println(\"hello\")\n}\n"` |
+| `extractCodeBlock` | `SingleLine` | `` ```rust\nprintln!("hi");\n``` `` | `"println!(\"hi\");\n"` |
+| `extractCodeBlock` | `Empty` | `` ```\n``` `` | `""` or `"\n"` |
+
+**`mermaid.go` (1 function)**
+
+| Function | Test Name | Input | Expected |
+|----------|-----------|-------|----------|
+| `collectPlantUML` | `Sequence` | `"@startuml\nparticipant A\nA -> B: hello\n@enduml"` | 1 chunk: Name="sequence", diagram_type=sequence |
+| `collectPlantUML` | `Activity` | `"@startuml\n\|Start\|\n:do something;\n\|End\|\n@enduml"` | 1 chunk: Name="activity", diagram_type=activity |
+| `collectPlantUML` | `Class` | `"@startuml\nclass User {\n  +name: String\n}\n@enduml"` | 1 chunk: Name="class", diagram_type=class |
+
+**`testcollector.go` (3 functions)**
+
+| Function | Test Name | Input | Expected |
+|----------|-----------|-------|----------|
+| `collectPythonTests` | `WithDef` | `["def test_parse_file():", "    pass", "def test_extract_data():", "    pass"]` | 2 chunks: source_name=parse_file, extract_data |
+| `collectPythonTests` | `WithoutDef` | `["test_simple():", "    assert True"]` | 1 chunk: source_name=simple |
+| `collectPythonTests` | `NoTests` | `["import pytest", "class Foo:", "    pass"]` | 0 chunks |
+| `collectJSTests` | `Mixed` | `["describe('User API', () => {", "  it('should fetch users', () => {", "    expect(true).toBe(true);", "  });", "});"]` | 2 chunks: describe + it |
+| `collectJSTests` | `DoubleQuotes` | `["test(\"login flow\", () => {", "  // assertions", "});"]` | 1 chunk: Name="login flow" |
+| `collectJSTests` | `BacktickStrings` | `["it(\`renders correctly\`, () => {});"]` | 1 chunk: Name="renders correctly" |
+| `collectJavaTests` | `Standard` | `"import org.junit.Test;\npublic class UserTest {\n  @Test\n  public void testParseUser() {\n  }\n}"` | 1 chunk: source_name=ParseUser |
+| `collectJavaTests` | `TestFactory` | `"@TestFactory\npublic void testGenerateData() {\n}"` | 1 chunk: source_name=GenerateData |
+| `collectJavaTests` | `NoAnnotation` | `"public void testSomething() {\n}"` | 0 chunks |
+
+**Priority 2: Partially tested collectors (edge cases)**
+
+| File | Function | Current | Edge cases to add |
+|------|----------|---------|-------------------|
+| `deps.go` | `collectGoMod` | 88.9% | Missing require, replace directive |
+| `dockerfile.go` | `Collect` | 70% | Multi-stage, ARG before FROM |
+| `markdown.go` | `Collect` | 65% | Nested headers, no code blocks |
+| `openapi.go` | `Collect` | 57.1% | Empty paths, no schemas |
+| `sql.go` | `Collect` | 66.7% | Multiple statements, nested parens |
+| `testcollector.go` | `Collect` | 66.7% | Mixed test frameworks |
+
+**Total: 28 functions, ~85 test cases**
+
+##### 3.4.2 `graph` package (54.4% → 70%+)
+
+**0% coverage functions**
+
+| File | Function | What to test |
+|------|----------|--------------|
+| `builder.go` | `GetStats` | Return node/edge counts |
+| `query.go` | `FindImplementors` | Interface implementations |
+| `query.go` | `FindImplementations` | All implementations of interface |
+| `query.go` | `FindPackageDependencies` | Package-level deps |
+| `query.go` | `FindExternalDependencies` | External package imports |
+| `query.go` | `FindInternalDependencies` | Internal package imports |
+| `query.go` | `GetStats` | Return graph statistics |
+| `store.go` | `UpsertPackage` | Insert/update package node |
+| `store.go` | `FindNodesByKind` | Query by node kind |
+| `store.go` | `FindEdgesByKind` | Query by edge kind |
+| `store.go` | `GetLastUpdated` | Return last modification time |
+
+**Low coverage functions (< 50%)**
+
+| File | Function | Current | What to add |
+|------|----------|---------|-------------|
+| `builder.go` | `mapRefKind` | 33.3% | All ref kind cases |
+| `builder.go` | `mapRefEdgeKind` | 33.3% | All edge kind cases |
+| `query.go` | `FindCallers` | 75% | Indirect callers, missing func |
+| `query.go` | `FindCallees` | 75% | Indirect callees, missing func |
+| `query.go` | `GetNodeContext` | 70% | Mixed caller/callee types |
+| `store.go` | `CreateStore` | 66.7% | Existing DB, corrupt DB |
+| `store.go` | `GetNodeByID` | 71.4% | Missing node, invalid ID |
+| `store.go` | `GetStats` | 72.7% | Empty graph, large graph |
+| `store.go` | `Clear` | 70% | Verify all data removed |
+
+**Test pattern:** In-memory SQLite store, isolated per test.
+
+##### 3.4.3 Integration Tests
+
+| Test | Description |
+|------|-------------|
+| `TestIncrementalBackup` | Create index → backup → modify one file → re-index → verify only changed component copied |
+| `TestDocCollectionEndToEnd` | Index project with docs → verify doc chunks in vector store |
+| `TestFileCollectorExclusions` | Verify `.git`, `vendor`, `node_modules` excluded |
+| `TestDeltaDetectorAccuracy` | Create backup → modify specific component → verify ComponentChanged returns true |
+
+##### 3.4.4 Execution Order
+
+1. **Week 1:** `docs` collectors with 0% coverage (deps.go, sql.go, openapi.go)
+2. **Week 2:** `docs` remaining collectors + edge cases
+3. **Week 3:** `graph` 0% functions + low coverage functions
+4. **Week 4:** Integration tests + final coverage check
+
+##### 3.4.5 Success Criteria
+
+- `docs` package: 60%+ statement coverage
+- `graph` package: 70%+ statement coverage
+- All new tests pass
+- No flaky tests
+- `golangci-lint` clean
 
 #### Week 6: MCP Server Core — PARTIAL
 
@@ -1036,7 +1234,8 @@ github.com/yozhni/teammate/
 - [x] `minSimilarity: 0.22` config for vector result filtering
 - [x] SOLID Phase 3.1: Interface Segregation (BM25Querier/VectorQuerier)
 - [x] SOLID Phase 3.2: Dependency Inversion (IndexSearcher interface)
-- [ ] SOLID Phase 3.3: Single Responsibility (planned, see below)
+- [x] SOLID Phase 3.3: Single Responsibility (FileCollector, DocCollector, DeltaDetector)
+- [ ] Phase 3.4: Test Coverage (docs 60%+, graph 70%+)
 - [ ] MCP server works with Cursor
 - [ ] MCP server works with Codex
 - [ ] HTTP transport functional

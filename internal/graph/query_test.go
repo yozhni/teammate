@@ -206,3 +206,200 @@ func TestQuery_FindCallers_NoCallers(t *testing.T) {
 		t.Errorf("expected 0 callers, got %d", len(callers))
 	}
 }
+
+func TestQuery_FindImplementors(t *testing.T) {
+	store := createTestStore(t)
+	query := CreateQuery(store)
+
+	// Create interface type
+	ifaceID, err := store.UpsertNode(&Node{Name: "Reader", Kind: NodeType, FilePath: "io.go", StartLine: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Create implementors
+	fileID, err := store.UpsertNode(&Node{Name: "File", Kind: NodeType, FilePath: "file.go", StartLine: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bufferID, err := store.UpsertNode(&Node{Name: "Buffer", Kind: NodeType, FilePath: "buffer.go", StartLine: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Create implements edges
+	if _, err := store.UpsertEdge(&Edge{SourceID: fileID, TargetID: ifaceID, Kind: EdgeImplements, FilePath: "file.go", LineNumber: 5}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.UpsertEdge(&Edge{SourceID: bufferID, TargetID: ifaceID, Kind: EdgeImplements, FilePath: "buffer.go", LineNumber: 5}); err != nil {
+		t.Fatal(err)
+	}
+
+	implementors, err := query.FindImplementors(ifaceID)
+	if err != nil {
+		t.Fatalf("FindImplementors failed: %v", err)
+	}
+
+	if len(implementors) != 2 {
+		t.Errorf("expected 2 implementors, got %d", len(implementors))
+	}
+}
+
+func TestQuery_FindImplementations(t *testing.T) {
+	store := createTestStore(t)
+	query := CreateQuery(store)
+
+	// Create interface type
+	ifaceID, err := store.UpsertNode(&Node{Name: "Reader", Kind: NodeType, FilePath: "io.go", StartLine: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Create implementor
+	fileID, err := store.UpsertNode(&Node{Name: "File", Kind: NodeType, FilePath: "file.go", StartLine: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Create implements edge
+	if _, err := store.UpsertEdge(&Edge{SourceID: fileID, TargetID: ifaceID, Kind: EdgeImplements, FilePath: "file.go", LineNumber: 5}); err != nil {
+		t.Fatal(err)
+	}
+
+	implementations, err := query.FindImplementations(fileID)
+	if err != nil {
+		t.Fatalf("FindImplementations failed: %v", err)
+	}
+
+	if len(implementations) != 1 {
+		t.Errorf("expected 1 implementation, got %d", len(implementations))
+	}
+
+	if implementations[0].Implementor.Name != "Reader" {
+		t.Errorf("expected implementor 'Reader', got %q", implementations[0].Implementor.Name)
+	}
+}
+
+func TestQuery_FindPackageDependencies(t *testing.T) {
+	store := createTestStore(t)
+	query := CreateQuery(store)
+
+	// Create package nodes (using nodes, not packages table)
+	mainID, err := store.UpsertNode(&Node{Name: "main", Kind: NodePackage, FilePath: "main.go", StartLine: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmtID, err := store.UpsertNode(&Node{Name: "fmt", Kind: NodePackage, FilePath: "fmt.go", StartLine: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	osID, err := store.UpsertNode(&Node{Name: "os", Kind: NodePackage, FilePath: "os.go", StartLine: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Create import edges
+	if _, err := store.UpsertEdge(&Edge{SourceID: mainID, TargetID: fmtID, Kind: EdgeImports, FilePath: "main.go", LineNumber: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.UpsertEdge(&Edge{SourceID: mainID, TargetID: osID, Kind: EdgeImports, FilePath: "main.go", LineNumber: 2}); err != nil {
+		t.Fatal(err)
+	}
+
+	deps, err := query.FindPackageDependencies("main")
+	if err != nil {
+		t.Fatalf("FindPackageDependencies failed: %v", err)
+	}
+
+	if len(deps) != 2 {
+		t.Errorf("expected 2 dependencies, got %d", len(deps))
+	}
+}
+
+func TestQuery_FindExternalDependencies(t *testing.T) {
+	store := createTestStore(t)
+	query := CreateQuery(store)
+
+	// Create package nodes
+	mainID, err := store.UpsertNode(&Node{Name: "main", Kind: NodePackage, FilePath: "main.go", StartLine: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	extID, err := store.UpsertNode(&Node{Name: "github.com/external/lib", Kind: NodePackage, FilePath: "ext.go", StartLine: 1, IsExternal: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Create import edge
+	if _, err := store.UpsertEdge(&Edge{SourceID: mainID, TargetID: extID, Kind: EdgeImports, FilePath: "main.go", LineNumber: 1}); err != nil {
+		t.Fatal(err)
+	}
+
+	deps, err := query.FindExternalDependencies("main")
+	if err != nil {
+		t.Fatalf("FindExternalDependencies failed: %v", err)
+	}
+
+	if len(deps) != 1 {
+		t.Errorf("expected 1 external dependency, got %d", len(deps))
+	}
+}
+
+func TestQuery_FindInternalDependencies(t *testing.T) {
+	store := createTestStore(t)
+	query := CreateQuery(store)
+
+	// Create package nodes
+	mainID, err := store.UpsertNode(&Node{Name: "main", Kind: NodePackage, FilePath: "main.go", StartLine: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	internalID, err := store.UpsertNode(&Node{Name: "github.com/example/internal", Kind: NodePackage, FilePath: "internal.go", StartLine: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Create import edge
+	if _, err := store.UpsertEdge(&Edge{SourceID: mainID, TargetID: internalID, Kind: EdgeImports, FilePath: "main.go", LineNumber: 1}); err != nil {
+		t.Fatal(err)
+	}
+
+	deps, err := query.FindInternalDependencies("main")
+	if err != nil {
+		t.Fatalf("FindInternalDependencies failed: %v", err)
+	}
+
+	if len(deps) != 1 {
+		t.Errorf("expected 1 internal dependency, got %d", len(deps))
+	}
+}
+
+func TestQuery_GetStats(t *testing.T) {
+	store := createTestStore(t)
+	query := CreateQuery(store)
+
+	// Add some nodes and edges
+	node1ID, err := store.UpsertNode(&Node{Name: "A", Kind: NodeFunction, FilePath: "a.go", StartLine: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	node2ID, err := store.UpsertNode(&Node{Name: "B", Kind: NodeFunction, FilePath: "b.go", StartLine: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.UpsertEdge(&Edge{SourceID: node1ID, TargetID: node2ID, Kind: EdgeCalls, FilePath: "a.go", LineNumber: 5}); err != nil {
+		t.Fatal(err)
+	}
+
+	stats, err := query.GetStats()
+	if err != nil {
+		t.Fatalf("GetStats failed: %v", err)
+	}
+
+	if stats.NodeCount != 2 {
+		t.Errorf("expected 2 nodes, got %d", stats.NodeCount)
+	}
+	if stats.EdgeCount != 1 {
+		t.Errorf("expected 1 edge, got %d", stats.EdgeCount)
+	}
+}
