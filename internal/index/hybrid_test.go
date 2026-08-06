@@ -5,40 +5,25 @@ import (
 	"testing"
 )
 
-type mockVectorStore struct {
+type mockVectorQuerier struct {
 	results []Result
 }
 
-func (m *mockVectorStore) Add(ctx context.Context, ids []string, embeddings [][]float32, metadocs []map[string]string) error {
-	return nil
-}
-
-func (m *mockVectorStore) Query(ctx context.Context, embedding []float32, topK int) ([]Result, error) {
+func (m *mockVectorQuerier) Query(ctx context.Context, embedding []float32, topK int) ([]Result, error) {
 	return m.results, nil
 }
 
-func (m *mockVectorStore) Count() int {
+func (m *mockVectorQuerier) Count() int {
 	return len(m.results)
 }
 
-func (m *mockVectorStore) Save(path string) error { return nil }
-func (m *mockVectorStore) Load(path string) error { return nil }
-
-type mockBM25Index struct {
+type mockBM25Querier struct {
 	results []Result
 }
 
-func (m *mockBM25Index) Add(ctx context.Context, id string, text string, metadoc map[string]string) error {
-	return nil
-}
-
-func (m *mockBM25Index) Query(ctx context.Context, queryStr string, topK int) ([]Result, error) {
+func (m *mockBM25Querier) Query(ctx context.Context, queryStr string, topK int) ([]Result, error) {
 	return m.results, nil
 }
-
-func (m *mockBM25Index) Save(path string) (*BleveIndex, error) { return nil, nil }
-func (m *mockBM25Index) Load(path string) (*BleveIndex, error) { return nil, nil }
-func (m *mockBM25Index) Close() error                          { return nil }
 
 func TestHybridSearcher_RRFMerge(t *testing.T) {
 	vectorResults := []Result{
@@ -51,8 +36,8 @@ func TestHybridSearcher_RRFMerge(t *testing.T) {
 		{ID: "doc3", Score: 0.6, FilePath: "user.go", ChunkName: "User"},
 	}
 
-	vectorStore := &mockVectorStore{results: vectorResults}
-	bm25Index := &mockBM25Index{results: bm25Results}
+	vectorStore := &mockVectorQuerier{results: vectorResults}
+	bm25Index := &mockBM25Querier{results: bm25Results}
 
 	searcher := CreateHybridSearcher(vectorStore, bm25Index, 60, 1.25, 0.22)
 	results, err := searcher.Search(context.Background(), "query", []float32{0.1, 0.2}, 3)
@@ -70,8 +55,8 @@ func TestHybridSearcher_RRFMerge(t *testing.T) {
 }
 
 func TestHybridSearcher_EmptyResults(t *testing.T) {
-	vectorStore := &mockVectorStore{results: []Result{}}
-	bm25Index := &mockBM25Index{results: []Result{}}
+	vectorStore := &mockVectorQuerier{results: []Result{}}
+	bm25Index := &mockBM25Querier{results: []Result{}}
 
 	searcher := CreateHybridSearcher(vectorStore, bm25Index, 60, 1.25, 0.22)
 	results, err := searcher.Search(context.Background(), "query", []float32{0.1}, 5)

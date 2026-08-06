@@ -21,11 +21,16 @@ type Result struct {
 	Snippet   string
 }
 
-// VectorStore defines the interface for a vector similarity search backend.
-type VectorStore interface {
-	Add(ctx context.Context, ids []string, embeddings [][]float32, metadocs []map[string]string) error
+// VectorQuerier defines the interface for read-only vector similarity search.
+type VectorQuerier interface {
 	Query(ctx context.Context, embedding []float32, topK int) ([]Result, error)
 	Count() int
+}
+
+// VectorStore defines the interface for a vector similarity search backend with persistence.
+type VectorStore interface {
+	VectorQuerier
+	Add(ctx context.Context, ids []string, embeddings [][]float32, metadocs []map[string]string) error
 	Save(path string) error
 	Load(path string) error
 }

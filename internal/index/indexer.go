@@ -20,7 +20,7 @@ type Indexer struct {
 	parser         parser.Parser
 	embedder       llm.Embedder
 	vector         VectorStore
-	bm25           BM25Index
+	bm25           BM25Store
 	cache          *parser.TreeCache
 	config         *config.Config
 	backup         BackupService
@@ -372,11 +372,9 @@ func (idx *Indexer) Save() error {
 		return fmt.Errorf("save vector store: %w", err)
 	}
 
-	newBM25, err := idx.bm25.Save(bm25Path)
-	if err != nil {
+	if err := idx.bm25.Save(bm25Path); err != nil {
 		return fmt.Errorf("save bm25 index: %w", err)
 	}
-	idx.bm25 = newBM25
 
 	return nil
 }
@@ -390,11 +388,9 @@ func (idx *Indexer) Load() error {
 		return fmt.Errorf("load vector store: %w", err)
 	}
 
-	newBM25, err := idx.bm25.Load(bm25Path)
-	if err != nil {
+	if err := idx.bm25.Load(bm25Path); err != nil {
 		return fmt.Errorf("load bm25 index: %w", err)
 	}
-	idx.bm25 = newBM25
 
 	return nil
 }

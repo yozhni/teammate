@@ -13,12 +13,17 @@ import (
 	"github.com/blevesearch/bleve/v2/search/query"
 )
 
-// BM25Index defines the interface for a full-text BM25 search index.
-type BM25Index interface {
-	Add(ctx context.Context, id string, text string, metadoc map[string]string) error
+// BM25Querier defines the interface for read-only BM25 full-text search.
+type BM25Querier interface {
 	Query(ctx context.Context, queryStr string, topK int) ([]Result, error)
-	Save(path string) (*BleveIndex, error)
-	Load(path string) (*BleveIndex, error)
+}
+
+// BM25Store defines the interface for a full-text BM25 search index with persistence.
+type BM25Store interface {
+	BM25Querier
+	Add(ctx context.Context, id string, text string, metadoc map[string]string) error
+	Save(path string) error
+	Load(path string) error
 	Close() error
 }
 
@@ -136,9 +141,9 @@ func (b *BleveIndex) Query(ctx context.Context, queryStr string, topK int) ([]Re
 	return results, nil
 }
 
-// Save persists the Bleve index to the given path and returns the updated index.
-func (b *BleveIndex) Save(path string) (*BleveIndex, error) {
-	return b, nil
+// Save persists the Bleve index to the given path.
+func (b *BleveIndex) Save(path string) error {
+	return nil
 }
 
 // Close releases the resources held by the Bleve index.
@@ -146,19 +151,19 @@ func (b *BleveIndex) Close() error {
 	return b.index.Close()
 }
 
-// Load opens an existing Bleve index from disk and returns the updated index.
-func (b *BleveIndex) Load(path string) (*BleveIndex, error) {
+// Load opens an existing Bleve index from disk.
+func (b *BleveIndex) Load(path string) error {
 	if _, err := os.Stat(path); os.IsNotExist(err) {
-		return b, nil
+		return nil
 	}
 	closeErr := b.index.Close()
 	index, err := bleve.Open(path)
 	if err != nil {
-		return nil, errors.Join(fmt.Errorf("open index: %w", err), closeErr)
+		return errors.Join(fmt.Errorf("open index: %w", err), closeErr)
 	}
 	b.index = index
 	b.path = path
-	return b, nil
+	return nil
 }
 
 func fieldString(fields map[string]interface{}, key string) string {

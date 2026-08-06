@@ -8,18 +8,18 @@ import (
 
 // HybridSearcher combines vector similarity and BM25 full-text search using reciprocal rank fusion.
 type HybridSearcher struct {
-	vectorStore   VectorStore
-	bm25Index     BM25Index
+	vectorQuerier VectorQuerier
+	bm25Querier   BM25Querier
 	rrfK          int
 	codeWeight    float64
 	minSimilarity float64
 }
 
 // CreateHybridSearcher builds a HybridSearcher with the given stores and ranking parameters.
-func CreateHybridSearcher(vectorStore VectorStore, bm25Index BM25Index, rrfK int, codeWeight float64, minSimilarity float64) *HybridSearcher {
+func CreateHybridSearcher(vectorQuerier VectorQuerier, bm25Querier BM25Querier, rrfK int, codeWeight float64, minSimilarity float64) *HybridSearcher {
 	return &HybridSearcher{
-		vectorStore:   vectorStore,
-		bm25Index:     bm25Index,
+		vectorQuerier: vectorQuerier,
+		bm25Querier:   bm25Querier,
 		rrfK:          rrfK,
 		codeWeight:    codeWeight,
 		minSimilarity: minSimilarity,
@@ -28,9 +28,9 @@ func CreateHybridSearcher(vectorStore VectorStore, bm25Index BM25Index, rrfK int
 
 // Search executes a hybrid search across vector and BM25 indexes, returning the topK merged results.
 func (h *HybridSearcher) Search(ctx context.Context, query string, embedding []float32, topK int) ([]Result, error) {
-	count := h.vectorStore.Count()
+	count := h.vectorQuerier.Count()
 
-	vectorResults, err := h.vectorStore.Query(ctx, embedding, count)
+	vectorResults, err := h.vectorQuerier.Query(ctx, embedding, count)
 	if err != nil {
 		return nil, err
 	}
@@ -46,7 +46,7 @@ func (h *HybridSearcher) Search(ctx context.Context, query string, embedding []f
 		vectorResults = filtered
 	}
 
-	bm25Results, err := h.bm25Index.Query(ctx, query, count)
+	bm25Results, err := h.bm25Querier.Query(ctx, query, count)
 	if err != nil {
 		return nil, err
 	}
