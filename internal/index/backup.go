@@ -12,9 +12,6 @@ import (
 
 var indexComponents = []string{"graph.db", "vector", "bm25"}
 
-// ErrNoBackups indicates there are no backups available yet.
-var ErrNoBackups = errors.New("no backups found")
-
 // BackupService defines the interface for managing index backups.
 type BackupService interface {
 	Backup() (string, error)
@@ -32,6 +29,7 @@ type BackupManager struct {
 	backupVersion string
 	copier        *FileCopier
 	validator     *SQLiteValidator
+	deltaDetector *DeltaDetector
 }
 
 // CreateBackupManager creates a BackupManager with the given paths and retention settings.
@@ -49,6 +47,7 @@ func CreateBackupManager(indexPath, backupPath string, maxBackups int, backupVer
 		backupVersion: backupVersion,
 		copier:        &FileCopier{},
 		validator:     &SQLiteValidator{},
+		deltaDetector: CreateDeltaDetector(indexPath, backupPath, backupVersion),
 	}
 }
 
@@ -128,7 +127,7 @@ func (b *BackupManager) backupComponents(manifest *BackupManifest, latest, dest 
 			continue
 		}
 
-		if !b.componentChanged(name, info, latest) {
+		if !b.deltaDetector.ComponentChanged(name, info, latest) {
 			continue
 		}
 
@@ -140,25 +139,6 @@ func (b *BackupManager) backupComponents(manifest *BackupManifest, latest, dest 
 		manifest.Components[name] = info
 	}
 	return nil
-}
-
-// componentChanged returns true if the component has changed since the last backup.
-func (b *BackupManager) componentChanged(name string, info ComponentInfo, latest string) bool {
-	if latest == "" {
-		return true
-	}
-	prevManifest, err := ReadManifest(latest)
-	if err != nil || prevManifest == nil {
-		return true
-	}
-	if prevManifest.Version != b.backupVersion {
-		return true
-	}
-	prev, ok := prevManifest.Components[name]
-	if !ok {
-		return true
-	}
-	return !info.MTime.Equal(prev.MTime) || info.Size != prev.Size
 }
 
 // copyComponent copies a single component (file or directory) from src to dst.
@@ -255,48 +235,12 @@ func (b *BackupManager) Restore(backupDir string) error {
 
 // LatestBackup returns the path to the most recent backup directory.
 func (b *BackupManager) LatestBackup() (string, error) {
-	entries, err := os.ReadDir(b.backupPath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return "", ErrNoBackups
-		}
-		return "", fmt.Errorf("read backups: %w", err)
-	}
-
-	var dirs []string
-	for _, e := range entries {
-		if e.IsDir() {
-			dirs = append(dirs, e.Name())
-		}
-	}
-
-	if len(dirs) == 0 {
-		return "", ErrNoBackups
-	}
-
-	sort.Sort(sort.Reverse(sort.StringSlice(dirs)))
-	return filepath.Join(b.backupPath, dirs[0]), nil
+	return b.deltaDetector.LatestBackup()
 }
 
 // ListBackups returns the names of all available backup directories sorted by date.
 func (b *BackupManager) ListBackups() ([]string, error) {
-	entries, err := os.ReadDir(b.backupPath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("read backups: %w", err)
-	}
-
-	var dirs []string
-	for _, e := range entries {
-		if e.IsDir() {
-			dirs = append(dirs, e.Name())
-		}
-	}
-
-	sort.Sort(sort.Reverse(sort.StringSlice(dirs)))
-	return dirs, nil
+	return b.deltaDetector.ListBackups()
 }
 
 // BackupSize returns the total size in bytes of all files in the given backup directory.

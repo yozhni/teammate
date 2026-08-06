@@ -385,6 +385,9 @@ indexing:
 - [x] Parser injected via `CreateMCPServer(readyIdx, p)` and `handleGetStructure(readyIdx, p)`
 - [x] All tests pass, lint clean
 
+##### Phase 3.3: Single Responsibility — PLANNED
+- [ ] See detailed plan below
+
 #### Week 6: MCP Server Core — PARTIAL
 
 **Implemented:**
@@ -1031,12 +1034,16 @@ github.com/yozhni/teammate/
 - [x] 3 prompts (code review, explain, refactor)
 - [x] Eval suite with 9 test functions, shared indexers, verified assertions
 - [x] `minSimilarity: 0.22` config for vector result filtering
+- [x] SOLID Phase 3.1: Interface Segregation (BM25Querier/VectorQuerier)
+- [x] SOLID Phase 3.2: Dependency Inversion (IndexSearcher interface)
+- [ ] SOLID Phase 3.3: Single Responsibility (planned, see below)
 - [ ] MCP server works with Cursor
 - [ ] MCP server works with Codex
 - [ ] HTTP transport functional
 - [ ] Session management
 - [ ] Authentication (API key)
 - [ ] Full eval suite (20+ queries) passing
+- [ ] System instructions: MCP server reads AGENTS.md before every tool call and includes rules in context
 
 ### Phase 4 (Week 9) - LLM + Staleness
 - [ ] LLM responses include accurate file references
@@ -1071,6 +1078,7 @@ github.com/yozhni/teammate/
 8. **Benchmark Extension** — ✅ Done: added Python/JS/TS large fixtures + parse benchmarks; column headers in Makefile
 9. **GitHub Branch Protection** — Enable branch protection on main: require PRs, require 1 approval, require review from Code Owners (CODEOWNERS file added; protection rule must be enabled manually in Settings → Branches)
 10. **Parser Flexibility** — Future: Configurable parser injection for testing (mock parser returns specific AST) and multiple parser implementations (tree-sitter vs regex-based fallback)
+11. **System Instructions** — MCP server reads AGENTS.md before every tool call and includes rules in context
 
 ---
 
@@ -1134,5 +1142,5 @@ teammate serve --transport http --addr :8787
 
 ---
 
-*Last Updated: August 3, 2026*
+*Last Updated: August 6, 2026*
 *Author: TeamMate Team*

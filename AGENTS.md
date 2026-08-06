@@ -34,6 +34,7 @@
 - Never start immediate fixes — always plan changes first, then ask for review, then implement if allowed
 - Do not comfort the user — be fair and honest when something is wrong
 - Do not guess — find proof for problem first in code (tests, logs, output) before claiming a fix
+- **Always validate before changing** — measure impact, check existing behavior, prove the change is needed. Never assume a change is "minor" without evidence.
 
 ## Pre-commit Checks
 

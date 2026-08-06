@@ -10,6 +10,13 @@ import (
 )
 
 func TestShouldHandle(t *testing.T) {
+	dir := t.TempDir()
+	w, err := CreateWatcher(dir, 50*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.watcher.Close() //nolint:errcheck
+
 	tests := []struct {
 		name     string
 		path     string
@@ -31,7 +38,7 @@ func TestShouldHandle(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := shouldHandle(tt.path)
+			result := w.shouldHandle(tt.path)
 			if result != tt.expected {
 				t.Errorf("shouldHandle(%q) = %v, want %v", tt.path, result, tt.expected)
 			}

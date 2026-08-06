@@ -6,33 +6,23 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+	"github.com/yozhni/teammate/internal/index"
 )
 
-var supportedExtensions = map[string]bool{
-	".go":   true,
-	".py":   true,
-	".js":   true,
-	".ts":   true,
-	".rs":   true,
-	".java": true,
-}
+var supportedExtensions = []string{".go", ".py", ".js", ".ts", ".rs", ".java"}
 
-var excludedDirs = map[string]bool{
-	".git":         true,
-	"vendor":       true,
-	"node_modules": true,
-}
+var excludedDirs = []string{".git", "vendor", "node_modules"}
 
 // Watcher monitors a directory tree for file changes and debounces notifications.
 type Watcher struct {
-	root     string
-	debounce time.Duration
-	watcher  *fsnotify.Watcher
+	root          string
+	debounce      time.Duration
+	watcher       *fsnotify.Watcher
+	fileCollector *index.FileCollector
 }
 
 // CreateWatcher initializes a Watcher that monitors the given root directory.
@@ -42,29 +32,31 @@ func CreateWatcher(root string, debounce time.Duration) (*Watcher, error) {
 		return nil, err
 	}
 
+	fileCollector := index.CreateFileCollector(excludedDirs, supportedExtensions)
+
 	if err := w.Add(root); err != nil {
 		return nil, errors.Join(err, w.Close())
 	}
 
-	if err := addSubdirectories(w, root); err != nil {
+	if err := addSubdirectories(w, root, fileCollector); err != nil {
 		return nil, errors.Join(err, w.Close())
 	}
 
 	return &Watcher{
-		root:     root,
-		debounce: debounce,
-		watcher:  w,
+		root:          root,
+		debounce:      debounce,
+		watcher:       w,
+		fileCollector: fileCollector,
 	}, nil
 }
 
-func addSubdirectories(w *fsnotify.Watcher, root string) error {
+func addSubdirectories(w *fsnotify.Watcher, root string, collector *index.FileCollector) error {
 	return filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
 		if err != nil || !info.IsDir() {
 			return nil
 		}
 
-		base := filepath.Base(path)
-		if excludedDirs[base] {
+		if !collector.IsSourceFile(path) && filepath.Base(path) != "." {
 			return filepath.SkipDir
 		}
 
@@ -99,7 +91,7 @@ func (w *Watcher) Watch(ctx context.Context, handler func(path string)) (retErr 
 			if !ok {
 				return nil
 			}
-			if !isRelevantEvent(event) || !shouldHandle(event.Name) {
+			if !isRelevantEvent(event) || !w.shouldHandle(event.Name) {
 				continue
 			}
 			w.debouncedHandle(event.Name, handler, pending, &mu)
@@ -139,18 +131,6 @@ func isRelevantEvent(event fsnotify.Event) bool {
 	return event.Has(fsnotify.Write) || event.Has(fsnotify.Create)
 }
 
-func shouldHandle(path string) bool {
-	ext := filepath.Ext(path)
-	if !supportedExtensions[ext] {
-		return false
-	}
-
-	parts := strings.Split(path, string(filepath.Separator))
-	for _, part := range parts {
-		if excludedDirs[part] {
-			return false
-		}
-	}
-
-	return true
+func (w *Watcher) shouldHandle(path string) bool {
+	return w.fileCollector.IsSourceFile(path) && !w.fileCollector.IsExcluded(path)
 }

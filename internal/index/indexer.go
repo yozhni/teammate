@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/yozhni/teammate/internal/config"
@@ -24,6 +23,8 @@ type Indexer struct {
 	cache          *parser.TreeCache
 	config         *config.Config
 	backup         BackupService
+	fileCollector  *FileCollector
+	docCollector   *DocCollector
 	indexPath      string
 	rrfK           int
 	codeWeight     float64
@@ -79,6 +80,10 @@ func CreateIndexer(cfg *config.Config) (*Indexer, error) {
 	graphBuilder := graph.CreateBuilder(graphStore)
 	graphQuery := graph.CreateQuery(graphStore)
 
+	fileExtensions := []string{".go", ".py", ".js", ".ts", ".rs", ".java"}
+	fileCollector := CreateFileCollector(cfg.Indexing.ExcludeDirs, fileExtensions)
+	docCollector := CreateDocCollector(cfg.Indexing.ExcludeDirs)
+
 	return &Indexer{
 		parser:         p,
 		embedder:       embedder,
@@ -87,6 +92,8 @@ func CreateIndexer(cfg *config.Config) (*Indexer, error) {
 		cache:          cache,
 		config:         cfg,
 		backup:         backup,
+		fileCollector:  fileCollector,
+		docCollector:   docCollector,
 		indexPath:      indexPath,
 		rrfK:           cfg.Indexing.RRFK,
 		codeWeight:     cfg.Ranking.CodeWeight,
@@ -125,10 +132,12 @@ func (idx *Indexer) IndexProject(ctx context.Context, root string) (*IndexStats,
 	}
 	logElapsed(start, "Backup complete.")
 
-	files, err := idx.collectSourceFiles(root)
+	files, err := idx.fileCollector.CollectFiles(root)
 	if err != nil {
 		return nil, fmt.Errorf("walk directory: %w", err)
 	}
+
+	files = filterTestFiles(files)
 	logElapsed(start, "Found %d source files.", len(files))
 
 	allTexts, allIDs, allMeta, parseErrors := idx.parseAndBuildGraph(ctx, files)
@@ -150,56 +159,6 @@ func (idx *Indexer) IndexProject(ctx context.Context, root string) (*IndexStats,
 
 	stats.Duration = time.Since(start)
 	return stats, nil
-}
-
-// collectSourceFiles walks the root directory and returns paths to source files,
-// excluding configured directories and test files.
-func (idx *Indexer) collectSourceFiles(root string) ([]string, error) {
-	var files []string
-	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
-		if err != nil || info.IsDir() {
-			return nil
-		}
-		if idx.isExcludedDir(path) {
-			return nil
-		}
-		if idx.isTestFile(path) {
-			return nil
-		}
-		if idx.isSourceFile(path) {
-			files = append(files, path)
-		}
-		return nil
-	})
-	return files, err
-}
-
-// isExcludedDir returns true if the path contains any excluded directory name.
-func (idx *Indexer) isExcludedDir(path string) bool {
-	for _, exclude := range idx.config.Indexing.ExcludeDirs {
-		if strings.Contains(path, exclude) {
-			return true
-		}
-	}
-	return false
-}
-
-// isTestFile returns true if the path is a test file for any supported language.
-func (idx *Indexer) isTestFile(path string) bool {
-	base := filepath.Base(path)
-	return strings.HasSuffix(base, "_test.go") ||
-		strings.HasSuffix(base, "_test.py") ||
-		strings.HasSuffix(base, ".test.js") ||
-		strings.HasSuffix(base, ".test.ts") ||
-		strings.HasSuffix(base, "_test.rs") ||
-		strings.HasSuffix(base, "Test.java")
-}
-
-// isSourceFile returns true if the path has a supported source file extension.
-func (idx *Indexer) isSourceFile(path string) bool {
-	ext := filepath.Ext(path)
-	return ext == ".go" || ext == ".py" || ext == ".js" ||
-		ext == ".ts" || ext == ".rs" || ext == ".java"
 }
 
 // parseAndBuildGraph parses all source files, builds the code graph, and returns
@@ -258,7 +217,7 @@ func (idx *Indexer) embedAndStoreCode(ctx context.Context, allTexts, allIDs []st
 // Returns the number of doc chunks added and any errors encountered.
 func (idx *Indexer) indexDocChunks(ctx context.Context, root string, start time.Time) (int, []string) {
 	logElapsed(start, "Collecting documentation...")
-	docChunks := idx.collectDocs(root)
+	docChunks := idx.docCollector.CollectDocs(root)
 	logElapsed(start, "Found %d doc chunks.", len(docChunks))
 
 	if len(docChunks) == 0 {
@@ -316,6 +275,17 @@ func prepareDocChunks(docChunks []docs.DocChunk) ([]string, []string, []map[stri
 	}
 
 	return docTexts, docIDs, docMeta
+}
+
+// filterTestFiles removes test files from the list.
+func filterTestFiles(files []string) []string {
+	var filtered []string
+	for _, path := range files {
+		if !isTestFile(path) {
+			filtered = append(filtered, path)
+		}
+	}
+	return filtered
 }
 
 func (idx *Indexer) indexFile(path string, texts *[]string, ids *[]string, meta *[]map[string]string) error {
@@ -456,120 +426,4 @@ func embedWithProgress(ctx context.Context, embedder llm.Embedder, texts []strin
 		allEmbeddings = append(allEmbeddings, batch...)
 	}
 	return allEmbeddings, nil
-}
-
-func (idx *Indexer) collectDocs(root string) []docs.DocChunk {
-	var allChunks []docs.DocChunk
-
-	extToCollectors := buildExtCollectorMap()
-
-	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
-		if err != nil || info.IsDir() {
-			return nil
-		}
-		if idx.isExcludedDir(path) {
-			return nil
-		}
-
-		collectors := findCollectorsForFile(path, extToCollectors)
-		if len(collectors) == 0 {
-			return nil
-		}
-
-		content, err := os.ReadFile(path)
-		if err != nil {
-			return nil
-		}
-
-		chunks := collectFromFile(root, path, content, collectors)
-		allChunks = append(allChunks, chunks...)
-		return nil
-	})
-
-	if err != nil {
-		return nil
-	}
-
-	return allChunks
-}
-
-// buildExtCollectorMap builds a mapping from file extensions and names to their data collectors.
-func buildExtCollectorMap() map[string][]docs.DataCollector {
-	extToCollectors := make(map[string][]docs.DataCollector)
-	for _, c := range docs.All() {
-		for _, ext := range c.Extensions() {
-			extToCollectors[ext] = append(extToCollectors[ext], c)
-		}
-	}
-	return extToCollectors
-}
-
-// findCollectorsForFile finds all data collectors that handle the given file,
-// matching by full filename, extension, or filename contains.
-func findCollectorsForFile(path string, extToCollectors map[string][]docs.DataCollector) []docs.DataCollector {
-	base := filepath.Base(path)
-	ext := filepath.Ext(path)
-	var collectors []docs.DataCollector
-
-	collectors = append(collectors, lookupCollectors(extToCollectors, base)...)
-
-	if ext != "" {
-		collectors = append(collectors, lookupCollectors(extToCollectors, ext)...)
-	}
-
-	for _, c := range docs.All() {
-		if matchesCollector(base, c) && !collectorAlreadyAdded(collectors, c) {
-			collectors = append(collectors, c)
-		}
-	}
-
-	return collectors
-}
-
-// lookupCollectors returns collectors matching a key in the map.
-func lookupCollectors(m map[string][]docs.DataCollector, key string) []docs.DataCollector {
-	if cs, ok := m[key]; ok {
-		return cs
-	}
-	return nil
-}
-
-// matchesCollector checks if a filename matches any extension pattern of a collector.
-func matchesCollector(base string, c docs.DataCollector) bool {
-	for _, pattern := range c.Extensions() {
-		if !strings.Contains(pattern, ".") && base == pattern {
-			return true
-		}
-		if strings.Contains(base, pattern) {
-			return true
-		}
-	}
-	return false
-}
-
-// collectorAlreadyAdded checks if a collector with the given name is already in the list.
-func collectorAlreadyAdded(collectors []docs.DataCollector, c docs.DataCollector) bool {
-	for _, existing := range collectors {
-		if existing.Name() == c.Name() {
-			return true
-		}
-	}
-	return false
-}
-
-// collectFromFile reads a file and collects doc chunks from all matching collectors.
-func collectFromFile(root, path string, content []byte, collectors []docs.DataCollector) []docs.DocChunk {
-	relPath, err := filepath.Rel(root, path)
-	if err != nil {
-		relPath = path
-	}
-	var chunks []docs.DocChunk
-	for _, c := range collectors {
-		fileChunks, err := c.Collect(relPath, content)
-		if err != nil {
-			continue
-		}
-		chunks = append(chunks, fileChunks...)
-	}
-	return chunks
 }
