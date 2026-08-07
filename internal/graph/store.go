@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"time"
 
 	_ "github.com/glebarez/go-sqlite"
 )
@@ -454,17 +453,4 @@ func (s *Store) Clear() error {
 	}
 
 	return nil
-}
-
-// GetLastUpdated returns the timestamp of the most recently created node.
-func (s *Store) GetLastUpdated() (time.Time, error) {
-	var t time.Time
-	err := s.db.QueryRow("SELECT MAX(created_at) FROM nodes").Scan(&t)
-	if err == sql.ErrNoRows {
-		return time.Time{}, nil
-	}
-	if err != nil {
-		return time.Time{}, fmt.Errorf("get last updated: %w", err)
-	}
-	return t, nil
 }

@@ -618,8 +618,6 @@ indexing:
 - [ ] Add eval suite: 20+ test queries with expected results
 - [ ] Add Streamable HTTP transport (remote mode)
 - [ ] Add session management
-- [ ] Add authentication (API key)
-- [ ] Test with Cursor, Codex, and other MCP clients
 - [ ] Add comprehensive error handling
 
 **Deliverable:** `teammate serve` works with Claude Code; quality baseline established
@@ -735,6 +733,7 @@ indexing:
 - [ ] Test coverage analysis for MCP (get_test_coverage)
 - [ ] Code metrics for MCP (get_metrics)
 - [ ] Task analysis for MCP (get_prerequisites)
+- [ ] Add authentication (API key) for remote MCP access
 
 ---
 

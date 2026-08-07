@@ -356,6 +356,28 @@ func TestBuilder_BuildFromReferences_DistinguishesInternalExternal(t *testing.T)
 	}
 }
 
+func TestBuilder_GetStats(t *testing.T) {
+	store := createTestStore(t)
+	builder := CreateBuilder(store)
+
+	chunks := []parser.Chunk{
+		{Type: parser.ChunkFunction, Name: "main", StartRow: 0, EndRow: 10},
+	}
+
+	if err := builder.BuildFromChunks(chunks, "main.go", "main"); err != nil {
+		t.Fatal(err)
+	}
+
+	stats, err := builder.GetStats()
+	if err != nil {
+		t.Fatalf("GetStats failed: %v", err)
+	}
+
+	if stats.NodeCount != 1 {
+		t.Errorf("expected 1 node, got %d", stats.NodeCount)
+	}
+}
+
 func TestBuilder_BuildFromFile_IntegratesChunksAndRefs(t *testing.T) {
 	store := createTestStore(t)
 	builder := CreateBuilder(store)

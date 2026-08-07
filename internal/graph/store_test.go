@@ -567,7 +567,3 @@ func TestFindEdgesByKind(t *testing.T) {
 		t.Errorf("expected 1 call edge, got %d", len(edges))
 	}
 }
-
-// NOTE: GetLastUpdated has a pre-existing bug - SQLite returns datetime as string,
-// but the code tries to scan into time.Time. Skipping test until bug is fixed.
-// func TestGetLastUpdated(t *testing.T) { ... }
