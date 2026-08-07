@@ -1,0 +1,189 @@
+package index
+
+import (
+	"context"
+	"time"
+
+	"github.com/yozhni/teammate/internal/graph"
+	"github.com/yozhni/teammate/internal/parser"
+)
+
+// ProjectIndexer orchestrates the full indexing pipeline.
+type ProjectIndexer struct {
+	fileCollector *FileCollector
+	docCollector  *DocCollector
+	parser        parser.Parser
+	graphBuilder  *graph.Builder
+	chunkEmbedder *ChunkEmbedder
+	backup        BackupService
+	collectDocs   bool
+	excludeDirs   []string
+}
+
+// NewProjectIndexer creates a ProjectIndexer with all dependencies.
+func NewProjectIndexer(
+	fileCollector *FileCollector,
+	docCollector *DocCollector,
+	p parser.Parser,
+	graphBuilder *graph.Builder,
+	chunkEmbedder *ChunkEmbedder,
+	backup BackupService,
+	collectDocs bool,
+	excludeDirs []string,
+) *ProjectIndexer {
+	return &ProjectIndexer{
+		fileCollector: fileCollector,
+		docCollector:  docCollector,
+		parser:        p,
+		graphBuilder:  graphBuilder,
+		chunkEmbedder: chunkEmbedder,
+		backup:        backup,
+		collectDocs:   collectDocs,
+		excludeDirs:   excludeDirs,
+	}
+}
+
+// Index runs the full indexing pipeline.
+func (pi *ProjectIndexer) Index(ctx context.Context, root string) (*IndexStats, error) {
+	start := time.Now()
+	stats := &IndexStats{}
+
+	// Phase 1: Backup
+	logElapsed(start, "Backing up previous index...")
+	if _, err := pi.backup.Backup(); err != nil {
+		return nil, err
+	}
+	logElapsed(start, "Backup complete.")
+
+	// Phase 2: Collect source files
+	files, err := pi.fileCollector.CollectFiles(root)
+	if err != nil {
+		return nil, err
+	}
+	logElapsed(start, "Found %d source files.", len(files))
+
+	// Phase 3: Parse and build graph
+	allTexts, allIDs, allMeta, parseErrors := pi.parseAndBuildGraph(ctx, files)
+	stats.Files = len(files) - len(parseErrors)
+	stats.Errors = append(stats.Errors, parseErrors...)
+	logElapsed(start, "Parsed %d files, %d code chunks.", stats.Files, len(allTexts))
+
+	// Phase 4: Embed and store code
+	codeErrors := pi.chunkEmbedder.EmbedAndStore(ctx, allTexts, allIDs, allMeta, start)
+	stats.Errors = append(stats.Errors, codeErrors...)
+	if len(allTexts) > 0 {
+		stats.Chunks = len(allTexts)
+	}
+
+	// Phase 5: Index documentation (optional)
+	if pi.collectDocs {
+		docChunkCount, docErrors := pi.indexDocs(ctx, root, start)
+		stats.Errors = append(stats.Errors, docErrors...)
+		stats.Chunks += docChunkCount
+	}
+
+	stats.Duration = time.Since(start)
+	return stats, nil
+}
+
+// parseAndBuildGraph parses all source files and builds the code graph.
+func (pi *ProjectIndexer) parseAndBuildGraph(ctx context.Context, files []string) ([]string, []string, []map[string]string, []string) {
+	var allTexts []string
+	var allIDs []string
+	var allMeta []map[string]string
+	var errors []string
+
+	for _, path := range files {
+		select {
+		case <-ctx.Done():
+			return nil, nil, nil, []string{ctx.Err().Error()}
+		default:
+		}
+
+		if err := pi.indexFile(path, &allTexts, &allIDs, &allMeta); err != nil {
+			errors = append(errors, err.Error())
+			continue
+		}
+	}
+	return allTexts, allIDs, allMeta, errors
+}
+
+// indexFile parses a single file and extracts chunks and references.
+func (pi *ProjectIndexer) indexFile(path string, texts *[]string, ids *[]string, meta *[]map[string]string) error {
+	tree, src, lang, err := pi.parser.ParseFileAuto(path)
+	if err != nil {
+		return err
+	}
+
+	chunks := parser.ExtractChunks(tree, src, lang)
+	refs := parser.ExtractReferences(tree, src, lang, path)
+
+	if err := pi.graphBuilder.BuildFromFile(chunks, refs, path); err != nil {
+		return err
+	}
+
+	for i, chunk := range chunks {
+		text := string(src[chunk.StartByte:chunk.EndByte])
+		id := generateChunkID(path, i)
+
+		*texts = append(*texts, text)
+		*ids = append(*ids, id)
+		*meta = append(*meta, map[string]string{
+			"file_path":  path,
+			"chunk_type": string(chunk.Type),
+			"chunk_name": chunk.Name,
+			"line_start": formatLine(chunk.StartRow + 1),
+			"line_end":   formatLine(chunk.EndRow + 1),
+			"snippet":    truncateSnippet(text, 500),
+		})
+	}
+
+	return nil
+}
+
+// indexDocs collects and indexes documentation chunks.
+func (pi *ProjectIndexer) indexDocs(ctx context.Context, root string, start time.Time) (int, []string) {
+	logElapsed(start, "Collecting documentation...")
+	docChunks := pi.docCollector.CollectDocs(root)
+	logElapsed(start, "Found %d doc chunks.", len(docChunks))
+
+	if len(docChunks) == 0 {
+		return 0, nil
+	}
+
+	docTexts, docIDs, docMeta := PrepareDocChunks(docChunks)
+	errors := pi.chunkEmbedder.EmbedAndStore(ctx, docTexts, docIDs, docMeta, start)
+
+	return len(docTexts), errors
+}
+
+// generateChunkID creates a unique ID for a code chunk.
+func generateChunkID(path string, index int) string {
+	return path + ":" + formatInt(index)
+}
+
+// formatLine formats a line number as a string.
+func formatLine(line int) string {
+	return formatInt(line)
+}
+
+// formatInt converts an integer to a string.
+func formatInt(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	result := ""
+	for n > 0 {
+		result = string(rune('0'+n%10)) + result
+		n /= 10
+	}
+	return result
+}
+
+// truncateSnippet truncates a string to maxLen characters.
+func truncateSnippet(s string, maxLen int) string {
+	if len(s) <= maxLen {
+		return s
+	}
+	return s[:maxLen]
+}

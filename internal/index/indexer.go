@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/yozhni/teammate/internal/config"
-	"github.com/yozhni/teammate/internal/docs"
 	"github.com/yozhni/teammate/internal/graph"
 	"github.com/yozhni/teammate/internal/llm"
 	"github.com/yozhni/teammate/internal/parser"
@@ -33,6 +32,7 @@ type Indexer struct {
 	graphStore     *graph.Store
 	graphBuilder   *graph.Builder
 	graphQuery     *graph.Query
+	chunkEmbedder  *ChunkEmbedder
 }
 
 // CreateIndexer initializes an Indexer with all required subsystems from the given config.
@@ -102,6 +102,7 @@ func CreateIndexer(cfg *config.Config) (*Indexer, error) {
 		graphStore:     graphStore,
 		graphBuilder:   graphBuilder,
 		graphQuery:     graphQuery,
+		chunkEmbedder:  NewChunkEmbedder(embedder, vector, bm25, embedBatchSize),
 	}, nil
 }
 
@@ -145,7 +146,7 @@ func (idx *Indexer) IndexProject(ctx context.Context, root string) (*IndexStats,
 	stats.Errors = append(stats.Errors, parseErrors...)
 	logElapsed(start, "Parsed %d files, %d code chunks.", stats.Files, len(allTexts))
 
-	codeErrors := idx.embedAndStoreCode(ctx, allTexts, allIDs, allMeta, start)
+	codeErrors := idx.chunkEmbedder.EmbedAndStore(ctx, allTexts, allIDs, allMeta, start)
 	stats.Errors = append(stats.Errors, codeErrors...)
 	if len(allTexts) > 0 {
 		stats.Chunks = len(allTexts)
@@ -184,35 +185,6 @@ func (idx *Indexer) parseAndBuildGraph(ctx context.Context, files []string) ([]s
 	return allTexts, allIDs, allMeta, errors
 }
 
-// embedAndStoreCode embeds code chunks and stores them in vector and BM25 indexes.
-func (idx *Indexer) embedAndStoreCode(ctx context.Context, allTexts, allIDs []string, allMeta []map[string]string, start time.Time) []string {
-	if len(allTexts) == 0 {
-		return nil
-	}
-
-	var errors []string
-
-	logElapsed(start, "Embedding %d code chunks (%d per batch)...", len(allTexts), idx.embedBatchSize)
-	allEmbeddings, err := embedWithProgress(ctx, idx.embedder, allTexts, idx.embedBatchSize, "Embedded", start)
-	if err != nil {
-		return []string{fmt.Sprintf("embed chunks: %v", err)}
-	}
-
-	logElapsed(start, "Storing code chunks in vector + BM25...")
-	if err := idx.vector.Add(ctx, allIDs, allEmbeddings, allMeta); err != nil {
-		return []string{fmt.Sprintf("add to vector store: %v", err)}
-	}
-
-	for i, id := range allIDs {
-		if err := idx.bm25.Add(ctx, id, allTexts[i], allMeta[i]); err != nil {
-			errors = append(errors, fmt.Sprintf("bm25 add %s: %v", id, err))
-		}
-	}
-
-	logElapsed(start, "Code index complete.")
-	return errors
-}
-
 // indexDocChunks collects documentation, embeds it, and stores it in the indexes.
 // Returns the number of doc chunks added and any errors encountered.
 func (idx *Indexer) indexDocChunks(ctx context.Context, root string, start time.Time) (int, []string) {
@@ -224,57 +196,11 @@ func (idx *Indexer) indexDocChunks(ctx context.Context, root string, start time.
 		return 0, nil
 	}
 
-	docTexts, docIDs, docMeta := prepareDocChunks(docChunks)
+	docTexts, docIDs, docMeta := PrepareDocChunks(docChunks)
 
-	logElapsed(start, "Embedding %d doc chunks (%d per batch)...", len(docTexts), idx.embedBatchSize)
-	docEmbeddings, err := embedWithProgress(ctx, idx.embedder, docTexts, idx.embedBatchSize, "Embedded", start)
-	if err != nil {
-		return 0, []string{fmt.Sprintf("embed docs: %v", err)}
-	}
-
-	var errors []string
-	if len(docEmbeddings) == len(docTexts) {
-		logElapsed(start, "Storing doc chunks in vector + BM25...")
-		if err := idx.vector.Add(ctx, docIDs, docEmbeddings, docMeta); err != nil {
-			errors = append(errors, fmt.Sprintf("vector add docs: %v", err))
-		}
-
-		for i, id := range docIDs {
-			if err := idx.bm25.Add(ctx, id, docTexts[i], docMeta[i]); err != nil {
-				errors = append(errors, fmt.Sprintf("bm25 add doc %s: %v", id, err))
-			}
-		}
-	}
+	errors := idx.chunkEmbedder.EmbedAndStore(ctx, docTexts, docIDs, docMeta, start)
 
 	return len(docTexts), errors
-}
-
-// prepareDocChunks converts doc chunks into parallel slices of texts, IDs, and metadata.
-func prepareDocChunks(docChunks []docs.DocChunk) ([]string, []string, []map[string]string) {
-	docTexts := make([]string, 0, len(docChunks))
-	docIDs := make([]string, 0, len(docChunks))
-	docMeta := make([]map[string]string, 0, len(docChunks))
-
-	for i, chunk := range docChunks {
-		id := fmt.Sprintf("doc:%s:%d", chunk.Source, i)
-		docTexts = append(docTexts, chunk.Content)
-		docIDs = append(docIDs, id)
-
-		meta := map[string]string{
-			"file_path":  chunk.Source,
-			"chunk_type": chunk.ChunkType,
-			"chunk_name": chunk.Name,
-			"line_start": fmt.Sprintf("%d", chunk.LineStart),
-			"line_end":   fmt.Sprintf("%d", chunk.LineEnd),
-			"snippet":    chunk.Content[:min(500, len(chunk.Content))],
-		}
-		for k, v := range chunk.Metadata {
-			meta[k] = v
-		}
-		docMeta = append(docMeta, meta)
-	}
-
-	return docTexts, docIDs, docMeta
 }
 
 // filterTestFiles removes test files from the list.

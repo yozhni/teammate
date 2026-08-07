@@ -1,0 +1,88 @@
+package index
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/yozhni/teammate/internal/docs"
+	"github.com/yozhni/teammate/internal/llm"
+)
+
+// ChunkEmbedder handles embedding and storing chunks in vector + BM25 stores.
+type ChunkEmbedder struct {
+	embedder       llm.Embedder
+	vector         VectorStore
+	bm25           BM25Store
+	embedBatchSize int
+}
+
+// NewChunkEmbedder creates a ChunkEmbedder with the given dependencies.
+func NewChunkEmbedder(embedder llm.Embedder, vector VectorStore, bm25 BM25Store, batchSize int) *ChunkEmbedder {
+	if batchSize <= 0 {
+		batchSize = 32
+	}
+	return &ChunkEmbedder{
+		embedder:       embedder,
+		vector:         vector,
+		bm25:           bm25,
+		embedBatchSize: batchSize,
+	}
+}
+
+// EmbedAndStore embeds texts and stores them in vector + BM25.
+func (ce *ChunkEmbedder) EmbedAndStore(ctx context.Context, texts, ids []string, meta []map[string]string, start time.Time) []string {
+	if len(texts) == 0 {
+		return nil
+	}
+
+	var errors []string
+
+	logElapsed(start, "Embedding %d chunks (%d per batch)...", len(texts), ce.embedBatchSize)
+	allEmbeddings, err := embedWithProgress(ctx, ce.embedder, texts, ce.embedBatchSize, "Embedded", start)
+	if err != nil {
+		return []string{fmt.Sprintf("embed chunks: %v", err)}
+	}
+
+	logElapsed(start, "Storing chunks in vector + BM25...")
+	if err := ce.vector.Add(ctx, ids, allEmbeddings, meta); err != nil {
+		return []string{fmt.Sprintf("add to vector store: %v", err)}
+	}
+
+	for i, id := range ids {
+		if err := ce.bm25.Add(ctx, id, texts[i], meta[i]); err != nil {
+			errors = append(errors, fmt.Sprintf("bm25 add %s: %v", id, err))
+		}
+	}
+
+	logElapsed(start, "Index complete.")
+	return errors
+}
+
+// PrepareDocChunks converts doc chunks into parallel slices of texts, IDs, and metadata.
+func PrepareDocChunks(docChunks []docs.DocChunk) ([]string, []string, []map[string]string) {
+	docTexts := make([]string, 0, len(docChunks))
+	docIDs := make([]string, 0, len(docChunks))
+	docMeta := make([]map[string]string, 0, len(docChunks))
+
+	for i, chunk := range docChunks {
+		id := fmt.Sprintf("doc:%s:%d", chunk.Source, i)
+		docTexts = append(docTexts, chunk.Content)
+		docIDs = append(docIDs, id)
+
+		meta := map[string]string{
+			"file_path":  chunk.Source,
+			"chunk_type": chunk.ChunkType,
+			"chunk_name": chunk.Name,
+			"line_start": fmt.Sprintf("%d", chunk.LineStart),
+			"line_end":   fmt.Sprintf("%d", chunk.LineEnd),
+			"snippet":    chunk.Content[:min(500, len(chunk.Content))],
+		}
+		for k, v := range chunk.Metadata {
+			meta[k] = v
+		}
+		docMeta = append(docMeta, meta)
+	}
+
+	return docTexts, docIDs, docMeta
+}
