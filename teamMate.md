@@ -33,7 +33,7 @@ TeamMate is an open-source, local-first code companion that understands your pro
 | Phase 2: Indexing | ✅ Complete | Ollama + CodeRankEmbed, chromem-go + Bleve, hybrid search, graph |
 | Phase 3: CLI | ✅ Complete | Cobra CLI with all commands (index, search, graph, status, watch, backups, restore) |
 | Phase 3.3: SOLID | ✅ Complete | Interface Segregation, Dependency Inversion, Single Responsibility |
-| Phase 3.4: Test Coverage | 🔲 Not started | `docs` 40.8% → 60%+, `graph` 54.4% → 70%+ |
+| Phase 3.4: Test Coverage | 🔲 Not started | `docs` 40.8% → 60%+, `graph` 54.4% → 70%+ (moved to last phase) |
 | Phase 4: Docs Collection | ✅ Complete | 7 collectors, `collect_docs: true`, doc chunks indexed alongside code |
 | Phase 5: Eval Suite | ✅ Complete | 9 test functions, shared indexers, minSimilarity threshold, verified assertions |
 | Phase 6: MCP Server | ✅ Complete | HTTP transport, session management, Cursor/Codex integration, 25 eval queries |
@@ -1323,10 +1323,10 @@ github.com/yozhni/teammate/
 6. **Week 5:** ✅ Documentation Collection complete (7 collectors, `collect_docs: true`, dual test coverage, BM25 recovery, progress logging)
 7. **Week 6:** ✅ MCP Server Core complete (stdio transport, 14 tools, 3 resources, 3 prompts)
 8. **Week 7:** ✅ HTTP transport, session management, Cursor/Codex integration, eval suite (25 queries)
-9. **Week 8:** Phase 3.4 Test Coverage (`docs` 40.8% → 60%+, `graph` 54.4% → 70%+)
-10. **Week 9:** LLM Integration (query indexed codebase with natural language)
-11. **Week 10-11:** VS Code Extension
-12. **Week 12:** Multi-Project Ecosystem + Release
+9. **Week 8:** LLM Integration (query indexed codebase with natural language)
+10. **Week 9-10:** VS Code Extension
+11. **Week 11:** Multi-Project Ecosystem + Release
+12. **Week 12:** Phase 3.4 Test Coverage (`docs` 40.8% → 60%+, `graph` 54.4% → 70%+)
 
 ---
 
