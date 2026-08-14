@@ -36,7 +36,7 @@ TeamMate is an open-source, local-first code companion that understands your pro
 | Phase 3.4: Test Coverage | 🔲 Not started | `docs` 40.8% → 60%+, `graph` 54.4% → 70%+ |
 | Phase 4: Docs Collection | ✅ Complete | 7 collectors, `collect_docs: true`, doc chunks indexed alongside code |
 | Phase 5: Eval Suite | ✅ Complete | 9 test functions, shared indexers, minSimilarity threshold, verified assertions |
-| Phase 6: MCP Server | 🔲 Not started | Next: HTTP transport, session management, auth, Cursor/Codex testing |
+| Phase 6: MCP Server | ✅ Complete | HTTP transport, session management, Cursor/Codex integration, 25 eval queries |
 | Phase 7: LLM | ✅ Complete | Unified OllamaClient interface, custom HTTP (default) + SDK (opt-in via file-swap), prompt templates, float32 embeddings, config extensions (chat_model, chat_timeout, prompt_dir) |
 | Phase 8: VS Code | 🔲 Not started | |
 | Phase 9: Multi-Project | 🔲 Not started | |
@@ -627,10 +627,10 @@ indexing:
 - [x] Add stdio transport (local mode)
 
 **Still needed:**
-- [ ] Add eval suite: 20+ test queries with expected results
-- [ ] Add Streamable HTTP transport (remote mode)
-- [ ] Add session management
+- [x] Add Streamable HTTP transport (remote mode)
+- [x] Add session management
 - [ ] Add comprehensive error handling
+- [ ] Auth layer (API key) — postponed, not blocking
 
 **Deliverable:** `teammate serve` works with Claude Code; quality baseline established
 
@@ -1258,7 +1258,7 @@ github.com/yozhni/teammate/
 - [x] BM25 corrupt index recovery
 - [x] Timestamped progress logging for indexer
 
-### Phase 3 (Week 7) - MCP Server — IN PROGRESS
+### Phase 3 (Week 7) - MCP Server — ✅ COMPLETE
 - [x] MCP server core works with stdio transport
 - [x] 14 tools implemented (search, graph, read, status)
 - [x] 3 resources (project info, graph, search)
@@ -1321,10 +1321,10 @@ github.com/yozhni/teammate/
 4. **Week 3:** ✅ CLI complete (Cobra with all commands, config decoupling, backup hardening)
 5. **Week 4:** ✅ Polish + eval complete (tests, documentation, MCP preparation)
 6. **Week 5:** ✅ Documentation Collection complete (7 collectors, `collect_docs: true`, dual test coverage, BM25 recovery, progress logging)
-7. **Week 6 (in progress):** MCP Server Core — stdio transport, 14 tools, 3 resources, 3 prompts implemented
-8. **Week 6-7 (next):** HTTP transport, session management, auth, test with Cursor/Codex, expand eval suite to 20+ queries
-9. **Week 8:** LLM Integration (Ollama client, prompt templates, context assembly)
-10. **Week 9:** Agent Logic + Staleness Detection (`teammate check`, semantic analysis)
+7. **Week 6:** ✅ MCP Server Core complete (stdio transport, 14 tools, 3 resources, 3 prompts)
+8. **Week 7:** ✅ HTTP transport, session management, Cursor/Codex integration, eval suite (25 queries)
+9. **Week 8:** Phase 3.4 Test Coverage (`docs` 40.8% → 60%+, `graph` 54.4% → 70%+)
+10. **Week 9:** LLM Integration (query indexed codebase with natural language)
 11. **Week 10-11:** VS Code Extension
 12. **Week 12:** Multi-Project Ecosystem + Release
 
