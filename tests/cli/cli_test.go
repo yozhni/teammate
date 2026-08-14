@@ -17,13 +17,15 @@ var binary string
 func TestMain(m *testing.M) {
 	t := &testing.T{}
 	binary = testhelper.BuildTeammate(t)
-	testhelper.StartOllama(t)
 	os.Exit(m.Run())
 }
 
 func TestIndexCommand(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping CLI test in short mode")
+	}
+	if !testhelper.OllamaRunning() {
+		t.Skip("Ollama not running, skipping index test")
 	}
 
 	tests := []struct {
@@ -151,6 +153,9 @@ func TestGraphCommand(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping CLI test in short mode")
 	}
+	if !testhelper.OllamaRunning() {
+		t.Skip("Ollama not running, skipping graph test")
+	}
 
 	dir := testhelper.SetupTestProject(t)
 
@@ -173,6 +178,9 @@ func TestGraphWithCallers(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping CLI test in short mode")
 	}
+	if !testhelper.OllamaRunning() {
+		t.Skip("Ollama not running, skipping graph test")
+	}
 
 	dir := testhelper.SetupTestProject(t)
 
@@ -194,6 +202,9 @@ func TestGraphWithCallers(t *testing.T) {
 func TestGraphNoResults(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping CLI test in short mode")
+	}
+	if !testhelper.OllamaRunning() {
+		t.Skip("Ollama not running, skipping graph test")
 	}
 
 	dir := testhelper.SetupTestProject(t)
@@ -231,6 +242,9 @@ func TestStatusCommand(t *testing.T) {
 func TestStatusWithIndex(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping CLI test in short mode")
+	}
+	if !testhelper.OllamaRunning() {
+		t.Skip("Ollama not running, skipping status test")
 	}
 
 	dir := testhelper.SetupTestProject(t)

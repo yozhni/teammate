@@ -2,18 +2,27 @@ package testhelper
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
+// DefaultTimeout is the maximum time allowed for a subprocess to complete.
+const DefaultTimeout = 60 * time.Second
+
 // RunCommand executes a binary with arguments and returns stdout, stderr, and any error.
+// The subprocess is killed if it exceeds DefaultTimeout.
 func RunCommand(t *testing.T, binary string, args ...string) (string, string, error) {
 	t.Helper()
 
+	ctx, cancel := context.WithTimeout(context.Background(), DefaultTimeout)
+	defer cancel()
+
 	var stdout, stderr bytes.Buffer
-	cmd := exec.Command(binary, args...)
+	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 
