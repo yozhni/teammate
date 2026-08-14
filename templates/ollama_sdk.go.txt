@@ -1,0 +1,242 @@
+//go:build ollama_sdk
+
+package llm
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/url"
+	"time"
+
+	"github.com/ollama/ollama/api"
+)
+
+type sdkClient struct {
+	sdk   *api.Client
+	model string
+}
+
+// CreateOllamaClient creates a client using the official Ollama SDK.
+func CreateOllamaClient(model, baseURL string, timeout time.Duration) OllamaClient {
+	u, err := url.Parse(baseURL)
+	if err != nil {
+		u = &url.URL{Host: "127.0.0.1:11434", Scheme: "http"}
+	}
+	client := api.NewClient(u, &http.Client{Timeout: timeout})
+	return &sdkClient{
+		sdk:   client,
+		model: model,
+	}
+}
+
+func (c *sdkClient) Chat(ctx context.Context, messages []Message, opts *ChatOptions) (*ChatResponse, error) {
+	req := &api.ChatRequest{
+		Model:    c.model,
+		Messages: convertToSDKMessages(messages),
+		Stream:   new(bool), // false
+	}
+	if opts != nil {
+		req.Options = convertToSDKChatOptions(opts)
+	}
+
+	var result *ChatResponse
+	err := c.sdk.Chat(ctx, req, func(resp api.ChatResponse) error {
+		result = &ChatResponse{
+			Message: Message{
+				Role:    resp.Message.Role,
+				Content: resp.Message.Content,
+			},
+			Done:         resp.Done,
+			DoneReason:   resp.DoneReason,
+			TotalDur:     resp.TotalDuration.Nanoseconds(),
+			EvalCount:    resp.EvalCount,
+			EvalDuration: resp.EvalDuration.Nanoseconds(),
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("ollama chat: %w", err)
+	}
+	return result, nil
+}
+
+func (c *sdkClient) ChatStream(ctx context.Context, messages []Message, opts *ChatOptions, onChunk func(ChatResponse) bool) error {
+	req := &api.ChatRequest{
+		Model:    c.model,
+		Messages: convertToSDKMessages(messages),
+	}
+	if opts != nil {
+		req.Options = convertToSDKChatOptions(opts)
+	}
+
+	return c.sdk.Chat(ctx, req, func(resp api.ChatResponse) error {
+		chunk := ChatResponse{
+			Message: Message{
+				Role:    resp.Message.Role,
+				Content: resp.Message.Content,
+			},
+			Done:         resp.Done,
+			DoneReason:   resp.DoneReason,
+			TotalDur:     resp.TotalDuration.Nanoseconds(),
+			EvalCount:    resp.EvalCount,
+			EvalDuration: resp.EvalDuration.Nanoseconds(),
+		}
+		if onChunk != nil && !onChunk(chunk) {
+			return fmt.Errorf("stream interrupted by user")
+		}
+		return nil
+	})
+}
+
+func (c *sdkClient) Generate(ctx context.Context, prompt string, opts *GenerateOptions) (*GenerateResponse, error) {
+	stream := false
+	req := &api.GenerateRequest{
+		Model:  c.model,
+		Prompt: prompt,
+		Stream: &stream,
+	}
+	if opts != nil {
+		req.System = opts.System
+		req.Options = convertToSDKGenerateOptions(opts)
+	}
+
+	var result *GenerateResponse
+	err := c.sdk.Generate(ctx, req, func(resp api.GenerateResponse) error {
+		result = &GenerateResponse{
+			Response:     resp.Response,
+			Done:         resp.Done,
+			TotalDur:     resp.TotalDuration.Nanoseconds(),
+			EvalCount:    resp.EvalCount,
+			EvalDuration: resp.EvalDuration.Nanoseconds(),
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("ollama generate: %w", err)
+	}
+	return result, nil
+}
+
+func (c *sdkClient) Embed(ctx context.Context, texts []string) ([][]float32, error) {
+	if len(texts) == 0 {
+		return nil, nil
+	}
+
+	req := &api.EmbedRequest{
+		Model:  c.model,
+		Input: texts,
+	}
+
+	resp, err := c.sdk.Embed(ctx, req)
+	if err != nil {
+		return nil, fmt.Errorf("ollama embed: %w", err)
+	}
+
+	return resp.Embeddings, nil
+}
+
+func (c *sdkClient) Pull(ctx context.Context, model string) error {
+	req := &api.PullRequest{
+		Model: model,
+	}
+	return c.sdk.Pull(ctx, req, func(resp api.ProgressResponse) error {
+		return nil
+	})
+}
+
+func (c *sdkClient) List(ctx context.Context) ([]ModelInfo, error) {
+	resp, err := c.sdk.List(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("ollama list: %w", err)
+	}
+
+	models := make([]ModelInfo, len(resp.Models))
+	for i, m := range resp.Models {
+		models[i] = ModelInfo{
+			Name:       m.Name,
+			Size:       m.Size,
+			ModifiedAt: m.ModifiedAt,
+		}
+	}
+	return models, nil
+}
+
+func (c *sdkClient) Show(ctx context.Context, model string) (*ModelInfo, error) {
+	req := &api.ShowRequest{
+		Model: model,
+	}
+	resp, err := c.sdk.Show(ctx, req)
+	if err != nil {
+		return nil, fmt.Errorf("ollama show: %w", err)
+	}
+
+	return &ModelInfo{
+		Name:       model,
+		ModifiedAt: resp.ModifiedAt,
+	}, nil
+}
+
+func (c *sdkClient) Delete(ctx context.Context, model string) error {
+	req := &api.DeleteRequest{
+		Model: model,
+	}
+	return c.sdk.Delete(ctx, req)
+}
+
+func convertToSDKMessages(messages []Message) []api.Message {
+	sdkMessages := make([]api.Message, len(messages))
+	for i, m := range messages {
+		sdkMessages[i] = api.Message{
+			Role:    m.Role,
+			Content: m.Content,
+		}
+	}
+	return sdkMessages
+}
+
+func convertToSDKChatOptions(opts *ChatOptions) map[string]any {
+	if opts == nil {
+		return nil
+	}
+	result := make(map[string]any)
+	if opts.Temperature != nil {
+		result["temperature"] = *opts.Temperature
+	}
+	if opts.TopP != nil {
+		result["top_p"] = *opts.TopP
+	}
+	if opts.TopK != nil {
+		result["top_k"] = *opts.TopK
+	}
+	if opts.NumPredict != nil {
+		result["num_predict"] = *opts.NumPredict
+	}
+	if opts.Stop != nil {
+		result["stop"] = opts.Stop
+	}
+	return result
+}
+
+func convertToSDKGenerateOptions(opts *GenerateOptions) map[string]any {
+	if opts == nil {
+		return nil
+	}
+	result := make(map[string]any)
+	if opts.Temperature != nil {
+		result["temperature"] = *opts.Temperature
+	}
+	if opts.TopP != nil {
+		result["top_p"] = *opts.TopP
+	}
+	if opts.TopK != nil {
+		result["top_k"] = *opts.TopK
+	}
+	if opts.NumPredict != nil {
+		result["num_predict"] = *opts.NumPredict
+	}
+	if opts.Stop != nil {
+		result["stop"] = opts.Stop
+	}
+	return result
+}

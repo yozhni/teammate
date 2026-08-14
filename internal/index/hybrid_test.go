@@ -25,6 +25,7 @@ func (m *mockBM25Querier) Query(ctx context.Context, queryStr string, topK int) 
 	return m.results, nil
 }
 
+// TestHybridSearcher_RRFMerge verifies Reciprocal Rank Fusion merges vector and BM25 results.
 func TestHybridSearcher_RRFMerge(t *testing.T) {
 	vectorResults := []Result{
 		{ID: "doc1", Score: 0.9, FilePath: "auth.go", ChunkName: "Login"},
@@ -54,6 +55,7 @@ func TestHybridSearcher_RRFMerge(t *testing.T) {
 	}
 }
 
+// TestHybridSearcher_EmptyResults verifies hybrid search handles empty result sets.
 func TestHybridSearcher_EmptyResults(t *testing.T) {
 	vectorStore := &mockVectorQuerier{results: []Result{}}
 	bm25Index := &mockBM25Querier{results: []Result{}}

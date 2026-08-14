@@ -1,0 +1,67 @@
+//go:build ollama_sdk
+
+package llm
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/yozhni/teammate/internal/config"
+	"github.com/yozhni/teammate/tests/testhelper"
+)
+
+// TestOllamaClientInterface verifies the SDK implementation satisfies the interface.
+func TestOllamaClientInterface(t *testing.T) {
+	// This line fails at compile time if sdkClient doesn't implement OllamaClient
+	var _ OllamaClient = (*sdkClient)(nil)
+}
+
+// TestSDKClient_Chat verifies the SDK client can send a chat message and receive a response.
+func TestSDKClient_Chat(t *testing.T) {
+	testhelper.StartOllama(t)
+	cfg := config.DefaultConfig()
+	testhelper.EnsureModel(t, cfg.LLM.ChatModel)
+
+	client := CreateOllamaClient(cfg.LLM.ChatModel, cfg.LLM.OllamaURL, 120*time.Second)
+	resp, err := client.Chat(context.Background(), []Message{
+		{Role: "user", Content: "Say hello"},
+	}, nil)
+	if err != nil {
+		t.Fatalf("Chat() error: %v", err)
+	}
+	if resp.Message.Content == "" {
+		t.Error("expected non-empty response")
+	}
+}
+
+// TestSDKClient_Embed verifies the SDK client can generate embeddings for input texts.
+func TestSDKClient_Embed(t *testing.T) {
+	testhelper.StartOllama(t)
+	cfg := config.DefaultConfig()
+	testhelper.EnsureModel(t, cfg.LLM.Model)
+
+	client := CreateOllamaClient(cfg.LLM.Model, cfg.LLM.OllamaURL, 60*time.Second)
+	embeddings, err := client.Embed(context.Background(), []string{"hello", "world"})
+	if err != nil {
+		t.Fatalf("Embed() error: %v", err)
+	}
+	if len(embeddings) != 2 {
+		t.Fatalf("expected 2 embeddings, got %d", len(embeddings))
+	}
+}
+
+// TestSDKClient_List verifies the SDK client can list available models.
+func TestSDKClient_List(t *testing.T) {
+	testhelper.StartOllama(t)
+	cfg := config.DefaultConfig()
+
+	client := CreateOllamaClient(cfg.LLM.Model, cfg.LLM.OllamaURL, 30*time.Second)
+	models, err := client.List(context.Background())
+	if err != nil {
+		t.Fatalf("List() error: %v", err)
+	}
+	if len(models) == 0 {
+		t.Error("expected at least one model")
+	}
+}

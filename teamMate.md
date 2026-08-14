@@ -37,7 +37,7 @@ TeamMate is an open-source, local-first code companion that understands your pro
 | Phase 4: Docs Collection | ✅ Complete | 7 collectors, `collect_docs: true`, doc chunks indexed alongside code |
 | Phase 5: Eval Suite | ✅ Complete | 9 test functions, shared indexers, minSimilarity threshold, verified assertions |
 | Phase 6: MCP Server | 🔲 Not started | Next: HTTP transport, session management, auth, Cursor/Codex testing |
-| Phase 7: LLM | 🔲 Not started | |
+| Phase 7: LLM | ✅ Complete | Unified OllamaClient interface, custom HTTP (default) + SDK (opt-in via file-swap), prompt templates, float32 embeddings, config extensions (chat_model, chat_timeout, prompt_dir) |
 | Phase 8: VS Code | 🔲 Not started | |
 | Phase 9: Multi-Project | 🔲 Not started | |
 
@@ -148,7 +148,10 @@ teammate/
 │   │   ├── watcher.go         # fsnotify watcher with debounce
 │   │   └── watcher_test.go    # Watcher tests
 │   ├── llm/
-│   │   └── embed.go           # Ollama embed API client
+│   │   ├── ollama.go            # OllamaClient interface
+│   │   ├── ollama_custom.go     # Custom HTTP client (default)
+│   │   ├── ollama_sdk.go        # Official SDK client (opt-in via build tag)
+│   │   └── prompts.go           # Prompt templates
 │   └── config/
 │       ├── config.go          # Config struct (YAML)
 │       ├── config.yaml        # Default config (documented)
@@ -779,6 +782,11 @@ llm:
   # List available models: ollama list
   model: "hf.co/awhiteside/CodeRankEmbed-Q8_0-GGUF:Q8_0"
 
+  # Ollama chat model name.
+  # Default: "qwen2.5-coder:7b"
+  # For machines with <8GB RAM, use: "qwen2.5-coder:1.5b"
+  chat_model: "qwen2.5-coder:7b"
+
   # Ollama API base URL.
   # Default: "http://localhost:11434"
   #
@@ -798,6 +806,23 @@ llm:
   #   2. Set this URL to the remote address:
   #        ollama_url: "http://192.168.1.100:11434"
   ollama_url: "http://localhost:11434"
+
+  # Timeout for embedding requests (e.g., "5m", "10m").
+  # Default: 5 minutes
+  embed_timeout: "5m"
+
+  # Timeout for chat requests (e.g., "30s", "1m", "2m").
+  # Default: 30 seconds
+  chat_timeout: "30s"
+
+  # Number of chunks to embed per request.
+  # Smaller = safer against timeouts, larger = fewer requests.
+  # Default: 32 chunks per batch
+  embed_batch_size: 32
+
+  # Directory containing prompt templates.
+  # Default: "configs/prompts"
+  prompt_dir: "configs/prompts"
 
 indexing:
   # Directories to exclude from indexing.
@@ -1348,5 +1373,5 @@ teammate serve --transport http --addr :8787
 
 ---
 
-*Last Updated: August 6, 2026*
+*Last Updated: August 14, 2026*
 *Author: TeamMate Team*

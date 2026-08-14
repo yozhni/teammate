@@ -11,19 +11,19 @@ import (
 
 // ChunkEmbedder handles embedding and storing chunks in vector + BM25 stores.
 type ChunkEmbedder struct {
-	embedder       llm.Embedder
+	client         llm.OllamaClient
 	vector         VectorStore
 	bm25           BM25Store
 	embedBatchSize int
 }
 
 // NewChunkEmbedder creates a ChunkEmbedder with the given dependencies.
-func NewChunkEmbedder(embedder llm.Embedder, vector VectorStore, bm25 BM25Store, batchSize int) *ChunkEmbedder {
+func NewChunkEmbedder(client llm.OllamaClient, vector VectorStore, bm25 BM25Store, batchSize int) *ChunkEmbedder {
 	if batchSize <= 0 {
 		batchSize = 32
 	}
 	return &ChunkEmbedder{
-		embedder:       embedder,
+		client:         client,
 		vector:         vector,
 		bm25:           bm25,
 		embedBatchSize: batchSize,
@@ -39,7 +39,7 @@ func (ce *ChunkEmbedder) EmbedAndStore(ctx context.Context, texts, ids []string,
 	var errors []string
 
 	logElapsed(start, "Embedding %d chunks (%d per batch)...", len(texts), ce.embedBatchSize)
-	allEmbeddings, err := embedWithProgress(ctx, ce.embedder, texts, ce.embedBatchSize, "Embedded", start)
+	allEmbeddings, err := embedWithProgress(ctx, ce.client, texts, ce.embedBatchSize, "Embedded", start)
 	if err != nil {
 		return []string{fmt.Sprintf("embed chunks: %v", err)}
 	}

@@ -5,14 +5,14 @@ import (
 	"os"
 	"testing"
 
-	"github.com/yozhni/teammate/internal/docs"
 	"github.com/yozhni/teammate/internal/graph"
 	"github.com/yozhni/teammate/internal/parser"
 )
 
+// TestProjectIndexer_Index verifies indexing an empty directory produces zero files.
 func TestProjectIndexer_Index(t *testing.T) {
 	// Create mock dependencies
-	mockEmbedder := &mockEmbedder{}
+	mockClient := &mockOllamaClient{}
 	mockVector := &mockVectorStore{}
 	mockBM25 := &mockBM25Store{}
 	mockBackup := &mockBackupService{}
@@ -37,7 +37,7 @@ func TestProjectIndexer_Index(t *testing.T) {
 	// Create collectors
 	fileCollector := CreateFileCollector([]string{}, []string{".go"})
 	docCollector := CreateDocCollector([]string{})
-	chunkEmbedder := NewChunkEmbedder(mockEmbedder, mockVector, mockBM25, 32)
+	chunkEmbedder := NewChunkEmbedder(mockClient, mockVector, mockBM25, 32)
 
 	// Create ProjectIndexer
 	pi := NewProjectIndexer(
@@ -68,9 +68,10 @@ func TestProjectIndexer_Index(t *testing.T) {
 	}
 }
 
+// TestProjectIndexer_IndexWithDocs verifies indexing with doc collection enabled.
 func TestProjectIndexer_IndexWithDocs(t *testing.T) {
 	// Create mock dependencies
-	mockEmbedder := &mockEmbedder{}
+	mockClient := &mockOllamaClient{}
 	mockVector := &mockVectorStore{}
 	mockBM25 := &mockBM25Store{}
 	mockBackup := &mockBackupService{}
@@ -95,7 +96,7 @@ func TestProjectIndexer_IndexWithDocs(t *testing.T) {
 	// Create collectors
 	fileCollector := CreateFileCollector([]string{}, []string{".go"})
 	docCollector := CreateDocCollector([]string{})
-	chunkEmbedder := NewChunkEmbedder(mockEmbedder, mockVector, mockBM25, 32)
+	chunkEmbedder := NewChunkEmbedder(mockClient, mockVector, mockBM25, 32)
 
 	// Create ProjectIndexer with doc collection enabled
 	pi := NewProjectIndexer(
@@ -129,9 +130,10 @@ func TestProjectIndexer_IndexWithDocs(t *testing.T) {
 	}
 }
 
+// TestProjectIndexer_parseAndBuildGraph verifies parsing files and building the call graph.
 func TestProjectIndexer_parseAndBuildGraph(t *testing.T) {
 	// Create mock dependencies
-	mockEmbedder := &mockEmbedder{}
+	mockClient := &mockOllamaClient{}
 	mockVector := &mockVectorStore{}
 	mockBM25 := &mockBM25Store{}
 	mockBackup := &mockBackupService{}
@@ -156,7 +158,7 @@ func TestProjectIndexer_parseAndBuildGraph(t *testing.T) {
 	// Create collectors
 	fileCollector := CreateFileCollector([]string{}, []string{".go"})
 	docCollector := CreateDocCollector([]string{})
-	chunkEmbedder := NewChunkEmbedder(mockEmbedder, mockVector, mockBM25, 32)
+	chunkEmbedder := NewChunkEmbedder(mockClient, mockVector, mockBM25, 32)
 
 	// Create ProjectIndexer
 	pi := NewProjectIndexer(
@@ -224,6 +226,3 @@ func writeFile(t *testing.T, dir, name, content string) {
 		t.Fatal(err)
 	}
 }
-
-// Ensure docs import is used
-var _ = docs.All

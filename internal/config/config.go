@@ -83,6 +83,10 @@ type LLMConfig struct {
 	// Downloaded automatically on first use.
 	Model string `yaml:"model"`
 
+	// ChatModel is the Ollama chat model name.
+	// Default: "qwen2.5-coder:7b"
+	ChatModel string `yaml:"chat_model"`
+
 	// OllamaURL is the base URL for the Ollama API.
 	// Default: "http://localhost:11434"
 	// Why 11434? It's Ollama's default listen port.
@@ -97,10 +101,18 @@ type LLMConfig struct {
 	// Default: "5m"
 	EmbedTimeout string `yaml:"embed_timeout"`
 
+	// ChatTimeout is the timeout for chat requests (e.g., "30s", "1m", "2m").
+	// Default: "30s"
+	ChatTimeout string `yaml:"chat_timeout"`
+
 	// EmbedBatchSize is the number of chunks to embed per request.
 	// Smaller = safer against timeouts, larger = fewer requests.
 	// Default: 32
 	EmbedBatchSize int `yaml:"embed_batch_size"`
+
+	// PromptDir is the directory containing prompt templates.
+	// Default: "configs/prompts"
+	PromptDir string `yaml:"prompt_dir"`
 }
 
 // IndexingConfig controls file indexing behavior.
@@ -134,7 +146,7 @@ type IndexingConfig struct {
 
 	// CollectDocs enables collecting documentation alongside code.
 	// When true, indexes Markdown, diagrams, API specs, configs, schemas, dependencies.
-	// Recommended: run `teammate check` before enabling to review staleness.
+	// Recommended: run `make check` before enabling to review staleness.
 	// Default: true
 	CollectDocs bool `yaml:"collect_docs"`
 }

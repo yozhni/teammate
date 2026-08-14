@@ -7,6 +7,11 @@ llm:
   # List available models: ollama list
   model: "hf.co/awhiteside/CodeRankEmbed-Q8_0-GGUF:Q8_0"
 
+  # Ollama chat model name.
+  # Default: "qwen2.5-coder:7b"
+  # For machines with <8GB RAM, use: "qwen2.5-coder:1.5b"
+  chat_model: "qwen2.5-coder:7b"
+
   # Ollama API base URL.
   # Default: "http://localhost:11434"
   #
@@ -33,10 +38,18 @@ llm:
   # Default: 5 minutes
   embed_timeout: "5m"
 
+  # Timeout for chat requests (e.g., "30s", "1m", "2m").
+  # Default: 30 seconds
+  chat_timeout: "30s"
+
   # Number of chunks to embed per request.
   # Smaller = safer against timeouts, larger = fewer requests.
   # Default: 32 chunks per batch
   embed_batch_size: 32
+
+  # Directory containing prompt templates.
+  # Default: "configs/prompts"
+  prompt_dir: "configs/prompts"
 
 indexing:
   # Directories to exclude from indexing.
@@ -72,7 +85,7 @@ indexing:
 
   # Collect documentation alongside code.
   # When true, indexes Markdown, diagrams, API specs, configs, schemas, dependencies.
-  # Recommended: run `teammate check` before enabling to review staleness.
+  # Recommended: run `make check` before enabling to review staleness.
   # Default: true
   collect_docs: true
 

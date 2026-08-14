@@ -3,7 +3,7 @@
     "servers": [
       {
         "name": "teammate",
-        "serverUrl": "http://127.0.0.1:87870/mcp"
+        "serverUrl": "http://127.0.0.1:8787/mcp"
       }
     ]
   }

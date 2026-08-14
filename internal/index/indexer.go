@@ -16,7 +16,7 @@ import (
 // Indexer orchestrates project-wide code indexing, embedding, and hybrid search.
 type Indexer struct {
 	parser         parser.Parser
-	embedder       llm.Embedder
+	client         llm.OllamaClient
 	vector         VectorStore
 	bm25           BM25Store
 	cache          *parser.TreeCache
@@ -54,7 +54,7 @@ func CreateIndexer(cfg *config.Config) (*Indexer, error) {
 	if err != nil || timeout == 0 {
 		timeout = 5 * time.Minute
 	}
-	embedder := llm.CreateOllamaEmbedder(cfg.LLM.Model, cfg.LLM.OllamaURL, timeout)
+	client := llm.CreateOllamaClient(cfg.LLM.Model, cfg.LLM.OllamaURL, timeout)
 	parserCfg := &parser.Config{
 		MaxFileSize:     cfg.Parser.MaxFileSize,
 		MaxCacheEntries: cfg.Parser.MaxCacheEntries,
@@ -86,7 +86,7 @@ func CreateIndexer(cfg *config.Config) (*Indexer, error) {
 
 	return &Indexer{
 		parser:         p,
-		embedder:       embedder,
+		client:         client,
 		vector:         vector,
 		bm25:           bm25,
 		cache:          cache,
@@ -102,7 +102,7 @@ func CreateIndexer(cfg *config.Config) (*Indexer, error) {
 		graphStore:     graphStore,
 		graphBuilder:   graphBuilder,
 		graphQuery:     graphQuery,
-		chunkEmbedder:  NewChunkEmbedder(embedder, vector, bm25, embedBatchSize),
+		chunkEmbedder:  NewChunkEmbedder(client, vector, bm25, embedBatchSize),
 	}, nil
 }
 
@@ -250,7 +250,7 @@ func (idx *Indexer) indexFile(path string, texts *[]string, ids *[]string, meta 
 
 // Search performs a hybrid vector + BM25 search for the given query string.
 func (idx *Indexer) Search(ctx context.Context, query string, topK int) ([]Result, error) {
-	embeddings, err := idx.embedder.Embed(ctx, []string{query})
+	embeddings, err := idx.client.Embed(ctx, []string{query})
 	if err != nil {
 		return nil, fmt.Errorf("embed query: %w", err)
 	}
@@ -333,7 +333,7 @@ func logElapsed(start time.Time, format string, args ...interface{}) {
 	fmt.Fprintf(os.Stderr, prefix+format+"\n", args...)
 }
 
-func embedWithProgress(ctx context.Context, embedder llm.Embedder, texts []string, batchSize int, label string, start time.Time) ([][]float32, error) {
+func embedWithProgress(ctx context.Context, client llm.OllamaClient, texts []string, batchSize int, label string, start time.Time) ([][]float32, error) {
 	var allEmbeddings [][]float32
 	totalBatches := (len(texts) + batchSize - 1) / batchSize
 	for i := 0; i < len(texts); i += batchSize {
@@ -345,7 +345,7 @@ func embedWithProgress(ctx context.Context, embedder llm.Embedder, texts []strin
 		if batchNum%10 == 0 || batchNum == totalBatches {
 			logElapsed(start, "  %s %d/%d chunks...", label, end, len(texts))
 		}
-		batch, err := embedder.Embed(ctx, texts[i:end])
+		batch, err := client.Embed(ctx, texts[i:end])
 		if err != nil {
 			return nil, err
 		}

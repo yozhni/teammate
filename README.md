@@ -77,6 +77,7 @@ make build-cli
 | `teammate backups` | List backups |
 | `teammate restore [timestamp]` | Restore index from a specific backup (latest if omitted) |
 | `teammate serve` | Start MCP server for LLM integration (stdio) |
+| `teammate mcp-config` | Generate MCP config files for AI assistants |
 
 ## Architecture
 
@@ -89,9 +90,9 @@ make build-cli
                     ┌──────────────────────────┘
                     ▼
         ┌───────────────────┐
-        │     Embedder      │
-        │ (Ollama +         │
-        │  CodeRankEmbed)   │
+        │  ChunkEmbedder    │
+        │ (OllamaClient +   │
+        │  batch embed)     │
         └───────────────────┘
                     │
         ┌───────────┴───────────┐
@@ -256,9 +257,10 @@ teammate/
 │   ├── parser/            # AST parser + chunker + cache + references
 │   ├── index/             # Vector store + BM25 + indexer
 │   ├── graph/             # Dependency graph (SQLite)
-│   ├── llm/               # Ollama embed client
+│   ├── llm/               # Ollama client (Chat, Generate, Embed) + prompt templates
 │   ├── docs/              # Documentation collectors (Markdown, SQL, etc.)
 │   ├── mcp/               # MCP server (tools, resources, prompts)
+│   ├── watcher/           # File watcher for auto re-indexing
 │   └── config/            # YAML configuration
 ├── tests/
 │   ├── unit/              # Unit tests
@@ -285,9 +287,12 @@ All values have sensible defaults — edit as needed.
 | Key | Default | Description |
 |-----|---------|-------------|
 | `llm.model` | `hf.co/awhiteside/CodeRankEmbed-Q8_0-GGUF:Q8_0` | Ollama embedding model |
+| `llm.chat_model` | `qwen2.5-coder:7b` | Ollama chat model |
 | `llm.ollama_url` | `http://localhost:11434` | Ollama API base URL |
 | `llm.embed_timeout` | `5m` | Timeout per embedding request (e.g., `"30s"`, `"2m"`, `"5m"`) |
+| `llm.chat_timeout` | `30s` | Timeout per chat request |
 | `llm.embed_batch_size` | `32` | Number of chunks to embed per request |
+| `llm.prompt_dir` | `configs/prompts` | Directory containing prompt templates |
 | `indexing.exclude` | `.git`, `vendor`, `node_modules` | Directories to skip during indexing |
 | `indexing.index_path` | `.teammate/index` | Where to store index files |
 | `indexing.backup_path` | `.teammate/backups` | Where to store backup files |
@@ -295,10 +300,18 @@ All values have sensible defaults — edit as needed.
 | `indexing.backup_version` | `0.0.1` | Backup format version (increment to force new backups) |
 | `indexing.collect_docs` | `true` | Index documentation alongside code (Markdown, diagrams, API specs, etc.) |
 | `ranking.code_weight` | `1.25` | Boost for code chunks over doc chunks in hybrid search (1.0 = equal, 1.25 = 25% boost) |
+| `ranking.min_similarity` | `0.22` | Minimum cosine similarity threshold for vector search results |
+| `indexing.rrf_k` | `60` | Reciprocal Rank Fusion k parameter |
+| `parser.max_file_size` | `52428800` (50MB) | Maximum file size for parsing |
+| `parser.max_cache_entries` | `1000` | LRU cache size for parsed ASTs |
+| `mcp.host` | `127.0.0.1` | MCP server listen host |
+| `mcp.port` | `8787` | MCP server listen port |
+| `mcp.transport` | `stdio` | MCP transport type (`stdio` or `http`) |
 
 ### Why these defaults?
 
 - **`embed_timeout: 5m`** — Model cold start can take 30-60s on first run. Large projects (50+ chunks) may take minutes to embed.
+- **`chat_timeout: 30s`** — Chat responses are typically faster than embedding large batches.
 - **`embed_batch_size: 32`** — Balances request count vs. timeout risk. Ollama handles 32 embeddings quickly (~2-5s).
 - **`backup_version: 0.0.1`** — Increment this when backup format changes. Old backups with earlier versions are superseded automatically.
 
@@ -361,6 +374,179 @@ teammate mcp-config
 
 For production deployments with per-user certificates, mTLS support is planned.
 
+## LLM Configuration
+
+### Build Options
+
+TeamMate supports two Ollama client implementations:
+
+| Build Command | Client | Dependencies | CVEs | Use Case |
+|---------------|--------|--------------|------|----------|
+| `make build-cli` | Custom HTTP | 0 external | 0 | Recommended for most users |
+| `make build-sdk` | Official SDK | 60+ modules | 8 | Full model management features |
+
+**Default (recommended):** Custom HTTP client
+- Implements full `OllamaClient` interface (Chat, ChatStream, Generate, Embed, Pull, List, Show, Delete)
+- Zero external dependencies
+- No known vulnerabilities
+- Fast builds
+
+**Opt-in:** Official SDK
+- Implements full `OllamaClient` interface via official Ollama Go SDK
+- Heavier dependency tree (60+ modules)
+- 8 known CVEs in the module (mostly server-side, but Go modules are all-or-nothing)
+- Use if you need SDK-specific features beyond the standard interface
+
+### Quick Start
+
+```bash
+# Install Ollama
+curl -fsSL https://ollama.com/install.sh | sh
+
+# Pull models
+ollama pull hf.co/awhiteside/CodeRankEmbed-Q8_0-GGUF:Q8_0  # embeddings
+ollama pull qwen2.5-coder:7b                                 # chat (optional)
+
+# Build and run (default client)
+make build-cli
+./bin/teammate index .
+```
+
+### Building
+
+```bash
+# Default build (custom HTTP client, zero dependencies)
+make build-cli
+# or: go build -o bin/teammate ./cmd/teammate/
+
+# Build with official SDK (must enable first)
+make enable-sdk
+make build-sdk
+# or: go build -tags ollama_sdk -o bin/teammate ./cmd/teammate/
+
+# Disable SDK (restores clean go.mod)
+make disable-sdk
+
+# Development mode (no binary)
+go run ./cmd/teammate index .
+```
+
+### Testing
+
+```bash
+# Test default client (custom HTTP)
+make test
+# or: go test ./... -v -count=1
+
+# Enable SDK, test SDK client
+make enable-sdk
+make test-sdk
+# or: go test -tags ollama_sdk ./... -v -count=1
+
+# Test both (auto-enables, tests, disables)
+make test-all
+
+# Check SDK status
+make sdk-status
+```
+
+### Configuration
+
+Add to your `config.yaml`:
+
+```yaml
+llm:
+  # Embedding model (required)
+  model: "hf.co/awhiteside/CodeRankEmbed-Q8_0-GGUF:Q8_0"
+
+  # Chat model (for future LLM integration)
+  chat_model: "qwen2.5-coder:7b"
+
+  # Ollama server URL
+  ollama_url: "http://localhost:11434"
+
+  # Timeouts
+  embed_timeout: "5m"    # embedding requests
+  chat_timeout: "30s"    # chat requests
+
+  # Embedding batch size
+  embed_batch_size: 32
+
+  # Prompt templates directory
+  prompt_dir: "configs/prompts"
+```
+
+### Prompt Templates
+
+Customize prompts by editing files in `configs/prompts/`:
+
+| File | Purpose |
+|------|---------|
+| `code_explain.md` | Code explanation |
+| `bug_detect.md` | Bug detection |
+| `refactor.md` | Refactoring suggestions |
+| `test_gen.md` | Test generation |
+
+Use `{variable}` syntax for dynamic content.
+
+Example prompt file:
+```markdown
+You are a senior software engineer explaining code to a developer.
+
+## Context
+{context}
+
+## Code
+{code}
+
+## Task
+Explain what this code does, its purpose, and any important patterns or gotchas.
+Be concise and technical.
+```
+
+### Makefile Targets
+
+| Target | Description |
+|--------|-------------|
+| `make build-cli` | Build with default client (custom HTTP) |
+| `make build-sdk` | Build with official SDK |
+| `make enable-sdk` | Copy SDK adapter into source tree, add ollama dep |
+| `make disable-sdk` | Remove SDK adapter, clean go.mod |
+| `make sdk-status` | Check if SDK adapter is enabled |
+| `make test` | Test with default client |
+| `make test-sdk` | Test with official SDK |
+| `make test-all` | Test both clients |
+| `make unit` | Run unit tests only |
+| `make integration` | Run integration tests |
+| `make bench` | Run parser benchmarks |
+| `make lint` | Run golangci-lint |
+| `make fmt` | Format code |
+| `make check` | Run fmt, lint, and test |
+| `make clean` | Remove build artifacts and index |
+| `make install` | Install to `$GOPATH/bin` |
+
+### Interface
+
+The `OllamaClient` interface defines all Ollama operations:
+
+```go
+type OllamaClient interface {
+    // Inference
+    Chat(ctx context.Context, messages []Message, opts *ChatOptions) (*ChatResponse, error)
+    ChatStream(ctx context.Context, messages []Message, opts *ChatOptions, onChunk func(ChatResponse) bool) error
+    Generate(ctx context.Context, prompt string, opts *GenerateOptions) (*GenerateResponse, error)
+    Embed(ctx context.Context, texts []string) ([][]float32, error)
+
+    // Model management
+    Pull(ctx context.Context, model string) error
+    List(ctx context.Context) ([]ModelInfo, error)
+    Show(ctx context.Context, model string) (*ModelInfo, error)
+    Delete(ctx context.Context, model string) error
+}
+```
+
+Both clients implement the full `OllamaClient` interface. The default client uses custom HTTP calls (zero dependencies). The SDK client delegates to the official Ollama Go SDK.
+
 ## Current Status
 
 - ✅ Week 0-1: AST parser, chunker, multi-language support, test infrastructure
@@ -370,6 +556,7 @@ For production deployments with per-user certificates, mTLS support is planned.
 - ✅ Week 4: Error handling, unit tests, quality tests, eval suite, documentation
 - ✅ Week 5: Documentation collection (Markdown, Mermaid, OpenAPI, SQL, Dockerfile, etc.)
 - ✅ Week 6: MCP server core (13 tools, 3 resources, 3 prompts)
+- ✅ Week 7: LLM — unified OllamaClient interface, custom HTTP (default) + SDK (opt-in), prompt templates
 
 ### Search Quality Features
 

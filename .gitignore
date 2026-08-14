@@ -20,3 +20,10 @@ Thumbs.db
 
 # Local index data
 .teammate/
+
+# Vendored dependencies
+vendor/
+
+# SDK adapter (enabled on-demand via: make enable-sdk)
+internal/llm/ollama_sdk.go
+internal/llm/ollama_sdk_test.go

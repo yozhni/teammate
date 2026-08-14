@@ -1,0 +1,77 @@
+package llm
+
+import (
+	"context"
+	"time"
+)
+
+// Message represents a chat message with role and content.
+type Message struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
+// ChatOptions holds optional parameters for chat requests.
+type ChatOptions struct {
+	Temperature *float64
+	TopP        *float64
+	TopK        *int
+	NumPredict  *int
+	Stop        []string
+}
+
+// ChatResponse represents a response from the chat API.
+type ChatResponse struct {
+	Message      Message
+	Done         bool
+	DoneReason   string
+	TotalDur     int64
+	EvalCount    int
+	EvalDuration int64
+}
+
+// GenerateOptions holds optional parameters for generate requests.
+type GenerateOptions struct {
+	Temperature *float64
+	TopP        *float64
+	TopK        *int
+	NumPredict  *int
+	Stop        []string
+	System      string
+}
+
+// GenerateResponse represents a response from the generate API.
+type GenerateResponse struct {
+	Response     string
+	Done         bool
+	TotalDur     int64
+	EvalCount    int
+	EvalDuration int64
+}
+
+// ModelInfo contains metadata about an Ollama model.
+type ModelInfo struct {
+	Name       string
+	Size       int64
+	ModifiedAt time.Time
+}
+
+// OllamaClient defines the interface for all Ollama operations.
+type OllamaClient interface {
+	// Inference
+	Chat(ctx context.Context, messages []Message, opts *ChatOptions) (*ChatResponse, error)
+	ChatStream(ctx context.Context, messages []Message, opts *ChatOptions, onChunk func(ChatResponse) bool) error
+	Generate(ctx context.Context, prompt string, opts *GenerateOptions) (*GenerateResponse, error)
+	Embed(ctx context.Context, texts []string) ([][]float32, error)
+
+	// Model management
+	Pull(ctx context.Context, model string) error
+	List(ctx context.Context) ([]ModelInfo, error)
+	Show(ctx context.Context, model string) (*ModelInfo, error)
+	Delete(ctx context.Context, model string) error
+}
+
+// CreateOllamaClient creates the appropriate client based on build tags.
+// Default: custom HTTP client (zero dependencies).
+// With -tags ollama_sdk: official Ollama SDK.
+// Implemented in ollama_custom.go (!ollama_sdk) or ollama_sdk.go (ollama_sdk).

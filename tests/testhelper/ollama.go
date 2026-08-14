@@ -2,6 +2,7 @@ package testhelper
 
 import (
 	"bytes"
+	"encoding/json"
 	"net/http"
 	"os/exec"
 	"testing"
@@ -85,6 +86,24 @@ func PullModel(t *testing.T, model string) {
 	t.Logf("Model pulled: %s", model)
 }
 
+type showRequest struct {
+	Model string `json:"model"`
+}
+
+// modelExists checks if a specific model is available in Ollama.
+func modelExists(model string) bool {
+	body, err := json.Marshal(showRequest{Model: model})
+	if err != nil {
+		return false
+	}
+	resp, err := http.Post(ollamaURL()+"/api/show", "application/json", bytes.NewReader(body))
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close() //nolint:errcheck // cleanup in test helper
+	return resp.StatusCode == 200
+}
+
 // EnsureModel verifies the model is available and pulls it if missing.
 func EnsureModel(t *testing.T, model string) {
 	t.Helper()
@@ -93,18 +112,9 @@ func EnsureModel(t *testing.T, model string) {
 		t.Fatal("Ollama is not running")
 	}
 
-	client := &http.Client{Timeout: 5 * time.Second}
-	resp, err := client.Get(ollamaURL() + "/api/tags")
-	if err != nil {
-		t.Fatalf("failed to check models: %v", err)
+	if !modelExists(model) {
+		PullModel(t, model)
 	}
-	defer resp.Body.Close() //nolint:errcheck // cleanup in test helper
-
-	if resp.StatusCode == 200 {
-		return
-	}
-
-	PullModel(t, model)
 }
 
 // StopOllama terminates the running Ollama server process.

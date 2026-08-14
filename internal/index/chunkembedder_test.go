@@ -6,14 +6,16 @@ import (
 	"time"
 
 	"github.com/yozhni/teammate/internal/docs"
+	"github.com/yozhni/teammate/internal/llm"
 )
 
+// TestChunkEmbedder_EmbedAndStore verifies embedding and storing chunks in vector + BM25 stores.
 func TestChunkEmbedder_EmbedAndStore(t *testing.T) {
-	mockEmbedder := &mockEmbedder{}
+	mockClient := &mockOllamaClient{}
 	mockVector := &mockVectorStore{}
 	mockBM25 := &mockBM25Store{}
 
-	ce := NewChunkEmbedder(mockEmbedder, mockVector, mockBM25, 2)
+	ce := NewChunkEmbedder(mockClient, mockVector, mockBM25, 2)
 
 	texts := []string{"chunk1", "chunk2", "chunk3"}
 	ids := []string{"id1", "id2", "id3"}
@@ -41,12 +43,13 @@ func TestChunkEmbedder_EmbedAndStore(t *testing.T) {
 	}
 }
 
+// TestChunkEmbedder_EmbedAndStoreEmpty verifies no-ops when given empty input.
 func TestChunkEmbedder_EmbedAndStoreEmpty(t *testing.T) {
-	mockEmbedder := &mockEmbedder{}
+	mockClient := &mockOllamaClient{}
 	mockVector := &mockVectorStore{}
 	mockBM25 := &mockBM25Store{}
 
-	ce := NewChunkEmbedder(mockEmbedder, mockVector, mockBM25, 32)
+	ce := NewChunkEmbedder(mockClient, mockVector, mockBM25, 32)
 
 	ctx := context.Background()
 	start := time.Now()
@@ -62,6 +65,7 @@ func TestChunkEmbedder_EmbedAndStoreEmpty(t *testing.T) {
 	}
 }
 
+// TestPrepareDocChunks verifies PrepareDocChunks correctly formats doc chunks for embedding.
 func TestPrepareDocChunks(t *testing.T) {
 	chunks := []docs.DocChunk{
 		{
@@ -110,16 +114,37 @@ func TestPrepareDocChunks(t *testing.T) {
 	}
 }
 
-// mockEmbedder implements llm.Embedder for testing.
-type mockEmbedder struct{}
+// mockOllamaClient implements llm.OllamaClient for testing.
+type mockOllamaClient struct{}
 
-func (m *mockEmbedder) Embed(ctx context.Context, texts []string) ([][]float32, error) {
+func (m *mockOllamaClient) Chat(ctx context.Context, messages []llm.Message, opts *llm.ChatOptions) (*llm.ChatResponse, error) {
+	return &llm.ChatResponse{}, nil
+}
+
+func (m *mockOllamaClient) ChatStream(ctx context.Context, messages []llm.Message, opts *llm.ChatOptions, onChunk func(llm.ChatResponse) bool) error {
+	return nil
+}
+
+func (m *mockOllamaClient) Generate(ctx context.Context, prompt string, opts *llm.GenerateOptions) (*llm.GenerateResponse, error) {
+	return &llm.GenerateResponse{}, nil
+}
+
+func (m *mockOllamaClient) Embed(ctx context.Context, texts []string) ([][]float32, error) {
 	result := make([][]float32, len(texts))
 	for i := range result {
 		result[i] = []float32{0.1, 0.2, 0.3}
 	}
 	return result, nil
 }
+
+func (m *mockOllamaClient) Pull(ctx context.Context, model string) error { return nil }
+func (m *mockOllamaClient) List(ctx context.Context) ([]llm.ModelInfo, error) {
+	return nil, nil
+}
+func (m *mockOllamaClient) Show(ctx context.Context, model string) (*llm.ModelInfo, error) {
+	return nil, nil
+}
+func (m *mockOllamaClient) Delete(ctx context.Context, model string) error { return nil }
 
 // mockVectorStore implements VectorStore for testing.
 type mockVectorStore struct {
