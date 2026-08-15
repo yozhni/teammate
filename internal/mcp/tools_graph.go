@@ -7,72 +7,14 @@ import (
 
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/yozhni/teammate/internal/graph"
+	"github.com/yozhni/teammate/internal/index"
 )
-
-type nodeInfo struct {
-	Name     string
-	FilePath string
-	Line     int
-}
-
-func formatNodeList(title string, nodes []nodeInfo) string {
-	var sb strings.Builder
-	fmt.Fprintf(&sb, "%s:\n", title)
-	for _, n := range nodes {
-		fmt.Fprintf(&sb, "- %s at %s:%d\n", n.Name, n.FilePath, n.Line)
-	}
-	return sb.String()
-}
 
 func getCallersTool() mcp.Tool {
 	return mcp.NewTool("get_callers",
 		mcp.WithDescription("Find all functions that call a given function"),
 		mcp.WithString("name", mcp.Description("Function name"), mcp.Required()),
 	)
-}
-
-func filterExactNodes(nodes []*graph.Node, name string) []*graph.Node {
-	var exact []*graph.Node
-	for _, n := range nodes {
-		if strings.EqualFold(n.Name, name) {
-			exact = append(exact, n)
-		}
-	}
-	return exact
-}
-
-func collectCallers(gq *graph.Query, nodes []*graph.Node) []nodeInfo {
-	var results []nodeInfo
-	for _, n := range nodes {
-		callers, err := gq.FindCallers(n.ID)
-		if err != nil {
-			continue
-		}
-		for _, c := range callers {
-			results = append(results, nodeInfo{
-				Name:     c.Caller.Name,
-				FilePath: c.CallSite,
-			})
-		}
-	}
-	return results
-}
-
-func collectCallees(gq *graph.Query, nodes []*graph.Node) []nodeInfo {
-	var results []nodeInfo
-	for _, n := range nodes {
-		callees, err := gq.FindCallees(n.ID)
-		if err != nil {
-			continue
-		}
-		for _, c := range callees {
-			results = append(results, nodeInfo{
-				Name:     c.Callee.Name,
-				FilePath: c.CallSite,
-			})
-		}
-	}
-	return results
 }
 
 func handleGetCallers(readyIdx *ReadyIndexer) func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -86,17 +28,23 @@ func handleGetCallers(readyIdx *ReadyIndexer) func(ctx context.Context, req mcp.
 			return mcp.NewToolResultError(fmt.Sprintf("search nodes failed: %v", err)), nil
 		}
 
-		exact := filterExactNodes(nodes, name)
-		results := collectCallers(gq, exact)
+		exact := index.FilterExactNodes(nodes, name)
+		callers := index.CollectCallers(gq, exact)
 
-		if len(results) == 0 {
+		if len(callers) == 0 {
 			return &mcp.CallToolResult{
 				Content: []mcp.Content{mcp.TextContent{Type: "text", Text: fmt.Sprintf("No callers found for %s.", name)}},
 			}, nil
 		}
 
+		var sb strings.Builder
+		fmt.Fprintf(&sb, "Callers of %s:\n", name)
+		for _, c := range callers {
+			fmt.Fprintf(&sb, "- %s at %s:%d\n", c.Caller.Name, c.Caller.FilePath, c.Caller.StartLine)
+		}
+
 		return &mcp.CallToolResult{
-			Content: []mcp.Content{mcp.TextContent{Type: "text", Text: formatNodeList(fmt.Sprintf("Callers of %s", name), results)}},
+			Content: []mcp.Content{mcp.TextContent{Type: "text", Text: sb.String()}},
 		}, nil
 	}
 }
@@ -119,17 +67,23 @@ func handleCallees(readyIdx *ReadyIndexer) func(ctx context.Context, req mcp.Cal
 			return mcp.NewToolResultError(fmt.Sprintf("search nodes failed: %v", err)), nil
 		}
 
-		exact := filterExactNodes(nodes, name)
-		results := collectCallees(gq, exact)
+		exact := index.FilterExactNodes(nodes, name)
+		callees := index.CollectCallees(gq, exact)
 
-		if len(results) == 0 {
+		if len(callees) == 0 {
 			return &mcp.CallToolResult{
 				Content: []mcp.Content{mcp.TextContent{Type: "text", Text: fmt.Sprintf("No callees found for %s.", name)}},
 			}, nil
 		}
 
+		var sb strings.Builder
+		fmt.Fprintf(&sb, "Callees of %s:\n", name)
+		for _, c := range callees {
+			fmt.Fprintf(&sb, "- %s at %s:%d\n", c.Callee.Name, c.Callee.FilePath, c.Callee.StartLine)
+		}
+
 		return &mcp.CallToolResult{
-			Content: []mcp.Content{mcp.TextContent{Type: "text", Text: formatNodeList(fmt.Sprintf("Callees of %s", name), results)}},
+			Content: []mcp.Content{mcp.TextContent{Type: "text", Text: sb.String()}},
 		}, nil
 	}
 }
@@ -139,6 +93,24 @@ func getImplementorsTool() mcp.Tool {
 		mcp.WithDescription("Find all types that implement a given interface"),
 		mcp.WithString("name", mcp.Description("Interface name"), mcp.Required()),
 	)
+}
+
+func collectImplementors(gq *graph.Query, nodes []*graph.Node, name string, sb *strings.Builder) bool {
+	found := false
+	for _, n := range nodes {
+		implementors, err := gq.FindImplementors(n.ID)
+		if err != nil {
+			continue
+		}
+		for _, impl := range implementors {
+			if !found {
+				fmt.Fprintf(sb, "Implementors of %s:\n", name)
+				found = true
+			}
+			fmt.Fprintf(sb, "- %s at %s:%d\n", impl.Implementor.Name, impl.Implementor.FilePath, impl.Implementor.StartLine)
+		}
+	}
+	return found
 }
 
 func handleImplementors(readyIdx *ReadyIndexer) func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -152,31 +124,9 @@ func handleImplementors(readyIdx *ReadyIndexer) func(ctx context.Context, req mc
 			return mcp.NewToolResultError(fmt.Sprintf("search nodes failed: %v", err)), nil
 		}
 
-		var results []nodeInfo
-		for _, n := range nodes {
-			implementors, err := gq.FindImplementors(n.ID)
-			if err != nil {
-				continue
-			}
-			for _, impl := range implementors {
-				results = append(results, nodeInfo{
-					Name:     impl.Implementor.Name,
-					FilePath: impl.Implementor.FilePath,
-					Line:     impl.Implementor.StartLine,
-				})
-			}
-		}
-
-		if len(results) == 0 {
-			return &mcp.CallToolResult{
-				Content: []mcp.Content{mcp.TextContent{Type: "text", Text: fmt.Sprintf("No implementors found for %s.", name)}},
-			}, nil
-		}
-
 		var sb strings.Builder
-		fmt.Fprintf(&sb, "Implementors of %s:\n", name)
-		for _, r := range results {
-			fmt.Fprintf(&sb, "- %s at %s:%d\n", r.Name, r.FilePath, r.Line)
+		if !collectImplementors(gq, nodes, name, &sb) {
+			fmt.Fprintf(&sb, "No implementors found for %s.", name)
 		}
 
 		return &mcp.CallToolResult{
@@ -244,58 +194,6 @@ func getNodeContextTool() mcp.Tool {
 	)
 }
 
-func formatCallersList(sb *strings.Builder, callers []*graph.CallerResult) {
-	sb.WriteString("Callers:\n")
-	if len(callers) == 0 {
-		sb.WriteString("  (none)\n")
-	}
-	for _, c := range callers {
-		fmt.Fprintf(sb, "  - %s at %s\n", c.Caller.Name, c.CallSite)
-	}
-}
-
-func formatCalleesList(sb *strings.Builder, callees []*graph.CalleeResult) {
-	sb.WriteString("Callees:\n")
-	if len(callees) == 0 {
-		sb.WriteString("  (none)\n")
-	}
-	for _, c := range callees {
-		fmt.Fprintf(sb, "  - %s at %s\n", c.Callee.Name, c.CallSite)
-	}
-}
-
-func formatNodeContext(sb *strings.Builder, nc *graph.NodeContext) {
-	fmt.Fprintf(sb, "=== %s (%s:%d) ===\n", nc.Node.Name, nc.Node.FilePath, nc.Node.StartLine)
-	formatCallersList(sb, nc.Callers)
-	formatCalleesList(sb, nc.Callees)
-	sb.WriteString("\n")
-}
-
-func formatAllNodeContexts(nodes []*graph.Node, name string, gq *graph.Query) string {
-	var sb strings.Builder
-	found := false
-
-	for _, n := range nodes {
-		if !strings.EqualFold(n.Name, name) {
-			continue
-		}
-		nc, err := gq.GetNodeContext(n.ID)
-		if err != nil {
-			continue
-		}
-		if !found {
-			found = true
-		}
-		formatNodeContext(&sb, nc)
-	}
-
-	if !found {
-		fmt.Fprintf(&sb, "No node context found for %s.", name)
-	}
-
-	return sb.String()
-}
-
 func handleNodeContext(readyIdx *ReadyIndexer) func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		idx := readyIdx.Get()
@@ -307,8 +205,29 @@ func handleNodeContext(readyIdx *ReadyIndexer) func(ctx context.Context, req mcp
 			return mcp.NewToolResultError(fmt.Sprintf("search nodes failed: %v", err)), nil
 		}
 
+		var sb strings.Builder
+		found := false
+
+		for _, n := range nodes {
+			if !strings.EqualFold(n.Name, name) {
+				continue
+			}
+			nc, err := gq.GetNodeContext(n.ID)
+			if err != nil {
+				continue
+			}
+			if !found {
+				found = true
+			}
+			sb.WriteString(index.FormatNodeContext(nc))
+		}
+
+		if !found {
+			fmt.Fprintf(&sb, "No node context found for %s.", name)
+		}
+
 		return &mcp.CallToolResult{
-			Content: []mcp.Content{mcp.TextContent{Type: "text", Text: formatAllNodeContexts(nodes, name, gq)}},
+			Content: []mcp.Content{mcp.TextContent{Type: "text", Text: sb.String()}},
 		}, nil
 	}
 }

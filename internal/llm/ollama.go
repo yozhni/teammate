@@ -3,13 +3,12 @@ package llm
 import (
 	"context"
 	"time"
+
+	"github.com/yozhni/teammate/internal/types"
 )
 
-// Message represents a chat message with role and content.
-type Message struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
-}
+// Message is a re-export of types.Message for convenience.
+type Message = types.Message
 
 // ChatOptions holds optional parameters for chat requests.
 type ChatOptions struct {
@@ -22,7 +21,7 @@ type ChatOptions struct {
 
 // ChatResponse represents a response from the chat API.
 type ChatResponse struct {
-	Message      Message
+	Message      types.Message
 	Done         bool
 	DoneReason   string
 	TotalDur     int64
@@ -59,8 +58,8 @@ type ModelInfo struct {
 // OllamaClient defines the interface for all Ollama operations.
 type OllamaClient interface {
 	// Inference
-	Chat(ctx context.Context, messages []Message, opts *ChatOptions) (*ChatResponse, error)
-	ChatStream(ctx context.Context, messages []Message, opts *ChatOptions, onChunk func(ChatResponse) bool) error
+	Chat(ctx context.Context, messages []types.Message, opts *ChatOptions) (*ChatResponse, error)
+	ChatStream(ctx context.Context, messages []types.Message, opts *ChatOptions, onChunk func(ChatResponse) bool) error
 	Generate(ctx context.Context, prompt string, opts *GenerateOptions) (*GenerateResponse, error)
 	Embed(ctx context.Context, texts []string) ([][]float32, error)
 

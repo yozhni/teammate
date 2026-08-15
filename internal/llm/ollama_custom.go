@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/yozhni/teammate/internal/types"
 )
 
 type ollamaClient struct {
@@ -32,10 +34,10 @@ func CreateOllamaClient(model, baseURL string, timeout time.Duration) OllamaClie
 }
 
 type chatRequest struct {
-	Model    string    `json:"model"`
-	Messages []Message `json:"messages"`
-	Stream   bool      `json:"stream"`
-	Options  *chatOpts `json:"options,omitempty"`
+	Model    string          `json:"model"`
+	Messages []types.Message `json:"messages"`
+	Stream   bool            `json:"stream"`
+	Options  *chatOpts       `json:"options,omitempty"`
 }
 
 type chatOpts struct {
@@ -47,16 +49,16 @@ type chatOpts struct {
 }
 
 type chatResponse struct {
-	Message      Message `json:"message"`
-	Done         bool    `json:"done"`
-	DoneReason   string  `json:"done_reason,omitempty"`
-	TotalDur     int64   `json:"total_duration,omitempty"`
-	EvalCount    int     `json:"eval_count,omitempty"`
-	EvalDuration int64   `json:"eval_duration,omitempty"`
-	Error        string  `json:"error,omitempty"`
+	Message      types.Message `json:"message"`
+	Done         bool          `json:"done"`
+	DoneReason   string        `json:"done_reason,omitempty"`
+	TotalDur     int64         `json:"total_duration,omitempty"`
+	EvalCount    int           `json:"eval_count,omitempty"`
+	EvalDuration int64         `json:"eval_duration,omitempty"`
+	Error        string        `json:"error,omitempty"`
 }
 
-func (c *ollamaClient) Chat(ctx context.Context, messages []Message, opts *ChatOptions) (*ChatResponse, error) {
+func (c *ollamaClient) Chat(ctx context.Context, messages []types.Message, opts *ChatOptions) (*ChatResponse, error) {
 	reqBody := chatRequest{
 		Model:    c.model,
 		Messages: messages,
@@ -108,7 +110,7 @@ func (c *ollamaClient) Chat(ctx context.Context, messages []Message, opts *ChatO
 	}, nil
 }
 
-func (c *ollamaClient) ChatStream(ctx context.Context, messages []Message, opts *ChatOptions, onChunk func(ChatResponse) bool) error {
+func (c *ollamaClient) ChatStream(ctx context.Context, messages []types.Message, opts *ChatOptions, onChunk func(ChatResponse) bool) error {
 	reqBody := chatRequest{
 		Model:    c.model,
 		Messages: messages,

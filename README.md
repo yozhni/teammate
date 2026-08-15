@@ -71,6 +71,7 @@ make build-cli
 |---------|-------------|
 | `teammate index .` | Index the current directory |
 | `teammate search "..."` | Search for code by natural language |
+| `teammate query "..."` | Ask a question about your codebase (requires Ollama) |
 | `teammate graph <func>` | Show callers, callees, and implementations of a function |
 | `teammate status` | Show index status and config |
 | `teammate watch` | Watch for file changes and re-index |
@@ -165,6 +166,36 @@ Supported documentation types:
 ## MCP Server
 
 TeamMate includes an MCP (Model Context Protocol) server that exposes search, graph, and project data to LLM applications.
+
+### Query (LLM Integration)
+
+Ask natural language questions about your codebase using a local LLM via Ollama.
+
+```bash
+# Pull the chat model (if not already installed)
+ollama pull qwen2.5-coder:7b
+
+# Ask a question
+teammate query "explain the authentication flow"
+
+# Use a different prompt template
+teammate query "find bugs in the login handler" --prompt bug_detect
+
+# Suggest refactoring
+teammate query "how can I improve the error handling?" --prompt refactor
+
+# Generate tests
+teammate query "write tests for the user service" --prompt test_gen
+```
+
+**Available prompts:**
+
+| Prompt | File | Purpose |
+|--------|------|---------|
+| `code_explain` | `configs/prompts/code_explain.md` | Explain code purpose and patterns |
+| `bug_detect` | `configs/prompts/bug_detect.md` | Identify bugs, edge cases, security issues |
+| `refactor` | `configs/prompts/refactor.md` | Suggest refactoring improvements |
+| `test_gen` | `configs/prompts/test_gen.md` | Generate unit tests |
 
 ### Start the MCP server
 
@@ -573,6 +604,7 @@ Both clients implement the full `OllamaClient` interface. The default client use
 - ✅ Week 5: Documentation collection (Markdown, Mermaid, OpenAPI, SQL, Dockerfile, etc.)
 - ✅ Week 6: MCP server core (13 tools, 3 resources, 3 prompts)
 - ✅ Week 7: LLM — unified OllamaClient interface, custom HTTP (default) + SDK (opt-in), prompt templates
+- ✅ Week 8: LLM Integration — Router, ContextBuilder, `teammate query` command
 
 ### Search Quality Features
 

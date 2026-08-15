@@ -36,7 +36,7 @@ TeamMate is an open-source, local-first code companion that understands your pro
 | Phase 3.5: Eval Suite | ✅ Complete | 9 test functions, shared indexers, minSimilarity threshold, verified assertions |
 | Phase 3.6: MCP Server Core | ✅ Complete | HTTP transport, session management, MCP protocol compatibility, 25 eval queries |
 | Phase 4: Docs Collection | ✅ Complete | 7 collectors, `collect_docs: true`, doc chunks indexed alongside code |
-| Phase 5: LLM | 🔲 Not started | Unified OllamaClient interface, prompt templates, context assembly, streaming |
+| Phase 5: LLM | 🔲 Not started | Unified OllamaClient interface, prompt templates, context assembly, streaming, MCP refactor, real tokenizer, conversation history, fallback model |
 | Phase 6: VS Code | 🔲 Not started | |
 | Phase 7: Multi-Project | 🔲 Not started | |
 | Phase 8: MCP Server Polish | 🔲 Not started | Comprehensive error handling, auth layer (API key) |
@@ -704,7 +704,7 @@ indexing:
 
 ---
 
-### Phase 5: LLM Integration (Weeks 8-9)
+### Phase 5: LLM Integration (Weeks 8-10)
 
 **Goal:** Query the indexed codebase using natural language with local LLM.
 
@@ -728,19 +728,27 @@ indexing:
 
 **Deliverable:** Intelligent responses with accurate code references; `teammate check` reports stale docs ✅
 
+#### Week 10: Polish & Hardening
+- [ ] MCP tools refactor: delegate to ContextBuilder instead of reimplementing assembly
+- [ ] Real tokenizer: replace `len(text)/4` with tiktoken or similar for accurate budget calculations
+- [ ] Conversation history: maintain prior turns, manage token budgets for history, support summarization of older turns
+- [ ] Fallback model: if primary model fails or RAM is low, retry with `qwen2.5-coder:1.5b`
+
+**Deliverable:** Production-quality LLM integration with accurate tokenization, conversation support, and graceful model fallback
+
 ---
 
-### Phase 6: VS Code Extension (Weeks 10-11)
+### Phase 6: VS Code Extension (Weeks 11-12)
 
 **Goal:** VS Code extension with chat panel.
 
-#### Week 10: Extension Core
+#### Week 11: Extension Core
 - [ ] Create VS Code extension with chat panel
 - [ ] Add CodeLens integration ("Ask about this function")
 - [ ] Implement hover provider for context-aware docs
 - [ ] Add real-time diagnostics
 
-#### Week 11: Webview + Polish
+#### Week 12: Webview + Polish
 - [ ] Build webview panel with React
 - [ ] Add syntax highlighting for code responses
 - [ ] Implement copy/paste for code snippets
@@ -750,11 +758,11 @@ indexing:
 
 ---
 
-### Phase 7: Multi-Project Ecosystem (Week 12)
+### Phase 7: Multi-Project Ecosystem (Week 13)
 
 **Goal:** Support multiple projects with cross-project dependencies.
 
-#### Week 12: Ecosystem Manager + Release
+#### Week 13: Ecosystem Manager + Release
 - [ ] Build project discovery (scan directories for projects)
 - [ ] Implement cross-project dependency graph
 - [ ] Add ecosystem-wide search
@@ -1302,19 +1310,22 @@ github.com/yozhni/teammate/
 - [ ] System instructions: MCP server reads AGENTS.md before every tool call and includes rules in context
 
 
-### Phase 5 (Week 9) - LLM + Staleness
+### Phase 5 (Weeks 8-10) - LLM + Staleness + Polish
 - [ ] LLM responses include accurate file references
 - [ ] No hallucinated functions/types
 - [ ] Works offline with no internet
 - [ ] Fallback model works on low-RAM machines
 - [ ] `teammate check` CLI command works
 - [ ] Staleness detection: missing tests, dead references, signature mismatches
+- [ ] MCP tools delegate to ContextBuilder (no duplicate assembly logic)
+- [ ] Real tokenizer for accurate token budget calculations
+- [ ] Conversation history support (prior turns, summarization)
 
-### Phase 6 (Week 11) - VS Code Extension
+### Phase 6 (Weeks 11-12) - VS Code Extension
 - [ ] VS Code extension published
 - [ ] Cross-platform (macOS, Linux, Windows)
 
-### Phase 7 (Week 12) - Multi-Project + Release
+### Phase 7 (Week 13) - Multi-Project + Release
 - [ ] Support 5+ projects simultaneously
 - [ ] Cross-project dependency tracking
 - [ ] Library documentation embedded
@@ -1354,10 +1365,12 @@ github.com/yozhni/teammate/
 7. **Week 6:** ✅ MCP Server Core complete (stdio transport, 14 tools, 3 resources, 3 prompts)
 8. **Week 7:** ✅ HTTP transport, session management, Cursor/Codex integration, eval suite (25 queries)
 9. **Week 8:** LLM Integration (query indexed codebase with natural language)
-10. **Week 9-10:** VS Code Extension
-11. **Week 11:** Multi-Project Ecosystem + Release
-12. **Week 12:** Phase 8 MCP Server Polish (error handling, auth layer)
-13. **Week 13:** Phase 9 Test Coverage (`docs` 40.8% → 60%+, `graph` 54.4% → 70%+)
+10. **Week 9:** LLM Agent Logic (file references, verification, staleness detection)
+11. **Week 10:** LLM Polish (MCP refactor, real tokenizer, conversation history, fallback model)
+12. **Week 11-12:** VS Code Extension
+13. **Week 13:** Multi-Project Ecosystem + Release
+14. **Week 14:** Phase 8 MCP Server Polish (error handling, auth layer)
+15. **Week 15:** Phase 9 Test Coverage (`docs` 40.8% → 60%+, `graph` 54.4% → 70%+)
 
 ---
 

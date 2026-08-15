@@ -31,6 +31,7 @@ func createRootCmd() *cobra.Command {
 		createBackupsCmd(),
 		createServeCmd(),
 		createMCPConfigCmd(),
+		createQueryCmd(),
 	)
 
 	return cmd

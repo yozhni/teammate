@@ -13,7 +13,7 @@
 - Run `govulncheck ./...` before releases
 - Use table-driven tests
 - Document exported types and functions
-- **Always check errors properly** — never silently discard errors with `_ = err` in production code. For setup operations (WriteFile, MkdirAll), always check with `t.Fatal(err)`.
+- **Always check errors properly** — never silently discard errors with `_ = err` in production code. For setup operations (WriteFile, MkdirAll), always check with `t.Fatal(err)`. Do not use `_, _ =`, `_ =`, `_, _ :=`, or `_ :=` to suppress errors — propagate them with `return err` or handle explicitly.
 - **Always add doc comments** — every exported type, function, method, and constant must have a comment starting with its name (e.g., `// FuncName does X.`)
 
 ## Git Rules
