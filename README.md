@@ -210,6 +210,22 @@ teammate serve
 | `explain` | Explain what a function or file does |
 | `refactor` | Suggest refactoring for a code section |
 
+### Compatible Clients
+
+TeamMate's MCP server is **client-agnostic** — it implements the open MCP protocol and works with any compatible client.
+
+**Commercial:**
+- Cursor — `.cursor/mcp.json` (auto-detected)
+- Codex — `.codex/config.json` (auto-detected)
+- Windsurf — `.windsurf/config.json` (auto-detected)
+
+**Open-source (free):**
+- [Continue](https://github.com/continuedev/continue) — AI code assistant (VS Code, JetBrains)
+- [Zed](https://github.com/zed-industries/zed) — Code editor with built-in MCP
+- [Cline](https://github.com/cline/cline) — VS Code AI coding agent
+- [Gemini CLI](https://github.com/google-gemini/gemini-cli) — Google's open-source CLI agent
+- [DeepChat](https://github.com/nicepkg/DeepChat) — Multi-model chat with MCP
+
 ## Development
 
 ### Run Tests

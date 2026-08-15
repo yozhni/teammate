@@ -33,13 +33,14 @@ TeamMate is an open-source, local-first code companion that understands your pro
 | Phase 2: Indexing | ✅ Complete | Ollama + CodeRankEmbed, chromem-go + Bleve, hybrid search, graph |
 | Phase 3: CLI | ✅ Complete | Cobra CLI with all commands (index, search, graph, status, watch, backups, restore) |
 | Phase 3.3: SOLID | ✅ Complete | Interface Segregation, Dependency Inversion, Single Responsibility |
-| Phase 3.4: Test Coverage | 🔲 Not started | `docs` 40.8% → 60%+, `graph` 54.4% → 70%+ (moved to last phase) |
+| Phase 3.5: Eval Suite | ✅ Complete | 9 test functions, shared indexers, minSimilarity threshold, verified assertions |
+| Phase 3.6: MCP Server Core | ✅ Complete | HTTP transport, session management, MCP protocol compatibility, 25 eval queries |
 | Phase 4: Docs Collection | ✅ Complete | 7 collectors, `collect_docs: true`, doc chunks indexed alongside code |
-| Phase 5: Eval Suite | ✅ Complete | 9 test functions, shared indexers, minSimilarity threshold, verified assertions |
-| Phase 6: MCP Server | ✅ Complete | HTTP transport, session management, Cursor/Codex integration, 25 eval queries |
-| Phase 7: LLM | ✅ Complete | Unified OllamaClient interface, custom HTTP (default) + SDK (opt-in via file-swap), prompt templates, float32 embeddings, config extensions (chat_model, chat_timeout, prompt_dir) |
-| Phase 8: VS Code | 🔲 Not started | |
-| Phase 9: Multi-Project | 🔲 Not started | |
+| Phase 5: LLM | 🔲 Not started | Unified OllamaClient interface, prompt templates, context assembly, streaming |
+| Phase 6: VS Code | 🔲 Not started | |
+| Phase 7: Multi-Project | 🔲 Not started | |
+| Phase 8: MCP Server Polish | 🔲 Not started | Comprehensive error handling, auth layer (API key) |
+| Phase 9: Test Coverage | 🔲 Not started | `docs` 40.8% → 60%+, `graph` 54.4% → 70%+ (last phase) |
 
 ---
 
@@ -397,7 +398,7 @@ indexing:
 - [x] `componentDelta` as single source of truth
 - [x] Benchmarks for backup cycle
 
-#### Phase 3.4: Test Coverage — PLANNED
+#### Phase 9: Test Coverage — PLANNED
 
 **Goal:** Increase test coverage from current baseline to 60%+ for `docs` and 70%+ for `graph`.
 
@@ -589,6 +590,12 @@ indexing:
 - No flaky tests
 - `golangci-lint` clean
 
+##### 3.4.6 Open-Source Client Integration
+
+- [ ] Add MCP protocol test using standalone client (not server SDK test helpers)
+- [ ] Document tested open-source clients (Continue, Zed, Cline, Gemini CLI)
+- [ ] Verify TeamMate works with at least one open-source MCP client end-to-end
+
 ##### Phase 3.3: Single Responsibility ✅ COMPLETE
 - [x] Extract `FileCollector` (`internal/index/filecollector.go`) — walks directories, filters by extension, excludes dirs/test files
 - [x] Extract `DocCollector` (`internal/index/doccollector.go`) — collects documentation chunks from Markdown, Mermaid, OpenAPI, etc.
@@ -629,8 +636,8 @@ indexing:
 **Still needed:**
 - [x] Add Streamable HTTP transport (remote mode)
 - [x] Add session management
-- [ ] Add comprehensive error handling
-- [ ] Auth layer (API key) — postponed, not blocking
+- [ ] Add comprehensive error handling — moved to Phase 8
+- [ ] Auth layer (API key) — moved to Phase 8
 
 **Deliverable:** `teammate serve` works with Claude Code; quality baseline established
 
@@ -679,7 +686,25 @@ indexing:
 
 ---
 
-### Phase 4: LLM Integration (Weeks 8-9)
+### Phase 8: MCP Server Polish
+
+**Goal:** Harden MCP server for production use.
+
+#### Error Handling
+- [ ] Add comprehensive error handling across all tools
+- [ ] Structured error responses with error codes
+- [ ] Graceful degradation on partial failures
+
+#### Authentication
+- [ ] Auth layer (API key) for HTTP transport
+- [ ] Token-based authentication
+- [ ] mTLS (per-user certificates) — future
+
+**Deliverable:** Production-ready MCP server with proper error handling and auth
+
+---
+
+### Phase 5: LLM Integration (Weeks 8-9)
 
 **Goal:** Query the indexed codebase using natural language with local LLM.
 
@@ -705,7 +730,7 @@ indexing:
 
 ---
 
-### Phase 5: VS Code Extension (Weeks 10-11)
+### Phase 6: VS Code Extension (Weeks 10-11)
 
 **Goal:** VS Code extension with chat panel.
 
@@ -725,7 +750,7 @@ indexing:
 
 ---
 
-### Phase 6: Multi-Project Ecosystem (Week 12)
+### Phase 7: Multi-Project Ecosystem (Week 12)
 
 **Goal:** Support multiple projects with cross-project dependencies.
 
@@ -1268,15 +1293,16 @@ github.com/yozhni/teammate/
 - [x] SOLID Phase 3.1: Interface Segregation (BM25Querier/VectorQuerier)
 - [x] SOLID Phase 3.2: Dependency Inversion (IndexSearcher interface)
 - [x] SOLID Phase 3.3: Single Responsibility (FileCollector, DocCollector, DeltaDetector)
-- [ ] MCP server works with Cursor
-- [ ] MCP server works with Codex
-- [ ] HTTP transport functional
-- [ ] Session management
-- [ ] Authentication (API key)
-- [ ] Full eval suite (20+ queries) passing
+- [x] MCP server works with Cursor
+- [x] MCP server works with Codex
+- [x] HTTP transport functional
+- [x] Session management
+- [x] Full eval suite (25 queries) passing
+- [ ] Authentication (API key) — moved to Phase 8
 - [ ] System instructions: MCP server reads AGENTS.md before every tool call and includes rules in context
 
-### Phase 4 (Week 9) - LLM + Staleness
+
+### Phase 5 (Week 9) - LLM + Staleness
 - [ ] LLM responses include accurate file references
 - [ ] No hallucinated functions/types
 - [ ] Works offline with no internet
@@ -1284,16 +1310,20 @@ github.com/yozhni/teammate/
 - [ ] `teammate check` CLI command works
 - [ ] Staleness detection: missing tests, dead references, signature mismatches
 
-### Phase 5 (Week 11) - VS Code Extension
+### Phase 6 (Week 11) - VS Code Extension
 - [ ] VS Code extension published
 - [ ] Cross-platform (macOS, Linux, Windows)
 
-### Phase 6 (Week 12) - Multi-Project + Release
+### Phase 7 (Week 12) - Multi-Project + Release
 - [ ] Support 5+ projects simultaneously
 - [ ] Cross-project dependency tracking
 - [ ] Library documentation embedded
 - [ ] Final eval suite passing
 - [ ] Documentation complete
+
+### Phase 8 - MCP Server Polish
+- [ ] Comprehensive error handling
+- [ ] Authentication (API key)
 
 ---
 
@@ -1326,7 +1356,8 @@ github.com/yozhni/teammate/
 9. **Week 8:** LLM Integration (query indexed codebase with natural language)
 10. **Week 9-10:** VS Code Extension
 11. **Week 11:** Multi-Project Ecosystem + Release
-12. **Week 12:** Phase 3.4 Test Coverage (`docs` 40.8% → 60%+, `graph` 54.4% → 70%+)
+12. **Week 12:** Phase 8 MCP Server Polish (error handling, auth layer)
+13. **Week 13:** Phase 9 Test Coverage (`docs` 40.8% → 60%+, `graph` 54.4% → 70%+)
 
 ---
 
@@ -1339,11 +1370,24 @@ github.com/yozhni/teammate/
 4. Open AI assistant in your project — config auto-detected
 
 ### Supported AI Assistants
+
+TeamMate's MCP server is **client-agnostic** — it implements the open MCP protocol and works with any compatible client.
+
+**Commercial clients:**
 | Assistant | Config Path | Auto-detected |
 |-----------|-------------|---------------|
 | Cursor | `.cursor/mcp.json` | Yes |
 | Codex | `.codex/config.json` | Yes |
 | Windsurf | `.windsurf/config.json` | Yes |
+
+**Open-source clients (free):**
+| Client | Language | Link |
+|--------|----------|------|
+| Continue | TypeScript | https://github.com/continuedev/continue |
+| Zed | Rust | https://github.com/zed-industries/zed |
+| Cline | TypeScript | https://github.com/cline/cline |
+| Gemini CLI | TypeScript | https://github.com/google-gemini/gemini-cli |
+| DeepChat | TypeScript | https://github.com/nicepkg/DeepChat |
 
 ### Manual Test
 ```bash
@@ -1373,5 +1417,5 @@ teammate serve --transport http --addr :8787
 
 ---
 
-*Last Updated: August 14, 2026*
+*Last Updated: August 15, 2026*
 *Author: TeamMate Team*
