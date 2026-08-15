@@ -24,7 +24,7 @@ TeamMate is an open-source, local-first code companion that understands your pro
 - **Language:** Go 1.26
 - **Key dependency:** gotreesitter v0.20.5 (205 embedded grammars)
 
-## Current Status (July 31, 2026)
+## Current Status (August 15, 2026)
 
 | Phase | Status | Notes |
 |-------|--------|-------|
@@ -36,7 +36,7 @@ TeamMate is an open-source, local-first code companion that understands your pro
 | Phase 3.5: Eval Suite | ✅ Complete | 9 test functions, shared indexers, minSimilarity threshold, verified assertions |
 | Phase 3.6: MCP Server Core | ✅ Complete | HTTP transport, session management, MCP protocol compatibility, 25 eval queries |
 | Phase 4: Docs Collection | ✅ Complete | 7 collectors, `collect_docs: true`, doc chunks indexed alongside code |
-| Phase 5: LLM | 🔲 Not started | Unified OllamaClient interface, prompt templates, context assembly, streaming, MCP refactor, real tokenizer, conversation history, fallback model |
+| Phase 5: LLM | 🟡 Week 8 done | Router, ContextBuilder, `teammate query`, shared formatters, Searcher interface |
 | Phase 6: VS Code | 🔲 Not started | |
 | Phase 7: Multi-Project | 🔲 Not started | |
 | Phase 8: MCP Server Polish | 🔲 Not started | Comprehensive error handling, auth layer (API key) |
@@ -708,14 +708,14 @@ indexing:
 
 **Goal:** Query the indexed codebase using natural language with local LLM.
 
-#### Week 8: Ollama Integration
-- [ ] Build Ollama client
-- [ ] Create prompt templates for code queries
-- [ ] Add context assembly (relevant chunks + dependency graph)
-- [ ] Implement streaming responses
-- [ ] Add fallback model (qwen2.5-coder:1.5b) for low-RAM machines
+#### Week 8: Ollama Integration ✅
+- [x] Build Ollama client — `internal/llm/ollama_custom.go` (Chat, ChatStream, Generate, Embed)
+- [x] Create prompt templates for code queries — `configs/prompts/` (code_explain, bug_detect, refactor, test_gen)
+- [x] Add context assembly (relevant chunks + dependency graph) — `internal/index/context.go` (ContextBuilder)
+- [x] Implement streaming responses — `internal/router/router.go` (RouteStream)
+- [ ] Add fallback model (qwen2.5-coder:1.5b) for low-RAM machines — deferred to Week 10
 
-**Deliverable:** `teammate query "explain the auth flow"` returns LLM-generated answer
+**Deliverable:** `teammate query "explain the auth flow"` returns LLM-generated answer ✅
 
 #### Week 9: Agent Logic + Staleness Detection
 - [ ] Add file path + line number references in responses

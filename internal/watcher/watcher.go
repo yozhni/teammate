@@ -77,14 +77,15 @@ func (w *Watcher) Watch(ctx context.Context, handler func(path string)) (retErr 
 	}()
 
 	var (
-		mu      sync.Mutex
-		pending = make(map[string]*time.Timer)
+		mu        sync.Mutex
+		pending   = make(map[string]*time.Timer)
+		lastEvent = make(map[string]time.Time)
 	)
 
 	for {
 		select {
 		case <-ctx.Done():
-			w.cancelPending(pending, &mu)
+			w.cancelPending(pending, lastEvent, &mu)
 			return nil
 
 		case event, ok := <-w.watcher.Events:
@@ -94,7 +95,7 @@ func (w *Watcher) Watch(ctx context.Context, handler func(path string)) (retErr 
 			if !isRelevantEvent(event) || !w.shouldHandle(event.Name) {
 				continue
 			}
-			w.debouncedHandle(event.Name, handler, pending, &mu)
+			w.debouncedHandle(event.Name, handler, pending, lastEvent, &mu)
 
 		case watchErr, ok := <-w.watcher.Errors:
 			if !ok {
@@ -105,24 +106,29 @@ func (w *Watcher) Watch(ctx context.Context, handler func(path string)) (retErr 
 	}
 }
 
-func (w *Watcher) cancelPending(pending map[string]*time.Timer, mu *sync.Mutex) {
+func (w *Watcher) cancelPending(pending map[string]*time.Timer, lastEvent map[string]time.Time, mu *sync.Mutex) {
 	mu.Lock()
 	for _, t := range pending {
 		t.Stop()
 	}
+	clear(lastEvent)
 	mu.Unlock()
 }
 
-func (w *Watcher) debouncedHandle(path string, handler func(string), pending map[string]*time.Timer, mu *sync.Mutex) {
+func (w *Watcher) debouncedHandle(path string, handler func(string), pending map[string]*time.Timer, lastEvent map[string]time.Time, mu *sync.Mutex) {
 	mu.Lock()
 	if t, exists := pending[path]; exists {
 		t.Stop()
 	}
+	lastEvent[path] = time.Now()
 	pending[path] = time.AfterFunc(w.debounce, func() {
 		mu.Lock()
 		delete(pending, path)
+		eventTime := lastEvent[path]
 		mu.Unlock()
-		handler(path)
+		if time.Since(eventTime) >= w.debounce {
+			handler(path)
+		}
 	})
 	mu.Unlock()
 }
