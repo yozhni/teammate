@@ -33,6 +33,11 @@ func CreateContextBuilder(searcher Searcher) *ContextBuilder {
 	return &ContextBuilder{searcher: searcher}
 }
 
+// Searcher returns the underlying Searcher.
+func (cb *ContextBuilder) Searcher() Searcher {
+	return cb.searcher
+}
+
 // Build assembles context for a query.
 func (cb *ContextBuilder) Build(ctx context.Context, query string, topK int) (*Context, error) {
 	chunks, err := cb.searcher.Search(ctx, query, topK)

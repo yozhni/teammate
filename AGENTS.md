@@ -40,7 +40,7 @@
 
 Before committing, run:
 ```bash
-make check
+make commit-check
 ```
 
 Or install the git hook (already installed):

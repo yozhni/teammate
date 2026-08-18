@@ -23,7 +23,7 @@ func createRestoreCmd() *cobra.Command {
 				return err
 			}
 
-			bm := index.CreateBackupManager(cfg.Indexing.IndexPath, cfg.Indexing.BackupPath, cfg.Indexing.MaxBackups, cfg.Indexing.BackupVersion)
+			bm := index.CreateBackupManager(cfg.Indexing.IndexPath, cfg.Indexing.BackupPath, cfg.Indexing.MaxBackups, cfg.Indexing.BackupVersion, cfg.Parser.MaxFileSize)
 
 			backupDir, err := resolveBackupDir(bm, args)
 			if err != nil {

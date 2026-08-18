@@ -340,7 +340,18 @@ All values have sensible defaults — edit as needed.
 | `llm.chat_timeout` | `30s` | Timeout per chat request |
 | `llm.embed_batch_size` | `32` | Number of chunks to embed per request |
 | `llm.prompt_dir` | `configs/prompts` | Directory containing prompt templates |
-| `indexing.exclude` | `.git`, `vendor`, `node_modules` | Directories to skip during indexing |
+| `indexing.exclude` | `.git`, `vendor`, `node_modules`, `testdata` | Directories to skip during indexing |
+
+To exclude additional directories, add them to `indexing.exclude` in `config.yaml`:
+```yaml
+indexing:
+  exclude:
+    - ".git"
+    - "vendor"
+    - "node_modules"
+    - "testdata"
+    - "my_custom_dir"
+```
 | `indexing.index_path` | `.teammate/index` | Where to store index files |
 | `indexing.backup_path` | `.teammate/backups` | Where to store backup files |
 | `indexing.max_backups` | `1` | Maximum number of backups to keep |
@@ -568,7 +579,7 @@ Be concise and technical.
 | `make bench` | Run parser benchmarks |
 | `make lint` | Run golangci-lint |
 | `make fmt` | Format code |
-| `make check` | Run fmt, lint, and test |
+| `make commit-check` | Run fmt, lint, and test |
 | `make clean` | Remove build artifacts and index |
 | `make install` | Install to `$GOPATH/bin` |
 

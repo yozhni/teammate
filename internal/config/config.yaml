@@ -38,9 +38,9 @@ llm:
   # Default: 5 minutes
   embed_timeout: "5m"
 
-  # Timeout for chat requests (e.g., "30s", "1m", "2m").
-  # Default: 30 seconds
-  chat_timeout: "30s"
+  # Timeout for chat requests (e.g., "30s", "45s", "1m").
+  # Default: 45 seconds (allows time for cold model loading)
+  chat_timeout: "45s"
 
   # Number of chunks to embed per request.
   # Smaller = safer against timeouts, larger = fewer requests.
@@ -58,6 +58,11 @@ indexing:
     - ".git"
     - "vendor"
     - "node_modules"
+    - "testdata"
+
+  # File extensions to exclude from indexing (e.g., ".md", ".yaml").
+  # Empty by default — all gotreesitter-supported extensions are indexed.
+  exclude_extensions: []
 
   # Where to store the index files.
   # Default: ".teammate/index"
@@ -88,6 +93,16 @@ indexing:
   # Recommended: run `make check` before enabling to review staleness.
   # Default: true
   collect_docs: true
+
+  # Test patterns define how test files are identified across languages.
+  # Covers Go, Python, JS/TS, Java, Kotlin, Ruby, PHP, C#, Dart, Swift.
+  test_patterns:
+    suffixes: ["_test", "Test", "Tests"]
+    prefixes: ["test_"]
+    substrings: [".test.", ".spec."]
+
+  # Extensions where test_ prefix is ignored (prevents false positives like test_config.yaml).
+  test_prefix_exclude_extensions: [".yaml", ".yml", ".json", ".toml", ".xml", ".env"]
 
 ranking:
   # Boost for code chunks over doc chunks in hybrid search.

@@ -12,6 +12,8 @@ import (
 	"github.com/yozhni/teammate/internal/parser"
 )
 
+const testMaxFileSize = 50 * 1024 * 1024
+
 func createTestReadyIndexer(t *testing.T) *ReadyIndexer {
 	t.Helper()
 
@@ -75,7 +77,7 @@ func createTestResourceRequest(uri string) mcp.ReadResourceRequest {
 
 func TestCreateMCPServer(t *testing.T) {
 	readyIdx := createTestReadyIndexer(t)
-	s := CreateMCPServer(readyIdx, parser.CreateParser())
+	s := CreateMCPServer(readyIdx, parser.CreateParser(), 0)
 
 	if s == nil {
 		t.Fatal("NewMCPServer returned nil")
@@ -230,7 +232,7 @@ func TestSearchNodesTool(t *testing.T) {
 
 func TestReadFileTool(t *testing.T) {
 	readyIdx := createTestReadyIndexer(t)
-	handler := handleReadFile(readyIdx)
+	handler := handleReadFile(readyIdx, testMaxFileSize)
 
 	tmpFile := createTestFile(t, "testdata_read/test.go", "package main\n\nfunc main() {}\n")
 
@@ -252,7 +254,7 @@ func TestReadFileTool(t *testing.T) {
 
 func TestReadFileTool_WithLineRange(t *testing.T) {
 	readyIdx := createTestReadyIndexer(t)
-	handler := handleReadFile(readyIdx)
+	handler := handleReadFile(readyIdx, testMaxFileSize)
 
 	content := "line 1\nline 2\nline 3\nline 4\nline 5\n"
 	tmpFile := createTestFile(t, "testdata_read/lines.go", content)
@@ -274,7 +276,7 @@ func TestReadFileTool_WithLineRange(t *testing.T) {
 
 func TestReadFileTool_NotFound(t *testing.T) {
 	readyIdx := createTestReadyIndexer(t)
-	handler := handleReadFile(readyIdx)
+	handler := handleReadFile(readyIdx, testMaxFileSize)
 
 	req := createTestRequest(map[string]any{
 		"path": "nonexistent/file.go",
@@ -294,7 +296,7 @@ func TestReadFileTool_NotFound(t *testing.T) {
 
 func TestReadFileTool_PathTraversal(t *testing.T) {
 	readyIdx := createTestReadyIndexer(t)
-	handler := handleReadFile(readyIdx)
+	handler := handleReadFile(readyIdx, testMaxFileSize)
 
 	req := createTestRequest(map[string]any{
 		"path": "../../etc/passwd",
@@ -314,13 +316,13 @@ func TestReadFileTool_PathTraversal(t *testing.T) {
 
 func TestReadFileTool_TooLarge(t *testing.T) {
 	readyIdx := createTestReadyIndexer(t)
-	handler := handleReadFile(readyIdx)
+	handler := handleReadFile(readyIdx, testMaxFileSize)
 
 	tmpFile := filepath.Join("testdata_read", "large.bin")
 	if err := os.MkdirAll("testdata_read", 0755); err != nil {
 		t.Fatal(err)
 	}
-	data := make([]byte, maxFileSize+1)
+	data := make([]byte, testMaxFileSize+1)
 	if err := os.WriteFile(tmpFile, data, 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -344,7 +346,7 @@ func TestReadFileTool_TooLarge(t *testing.T) {
 
 func TestReadFileTool_DirectoryPath(t *testing.T) {
 	readyIdx := createTestReadyIndexer(t)
-	handler := handleReadFile(readyIdx)
+	handler := handleReadFile(readyIdx, testMaxFileSize)
 
 	if err := os.MkdirAll("testdata_read/dir", 0755); err != nil {
 		t.Fatal(err)
@@ -369,7 +371,7 @@ func TestReadFileTool_DirectoryPath(t *testing.T) {
 
 func TestReadFileTool_Symlink(t *testing.T) {
 	readyIdx := createTestReadyIndexer(t)
-	handler := handleReadFile(readyIdx)
+	handler := handleReadFile(readyIdx, testMaxFileSize)
 
 	if err := os.MkdirAll("testdata_read", 0755); err != nil {
 		t.Fatal(err)

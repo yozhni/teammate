@@ -38,7 +38,7 @@ func TestRestoreManager_Restore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rm := NewRestoreManager(indexPath)
+	rm := CreateRestoreManager(indexPath, 0)
 
 	// Restore from backup
 	err := rm.Restore(backupDir)
@@ -63,7 +63,7 @@ func TestRestoreManager_RestoreInvalidPath(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rm := NewRestoreManager(indexPath)
+	rm := CreateRestoreManager(indexPath, 0)
 
 	// Try to restore from non-existent path
 	err := rm.Restore("/nonexistent/path")
@@ -79,7 +79,7 @@ func TestRestoreManager_RestoreOutsideAllowedDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rm := NewRestoreManager(indexPath)
+	rm := CreateRestoreManager(indexPath, 0)
 
 	// Try to restore from outside allowed directory
 	err := rm.Restore("/etc/passwd")
@@ -100,7 +100,7 @@ func TestRestoreManager_ValidateBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rm := NewRestoreManager(indexPath)
+	rm := CreateRestoreManager(indexPath, 0)
 
 	// Create valid backup
 	backupDir := filepath.Join(backupPath, "20260101-120000")

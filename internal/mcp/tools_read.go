@@ -11,8 +11,6 @@ import (
 	"github.com/yozhni/teammate/internal/parser"
 )
 
-const maxFileSize = 50 * 1024 * 1024 // 50MB
-
 func validatePath(path string) (string, error) {
 	if filepath.IsAbs(path) {
 		return "", fmt.Errorf("absolute paths not allowed")
@@ -49,7 +47,8 @@ func readFileTool() mcp.Tool {
 	)
 }
 
-func validateAndStatFile(path string) (string, os.FileInfo, error) {
+// validateAndStatFile validates the path, checks for symlinks, and verifies file size.
+func validateAndStatFile(path string, maxFileSize int) (string, os.FileInfo, error) {
 	cleaned, err := validatePath(path)
 	if err != nil {
 		return "", nil, err
@@ -64,8 +63,8 @@ func validateAndStatFile(path string) (string, os.FileInfo, error) {
 	if info.IsDir() {
 		return "", nil, fmt.Errorf("path is a directory, not a file")
 	}
-	if info.Size() > maxFileSize {
-		return "", nil, fmt.Errorf("file too large (max 50MB)")
+	if maxFileSize > 0 && info.Size() > int64(maxFileSize) {
+		return "", nil, fmt.Errorf("file too large (max %d bytes)", maxFileSize)
 	}
 	return cleaned, info, nil
 }
@@ -97,13 +96,13 @@ func formatNumberedLines(lines []string, offset int) string {
 	return sb.String()
 }
 
-func handleReadFile(_ *ReadyIndexer) func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func handleReadFile(_ *ReadyIndexer, maxFileSize int) func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		rawPath := req.GetString("path", "")
 		startLine := req.GetInt("start_line", 0)
 		endLine := req.GetInt("end_line", 0)
 
-		path, _, err := validateAndStatFile(rawPath)
+		path, _, err := validateAndStatFile(rawPath, maxFileSize)
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}

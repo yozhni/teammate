@@ -5,13 +5,13 @@ import (
 	"github.com/yozhni/teammate/internal/parser"
 )
 
-func registerTools(s *server.MCPServer, readyIdx *ReadyIndexer, p parser.Parser) {
+func registerTools(s *server.MCPServer, readyIdx *ReadyIndexer, p parser.Parser, maxFileSize int) {
 	s.AddTool(searchTool(), handleSearch(readyIdx))
 	s.AddTool(findDefinitionTool(), handleFindDefinition(readyIdx))
 	s.AddTool(findReferencesTool(), handleFindReferences(readyIdx))
 	s.AddTool(searchNodesTool(), handleSearchNodes(readyIdx))
 
-	s.AddTool(readFileTool(), handleReadFile(readyIdx))
+	s.AddTool(readFileTool(), handleReadFile(readyIdx, maxFileSize))
 	s.AddTool(listFilesTool(), handleListFiles(readyIdx))
 	s.AddTool(getStructureTool(), handleGetStructure(readyIdx, p))
 

@@ -14,6 +14,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -120,6 +122,9 @@ type IndexingConfig struct {
 	// ExcludeDirs lists directory names to skip during indexing.
 	ExcludeDirs []string `yaml:"exclude"`
 
+	// ExcludeExtensions lists file extensions to skip during indexing (e.g., ".md", ".yaml").
+	ExcludeExtensions []string `yaml:"exclude_extensions"`
+
 	// IndexPath is where to store the index files.
 	// Default: ".teammate/index"
 	IndexPath string `yaml:"index_path"`
@@ -149,6 +154,26 @@ type IndexingConfig struct {
 	// Recommended: run `make check` before enabling to review staleness.
 	// Default: true
 	CollectDocs bool `yaml:"collect_docs"`
+
+	// TestPatterns defines how test files are identified.
+	TestPatterns TestPatterns `yaml:"test_patterns"`
+
+	// TestPrefixExcludeExtensions lists extensions where test_ prefix is ignored.
+	// Prevents false positives like test_config.yaml or test_schema.json.
+	TestPrefixExcludeExtensions []string `yaml:"test_prefix_exclude_extensions"`
+}
+
+// TestPatterns defines filename patterns for identifying test files.
+type TestPatterns struct {
+	// Suffixes are filename suffixes that mark test files (e.g., "_test", "Test", "Tests").
+	Suffixes []string `yaml:"suffixes"`
+
+	// Prefixes are filename prefixes that mark test files (e.g., "test_").
+	// Only matched against code file extensions.
+	Prefixes []string `yaml:"prefixes"`
+
+	// Substrings are filename substrings that mark test files (e.g., ".test.", ".spec.").
+	Substrings []string `yaml:"substrings"`
 }
 
 // DefaultConfig returns the embedded default configuration.
@@ -206,4 +231,35 @@ func FindConfigFile(root string) string {
 	}
 
 	return ""
+}
+
+// IsTestFile checks if a file path matches the test patterns defined in config.
+// Returns true if the file is a test file based on suffix, prefix, or substring patterns.
+func IsTestFile(path string, cfg *Config) bool {
+	base := filepath.Base(path)
+	ext := filepath.Ext(base)
+	name := strings.TrimSuffix(base, ext) // strip extension for suffix/prefix checks
+	tp := cfg.Indexing.TestPatterns
+
+	for _, s := range tp.Suffixes {
+		if strings.HasSuffix(name, s) {
+			return true
+		}
+	}
+	for _, p := range tp.Prefixes {
+		if strings.HasPrefix(name, p) && !isExcludedExt(ext, cfg) {
+			return true
+		}
+	}
+	for _, sub := range tp.Substrings {
+		if strings.Contains(base, sub) {
+			return true
+		}
+	}
+	return false
+}
+
+// isExcludedExt checks if the extension is in the exclusion list for test_ prefix matching.
+func isExcludedExt(ext string, cfg *Config) bool {
+	return slices.Contains(cfg.Indexing.TestPrefixExcludeExtensions, ext)
 }

@@ -7,8 +7,6 @@ bin/
 testdata/projects/
 tests/testdata/cobra/
 tests/testdata/gin/
-tests/eval/tests/testdata/
-tests/integration/tests/testdata/
 
 # OS files
 .DS_Store

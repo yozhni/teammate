@@ -1,0 +1,330 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/yozhni/teammate/internal/graph"
+	"github.com/yozhni/teammate/internal/index"
+	"github.com/yozhni/teammate/internal/llm"
+	"github.com/yozhni/teammate/internal/types"
+)
+
+type mockLLMClient struct {
+	responses []string
+	calls     int
+}
+
+func (m *mockLLMClient) Chat(_ context.Context, _ []types.Message, _ *llm.ChatOptions) (*llm.ChatResponse, error) {
+	if m.calls >= len(m.responses) {
+		return &llm.ChatResponse{Message: types.Message{Role: "assistant", Content: "<answer>done</answer>"}}, nil
+	}
+	resp := m.responses[m.calls]
+	m.calls++
+	return &llm.ChatResponse{Message: types.Message{Role: "assistant", Content: resp}}, nil
+}
+
+func (m *mockLLMClient) ChatStream(_ context.Context, _ []types.Message, _ *llm.ChatOptions, _ func(llm.ChatResponse) bool) error {
+	return nil
+}
+
+func (m *mockLLMClient) Generate(_ context.Context, _ string, _ *llm.GenerateOptions) (*llm.GenerateResponse, error) {
+	return &llm.GenerateResponse{}, nil
+}
+
+func (m *mockLLMClient) Embed(_ context.Context, _ []string) ([][]float32, error) {
+	return nil, nil
+}
+
+func (m *mockLLMClient) Pull(_ context.Context, _ string) error { return nil }
+
+func (m *mockLLMClient) List(_ context.Context) ([]llm.ModelInfo, error) {
+	return nil, nil
+}
+
+func (m *mockLLMClient) Show(_ context.Context, _ string) (*llm.ModelInfo, error) {
+	return nil, nil
+}
+
+func (m *mockLLMClient) Delete(_ context.Context, _ string) error { return nil }
+
+type agentSearcher struct {
+	results []index.Result
+	query   *graph.Query
+}
+
+func (s *agentSearcher) Search(_ context.Context, _ string, _ int) ([]index.Result, error) {
+	return s.results, nil
+}
+
+func (s *agentSearcher) GraphQuery() *graph.Query {
+	return s.query
+}
+
+type mockTool struct {
+	name   string
+	result string
+	err    error
+}
+
+func (t *mockTool) Name() string        { return t.name }
+func (t *mockTool) Description() string { return "mock tool: " + t.name }
+func (t *mockTool) Execute(_ context.Context, _ json.RawMessage) (string, error) {
+	return t.result, t.err
+}
+
+func createTestSearcher(t *testing.T) index.Searcher {
+	t.Helper()
+	store, err := graph.CreateStore(t.TempDir() + "/test.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Fatal(err)
+		}
+	})
+	return &agentSearcher{query: graph.CreateQuery(store)}
+}
+
+func TestAgent_SingleStep(t *testing.T) {
+	searcher := createTestSearcher(t)
+	client := &mockLLMClient{
+		responses: []string{"<answer>The auth module handles login.</answer>"},
+	}
+
+	a := CreateAgent(client, searcher, 50*1024*1024)
+	a.tools = []Tool{&mockTool{name: "search", result: "found auth.go"}}
+
+	answer, err := a.Run(context.Background(), "explain auth")
+	if err != nil {
+		t.Fatalf("Run failed: %v", err)
+	}
+	if answer != "The auth module handles login." {
+		t.Errorf("expected 'The auth module handles login.', got %q", answer)
+	}
+}
+
+func TestAgent_MultiStep(t *testing.T) {
+	searcher := createTestSearcher(t)
+	client := &mockLLMClient{
+		responses: []string{
+			`<tool name="search" args>{"query": "auth"}</tool>`,
+			"<answer>Auth handles user login.</answer>",
+		},
+	}
+
+	a := CreateAgent(client, searcher, 50*1024*1024)
+	a.tools = []Tool{&mockTool{name: "search", result: "found auth module"}}
+
+	answer, err := a.Run(context.Background(), "explain auth")
+	if err != nil {
+		t.Fatalf("Run failed: %v", err)
+	}
+	if answer != "Auth handles user login." {
+		t.Errorf("expected 'Auth handles user login.', got %q", answer)
+	}
+}
+
+func TestAgent_MultipleToolCalls(t *testing.T) {
+	searcher := createTestSearcher(t)
+	client := &mockLLMClient{
+		responses: []string{
+			`<tool name="search" args>{"query": "login"}</tool>`,
+			`<tool name="read_file" args>{"path": "auth.go"}</tool>`,
+			"<answer>Login authenticates users.</answer>",
+		},
+	}
+
+	a := CreateAgent(client, searcher, 50*1024*1024)
+	a.tools = []Tool{
+		&mockTool{name: "search", result: "found login"},
+		&mockTool{name: "read_file", result: "func Login() {}"},
+	}
+
+	answer, err := a.Run(context.Background(), "explain login")
+	if err != nil {
+		t.Fatalf("Run failed: %v", err)
+	}
+	if answer != "Login authenticates users." {
+		t.Errorf("expected 'Login authenticates users.', got %q", answer)
+	}
+}
+
+func TestAgent_MaxSteps(t *testing.T) {
+	searcher := createTestSearcher(t)
+	client := &mockLLMClient{
+		responses: []string{
+			`<tool name="search" args>{"query": "a"}</tool>`,
+			`<tool name="search" args>{"query": "b"}</tool>`,
+			`<tool name="search" args>{"query": "c"}</tool>`,
+		},
+	}
+
+	a := CreateAgent(client, searcher, 50*1024*1024)
+	a.SetMaxSteps(3)
+	a.tools = []Tool{&mockTool{name: "search", result: "result"}}
+
+	_, err := a.Run(context.Background(), "test")
+	if err == nil {
+		t.Fatal("expected error for max steps")
+	}
+	if !strings.Contains(err.Error(), "max steps") {
+		t.Errorf("expected 'max steps' in error, got %q", err.Error())
+	}
+}
+
+func TestAgent_ToolError(t *testing.T) {
+	searcher := createTestSearcher(t)
+	client := &mockLLMClient{
+		responses: []string{
+			`<tool name="search" args>{"query": "x"}</tool>`,
+			"<answer>Recovered from error.</answer>",
+		},
+	}
+
+	a := CreateAgent(client, searcher, 50*1024*1024)
+	a.tools = []Tool{&mockTool{name: "search", err: context.DeadlineExceeded}}
+
+	answer, err := a.Run(context.Background(), "test")
+	if err != nil {
+		t.Fatalf("Run failed: %v", err)
+	}
+	if answer != "Recovered from error." {
+		t.Errorf("expected 'Recovered from error.', got %q", answer)
+	}
+}
+
+func TestParseToolCall(t *testing.T) {
+	content := `I'll search for that.
+<tool name="search" args>{"query": "auth"}</tool>
+Let me check the results.`
+
+	call, ok := parseToolCall(content)
+	if !ok {
+		t.Fatal("expected parse to succeed")
+	}
+	if call.Name != "search" {
+		t.Errorf("expected name 'search', got %q", call.Name)
+	}
+	if !strings.Contains(call.Args, "auth") {
+		t.Errorf("expected args to contain 'auth', got %q", call.Args)
+	}
+}
+
+func TestParseToolCall_NoTool(t *testing.T) {
+	_, ok := parseToolCall("just a regular response")
+	if ok {
+		t.Fatal("expected parse to fail")
+	}
+}
+
+func TestExtractAnswer(t *testing.T) {
+	answer := extractAnswer("Here is the answer: <answer>The auth module is well-tested.</answer>")
+	if answer != "The auth module is well-tested." {
+		t.Errorf("expected 'The auth module is well-tested.', got %q", answer)
+	}
+}
+
+func TestExtractAnswer_NoAnswer(t *testing.T) {
+	answer := extractAnswer("no answer tags here")
+	if answer != "" {
+		t.Errorf("expected empty, got %q", answer)
+	}
+}
+
+func TestValidateAgentPath_AbsolutePath(t *testing.T) {
+	_, err := validateAgentPath("/etc/passwd")
+	if err == nil {
+		t.Fatal("expected error for absolute path")
+	}
+}
+
+func TestValidateAgentPath_PathTraversal(t *testing.T) {
+	_, err := validateAgentPath("../../etc/passwd")
+	if err == nil {
+		t.Fatal("expected error for path traversal")
+	}
+}
+
+func TestValidateAgentPath_EmbeddedTraversal(t *testing.T) {
+	_, err := validateAgentPath("src/../../etc/passwd")
+	if err == nil {
+		t.Fatal("expected error for embedded traversal")
+	}
+}
+
+func TestValidateAgentPath_CleanPath(t *testing.T) {
+	path, err := validateAgentPath("internal/main.go")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if path != "internal/main.go" {
+		t.Errorf("expected 'internal/main.go', got %q", path)
+	}
+}
+
+func TestReadFileTool_PathTraversal(t *testing.T) {
+	tool := &ReadFileTool{}
+	args, err := json.Marshal(map[string]interface{}{
+		"path": "../../etc/passwd",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = tool.Execute(context.Background(), args)
+	if err == nil {
+		t.Fatal("expected error for path traversal")
+	}
+}
+
+func TestReadFileTool_AbsolutePath(t *testing.T) {
+	tool := &ReadFileTool{}
+	args, err := json.Marshal(map[string]interface{}{
+		"path": "/etc/passwd",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = tool.Execute(context.Background(), args)
+	if err == nil {
+		t.Fatal("expected error for absolute path")
+	}
+}
+
+func TestReadFileTool_ValidFile(t *testing.T) {
+	// Write a file relative to the current working directory
+	relPath := filepath.Join("testdata_agent_test", "test_read.go")
+	if err := os.MkdirAll("testdata_agent_test", 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll("testdata_agent_test") })
+
+	if err := os.WriteFile(relPath, []byte("package main\n\nfunc main() {}"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	tool := &ReadFileTool{}
+	args, err := json.Marshal(map[string]interface{}{
+		"path":       relPath,
+		"start_line": 1,
+		"end_line":   2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := tool.Execute(context.Background(), args)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.Contains(result, "package main") {
+		t.Error("expected file content in result")
+	}
+}

@@ -105,7 +105,7 @@ func TestIndexer_BackupAndRestore(t *testing.T) {
 		t.Fatalf("Save() error: %v", err)
 	}
 
-	bm := CreateBackupManager(idx.indexPath, cfg.Indexing.BackupPath, cfg.Indexing.MaxBackups, cfg.Indexing.BackupVersion)
+	bm := CreateBackupManager(idx.indexPath, cfg.Indexing.BackupPath, cfg.Indexing.MaxBackups, cfg.Indexing.BackupVersion, cfg.Parser.MaxFileSize)
 	backupDir, err := bm.Backup()
 	if err != nil {
 		t.Fatalf("Backup() error: %v", err)

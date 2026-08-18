@@ -18,10 +18,11 @@ type ProjectIndexer struct {
 	backup        BackupService
 	collectDocs   bool
 	excludeDirs   []string
+	filterFiles   func([]string) []string
 }
 
-// NewProjectIndexer creates a ProjectIndexer with all dependencies.
-func NewProjectIndexer(
+// CreateProjectIndexer creates a ProjectIndexer with all dependencies.
+func CreateProjectIndexer(
 	fileCollector *FileCollector,
 	docCollector *DocCollector,
 	p parser.Parser,
@@ -30,6 +31,7 @@ func NewProjectIndexer(
 	backup BackupService,
 	collectDocs bool,
 	excludeDirs []string,
+	filterFiles func([]string) []string,
 ) *ProjectIndexer {
 	return &ProjectIndexer{
 		fileCollector: fileCollector,
@@ -40,6 +42,7 @@ func NewProjectIndexer(
 		backup:        backup,
 		collectDocs:   collectDocs,
 		excludeDirs:   excludeDirs,
+		filterFiles:   filterFiles,
 	}
 }
 
@@ -59,6 +62,10 @@ func (pi *ProjectIndexer) Index(ctx context.Context, root string) (*IndexStats, 
 	files, err := pi.fileCollector.CollectFiles(root)
 	if err != nil {
 		return nil, err
+	}
+
+	if pi.filterFiles != nil {
+		files = pi.filterFiles(files)
 	}
 	logElapsed(start, "Found %d source files.", len(files))
 
@@ -129,12 +136,12 @@ func (pi *ProjectIndexer) indexFile(path string, texts *[]string, ids *[]string,
 		*texts = append(*texts, text)
 		*ids = append(*ids, id)
 		*meta = append(*meta, map[string]string{
-			"file_path":  path,
-			"chunk_type": string(chunk.Type),
-			"chunk_name": chunk.Name,
-			"line_start": formatLine(chunk.StartRow + 1),
-			"line_end":   formatLine(chunk.EndRow + 1),
-			"snippet":    truncateSnippet(text, 500),
+			KeyFilePath:  path,
+			KeyChunkType: string(chunk.Type),
+			KeyChunkName: chunk.Name,
+			KeyLineStart: formatLine(chunk.StartRow + 1),
+			KeyLineEnd:   formatLine(chunk.EndRow + 1),
+			KeySnippet:   truncateSnippet(text, 500),
 		})
 	}
 

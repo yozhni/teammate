@@ -24,7 +24,7 @@ func createBackupsCmd() *cobra.Command {
 				return err
 			}
 
-			bm := index.CreateBackupManager(cfg.Indexing.IndexPath, cfg.Indexing.BackupPath, cfg.Indexing.MaxBackups, cfg.Indexing.BackupVersion)
+			bm := index.CreateBackupManager(cfg.Indexing.IndexPath, cfg.Indexing.BackupPath, cfg.Indexing.MaxBackups, cfg.Indexing.BackupVersion, cfg.Parser.MaxFileSize)
 
 			summaries, err := listBackupSummaries(bm, cfg.Indexing.BackupPath)
 			if err != nil {

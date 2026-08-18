@@ -33,7 +33,7 @@ type BackupManager struct {
 }
 
 // CreateBackupManager creates a BackupManager with the given paths and retention settings.
-func CreateBackupManager(indexPath, backupPath string, maxBackups int, backupVersion string) *BackupManager {
+func CreateBackupManager(indexPath, backupPath string, maxBackups int, backupVersion string, maxFileSize int) *BackupManager {
 	if maxBackups <= 0 {
 		maxBackups = 1
 	}
@@ -45,7 +45,7 @@ func CreateBackupManager(indexPath, backupPath string, maxBackups int, backupVer
 		backupPath:    backupPath,
 		maxBackups:    maxBackups,
 		backupVersion: backupVersion,
-		copier:        &FileCopier{},
+		copier:        CreateFileCopier(maxFileSize),
 		validator:     &SQLiteValidator{},
 		deltaDetector: CreateDeltaDetector(indexPath, backupPath, backupVersion),
 	}

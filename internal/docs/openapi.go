@@ -2,6 +2,7 @@ package docs
 
 import (
 	"encoding/json"
+	"net/http"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -274,7 +275,8 @@ func (c *OpenAPICollector) parseGraphQLTypeBlock(lines []string, startIdx int) (
 
 func isHTTPMethod(method string) bool {
 	switch method {
-	case "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS":
+	case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch,
+		http.MethodDelete, http.MethodHead, http.MethodOptions:
 		return true
 	}
 	return false

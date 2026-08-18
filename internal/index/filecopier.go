@@ -6,10 +6,15 @@ import (
 	"path/filepath"
 )
 
-const maxFileSize = 50 * 1024 * 1024
-
 // FileCopier provides safe file and directory copying with size validation.
-type FileCopier struct{}
+type FileCopier struct {
+	maxFileSize int
+}
+
+// CreateFileCopier creates a FileCopier with the given max file size limit.
+func CreateFileCopier(maxFileSize int) *FileCopier {
+	return &FileCopier{maxFileSize: maxFileSize}
+}
 
 // CopyDir recursively copies a directory tree from src to dst.
 func (fc *FileCopier) CopyDir(src, dst string) error {
@@ -35,7 +40,7 @@ func (fc *FileCopier) CopyFile(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	if info.Size() > maxFileSize {
+	if fc.maxFileSize > 0 && info.Size() > int64(fc.maxFileSize) {
 		return fmt.Errorf("file too large: %s (%d bytes)", src, info.Size())
 	}
 	data, err := os.ReadFile(src)

@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/yozhni/teammate/internal/config"
 )
 
 func TestFileCollector_CollectFiles(t *testing.T) {
@@ -53,32 +55,23 @@ func TestFileCollector_CollectFiles(t *testing.T) {
 	tests := []struct {
 		name        string
 		excludeDirs []string
-		extensions  []string
 		expected    int
 	}{
 		{
 			name:        "collect all source files",
 			excludeDirs: []string{"vendor"},
-			extensions:  []string{".go", ".py", ".js", ".ts", ".rs", ".java"},
-			expected:    11, // all except README.md, config.yaml, vendor/dep.go
-		},
-		{
-			name:        "collect only Go files",
-			excludeDirs: []string{"vendor"},
-			extensions:  []string{".go"},
-			expected:    3, // main.go, main_test.go, pkg/helper.go
+			expected:    13, // all except vendor/dep.go
 		},
 		{
 			name:        "no exclusions",
 			excludeDirs: []string{},
-			extensions:  []string{".go"},
-			expected:    4, // main.go, main_test.go, pkg/helper.go, vendor/dep.go
+			expected:    14, // all files
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			collector := CreateFileCollector(tt.excludeDirs, tt.extensions)
+			collector := CreateFileCollector(tt.excludeDirs, nil)
 			files, err := collector.CollectFiles(tmpDir)
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
@@ -94,7 +87,7 @@ func TestFileCollector_CollectFiles(t *testing.T) {
 }
 
 func TestFileCollector_IsSourceFile(t *testing.T) {
-	collector := CreateFileCollector([]string{}, []string{".go", ".py", ".js", ".ts"})
+	collector := CreateFileCollector([]string{}, nil)
 
 	tests := []struct {
 		path     string
@@ -104,8 +97,90 @@ func TestFileCollector_IsSourceFile(t *testing.T) {
 		{"/project/lib.py", true},
 		{"/project/app.js", true},
 		{"/project/component.ts", true},
+		{"/project/README.md", true},
+		{"/project/config.yaml", true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.path, func(t *testing.T) {
+			if got := collector.IsSourceFile(tt.path); got != tt.expected {
+				t.Errorf("IsSourceFile(%q) = %v, want %v", tt.path, got, tt.expected)
+			}
+		})
+	}
+}
+
+func TestFileCollector_ExcludeExtensions(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	files := map[string]string{
+		"main.go":     "package main",
+		"lib.py":      "def foo(): pass",
+		"app.js":      "function bar() {}",
+		"README.md":   "# README",
+		"config.yaml": "key: value",
+		"data.json":   `{"key":"value"}`,
+		"style.css":   "body {}",
+		"query.sql":   "SELECT 1",
+	}
+
+	for name, content := range files {
+		path := filepath.Join(tmpDir, name)
+		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	tests := []struct {
+		name        string
+		excludeExts []string
+		expected    int
+	}{
+		{
+			name:        "no exclusions",
+			excludeExts: nil,
+			expected:    8,
+		},
+		{
+			name:        "exclude markdown and yaml",
+			excludeExts: []string{".md", ".yaml"},
+			expected:    6,
+		},
+		{
+			name:        "exclude all non-code",
+			excludeExts: []string{".md", ".yaml", ".json", ".css", ".sql"},
+			expected:    3,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			collector := CreateFileCollector([]string{}, tt.excludeExts)
+			collected, err := collector.CollectFiles(tmpDir)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if len(collected) != tt.expected {
+				t.Errorf("got %d files, want %d", len(collected), tt.expected)
+				for _, f := range collected {
+					t.Logf("  %s", f)
+				}
+			}
+		})
+	}
+}
+
+func TestFileCollector_ExcludeExtensions_IsSourceFile(t *testing.T) {
+	collector := CreateFileCollector([]string{}, []string{".md", ".yaml"})
+
+	tests := []struct {
+		path     string
+		expected bool
+	}{
+		{"/project/main.go", true},
 		{"/project/README.md", false},
 		{"/project/config.yaml", false},
+		{"/project/data.json", true},
 	}
 
 	for _, tt := range tests {
@@ -118,6 +193,7 @@ func TestFileCollector_IsSourceFile(t *testing.T) {
 }
 
 func TestIsTestFile(t *testing.T) {
+	cfg := config.DefaultConfig()
 	tests := []struct {
 		path     string
 		expected bool
@@ -130,12 +206,16 @@ func TestIsTestFile(t *testing.T) {
 		{"/project/MainTest.java", true},
 		{"/project/main.go", false},
 		{"/project/lib.py", false},
+		{"/project/test_config.yaml", false},
+		{"/project/test_schema.json", false},
+		{"/project/test_helper.py", true},
+		{"/project/test_main.js", true},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.path, func(t *testing.T) {
-			if got := isTestFile(tt.path); got != tt.expected {
-				t.Errorf("isTestFile(%q) = %v, want %v", tt.path, got, tt.expected)
+			if got := config.IsTestFile(tt.path, cfg); got != tt.expected {
+				t.Errorf("IsTestFile(%q) = %v, want %v", tt.path, got, tt.expected)
 			}
 		})
 	}

@@ -17,3 +17,8 @@ Follow Go testing best practices:
 - Use testify for assertions if available
 - Test both success and failure paths
 - Include boundary conditions
+
+When referencing code, use structured tags for file references:
+- `<ref path="auth.go" line="10"/>` for a specific line
+- `<ref path="auth.go" line="10" endLine="25"/>` for a range
+Use these tags consistently so references can be validated.

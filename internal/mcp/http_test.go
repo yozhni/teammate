@@ -21,7 +21,7 @@ func newTestHTTPServer(t *testing.T, handler http.Handler) *httptest.Server {
 
 func TestServeHTTP(t *testing.T) {
 	readyIdx := CreateReadyIndexer()
-	s := CreateMCPServer(readyIdx, parser.CreateParser())
+	s := CreateMCPServer(readyIdx, parser.CreateParser(), 0)
 	httpSrv := server.NewStreamableHTTPServer(s)
 
 	ts := newTestHTTPServer(t, httpSrv)

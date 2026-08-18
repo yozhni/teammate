@@ -102,12 +102,12 @@ func createNewIndex(path string, mapping *mapping.IndexMappingImpl) (bleve.Index
 func (b *BleveIndex) Add(ctx context.Context, id string, text string, metadoc map[string]string) error {
 	doc := map[string]interface{}{
 		"text":       text,
-		"file_path":  metadoc["file_path"],
-		"chunk_type": metadoc["chunk_type"],
-		"chunk_name": metadoc["chunk_name"],
-		"line_start": metadoc["line_start"],
-		"line_end":   metadoc["line_end"],
-		"snippet":    metadoc["snippet"],
+		KeyFilePath:  metadoc[KeyFilePath],
+		KeyChunkType: metadoc[KeyChunkType],
+		KeyChunkName: metadoc[KeyChunkName],
+		KeyLineStart: metadoc[KeyLineStart],
+		KeyLineEnd:   metadoc[KeyLineEnd],
+		KeySnippet:   metadoc[KeySnippet],
 	}
 	return b.index.Index(id, doc)
 }
@@ -118,7 +118,7 @@ func (b *BleveIndex) Query(ctx context.Context, queryStr string, topK int) ([]Re
 	q := query.NewMatchQuery(expanded)
 	search := bleve.NewSearchRequest(q)
 	search.Size = topK
-	search.Fields = []string{"file_path", "chunk_type", "chunk_name", "line_start", "line_end", "snippet"}
+	search.Fields = []string{KeyFilePath, KeyChunkType, KeyChunkName, KeyLineStart, KeyLineEnd, KeySnippet}
 
 	res, err := b.index.Search(search)
 	if err != nil {
@@ -130,12 +130,12 @@ func (b *BleveIndex) Query(ctx context.Context, queryStr string, topK int) ([]Re
 		results[i] = Result{
 			ID:        hit.ID,
 			Score:     hit.Score,
-			FilePath:  fieldString(hit.Fields, "file_path"),
-			ChunkType: fieldString(hit.Fields, "chunk_type"),
-			ChunkName: fieldString(hit.Fields, "chunk_name"),
-			LineStart: fieldInt(hit.Fields, "line_start"),
-			LineEnd:   fieldInt(hit.Fields, "line_end"),
-			Snippet:   fieldString(hit.Fields, "snippet"),
+			FilePath:  fieldString(hit.Fields, KeyFilePath),
+			ChunkType: fieldString(hit.Fields, KeyChunkType),
+			ChunkName: fieldString(hit.Fields, KeyChunkName),
+			LineStart: fieldInt(hit.Fields, KeyLineStart),
+			LineEnd:   fieldInt(hit.Fields, KeyLineEnd),
+			Snippet:   fieldString(hit.Fields, KeySnippet),
 		}
 	}
 	return results, nil

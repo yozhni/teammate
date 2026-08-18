@@ -19,9 +19,9 @@ func TestChromemStore_AddAndQuery(t *testing.T) {
 		{0.7, 0.8, 0.9},
 	}
 	metadocs := []map[string]string{
-		{"file_path": "auth.go", "chunk_type": "function", "chunk_name": "Login"},
-		{"file_path": "db.go", "chunk_type": "function", "chunk_name": "Query"},
-		{"file_path": "user.go", "chunk_type": "type", "chunk_name": "User"},
+		{KeyFilePath: "auth.go", KeyChunkType: "function", KeyChunkName: "Login"},
+		{KeyFilePath: "db.go", KeyChunkType: "function", KeyChunkName: "Query"},
+		{KeyFilePath: "user.go", KeyChunkType: "type", KeyChunkName: "User"},
 	}
 
 	err = store.Add(context.Background(), ids, embeddings, metadocs)
@@ -80,8 +80,8 @@ func TestChromemStore_SaveAndLoad(t *testing.T) {
 		{0.4, 0.5, 0.6},
 	}
 	metadocs := []map[string]string{
-		{"file_path": "auth.go"},
-		{"file_path": "db.go"},
+		{KeyFilePath: "auth.go"},
+		{KeyFilePath: "db.go"},
 	}
 
 	err = store.Add(context.Background(), ids, embeddings, metadocs)

@@ -704,7 +704,7 @@ indexing:
 
 ---
 
-### Phase 5: LLM Integration (Weeks 8-10)
+### Phase 5: LLM Integration (Weeks 8-11)
 
 **Goal:** Query the indexed codebase using natural language with local LLM.
 
@@ -713,22 +713,63 @@ indexing:
 - [x] Create prompt templates for code queries — `configs/prompts/` (code_explain, bug_detect, refactor, test_gen)
 - [x] Add context assembly (relevant chunks + dependency graph) — `internal/index/context.go` (ContextBuilder)
 - [x] Implement streaming responses — `internal/router/router.go` (RouteStream)
-- [ ] Add fallback model (qwen2.5-coder:1.5b) for low-RAM machines — deferred to Week 10
+- [ ] Add fallback model (qwen2.5-coder:1.5b) for low-RAM machines — deferred to Week 11
 
 **Deliverable:** `teammate query "explain the auth flow"` returns LLM-generated answer ✅
 
 #### Week 9: Agent Logic + Staleness Detection
 - [ ] Add file path + line number references in responses
 - [ ] Build verification step (check if referenced code exists)
-- [ ] Add internet blocking enforcement
 - [ ] Add `teammate check [path]` CLI command (`cmd/teammate/check.go`)
 - [ ] Implement staleness detection: missing tests, dead references, signature mismatches
 - [ ] LLM-powered semantic analysis for doc-code consistency
+- [ ] Multi-step agent with tool-calling loop
 - [ ] **Run full eval suite, compare to baseline**
 
 **Deliverable:** Intelligent responses with accurate code references; `teammate check` reports stale docs ✅
 
-#### Week 10: Polish & Hardening
+#### Week 10: Stack Detection + Prompt Enrichment
+- [ ] Analyze modern market: how do Cursor, Copilot, Aider, Continue, and other AI coding tools handle stack detection and context enrichment
+- [ ] Identify gaps and opportunities — what nobody does well yet
+- [ ] Invent own approach based on findings (don't just copy — find the edge)
+- [ ] Detect project stack from config files (go.mod, package.json, requirements.txt, docker-compose.yml, .github/workflows/, etc.)
+- [ ] Extract dependency names, versions, frameworks, infrastructure
+- [ ] Inject stack context into LLM system prompt
+- [ ] Consider two approaches (evaluate and choose, or combine both):
+  - **Approach A: LLM knowledge** — detect stack from project files, inject into system prompt so the LLM can apply its existing knowledge (free, no storage, limited to what the model knows)
+  - **Approach B: Download docs** — pull official docs/summaries for detected technologies, index them alongside project code (more accurate, more storage, more complexity)
+- [ ] May combine: A for common technologies, B for project-specific or newer tools
+- [ ] Offline-aware: use what's in the project, not external APIs at query time
+- [x] Extend language support: `sourceExtensions` auto-derived from `grammars.AllLanguages()` — all 40+ gotreesitter languages indexed by default. Users can exclude specific extensions via `exclude_extensions` in config.yaml. Now empty.
+- [ ] Extend list of file extensions: currently only source code files are indexed. Add support for indexing config files (`.env`, `.toml`, `.ini`), infrastructure files (`.tf`, Kubernetes manifests), and dependency files (`go.mod`, `package.json`, `requirements.txt`) as source for richer context in LLM responses.add support for .cs and other that are not suported.
+- [ ] Fix collection gaps (current gaps identified):
+  - `docker-compose.yml` — currently only collected if contains `jobs:` (CI format), not `services:` (compose format). Need to detect and collect compose services
+  - `.env` / `.env.example` — not collected. Should extract variable names and comments for context
+  - `requirements.txt`, `pyproject.toml`, `Gemfile`, `build.gradle` — not supported by DependencyCollector. Add support
+  - `.gitlab-ci.yml`, `Jenkinsfile`, `.circleci/config.yml` — only GitHub Actions supported. Add GitLab CI, Jenkins, CircleCI
+  - SQL queries inside Go code — not extracted. Consider scanning for `db.Query`, `db.Exec` patterns to link Go code to DB tables
+  - Terraform (`.tf`), Kubernetes manifests — not supported. Low priority but useful for infra-heavy projects
+  - Migration files (`migrations/*.sql`) — collected as generic SQL but no migration-specific ordering/versioning
+- [ ] Add non-relational DB support:
+  - MongoDB: collect `schema`/collection definitions from Mongoose models, Prisma schemas, or JSON schema files
+  - Redis: collect config files, key pattern documentation
+  - DynamoDB: collect table definitions from CloudFormation/Terraform
+  - Elasticsearch: collect index mappings
+  - General: scan Go/Python/JS code for DB client usage (`mongo.Collection`, `redis.Client`, `dynamodb.CreateTable`) to link code to DB entities
+- [ ] Identify other important project info not currently collected:
+  - API rate limits, auth mechanisms (OAuth, API keys) from code or config
+  - Environment variables and their purpose (from `.env.example`, code references)
+  - Database connection strings and configuration patterns
+  - Deployment targets (AWS, GCP, Docker, bare metal) from config/CI
+  - Logging and monitoring setup (structured logging, metrics endpoints)
+  - Feature flags and configuration toggles
+  - Database indexes and query patterns (from migration files or ORM configs)
+  - Error handling patterns and custom error types
+  - Middleware chains and request/response patterns
+
+**Deliverable:** LLM responses aware of project stack; context includes technology-specific patterns and idioms
+
+#### Week 11: Polish & Hardening
 - [ ] MCP tools refactor: delegate to ContextBuilder instead of reimplementing assembly
 - [ ] Real tokenizer: replace `len(text)/4` with tiktoken or similar for accurate budget calculations
 - [ ] Conversation history: maintain prior turns, manage token budgets for history, support summarization of older turns
@@ -738,17 +779,17 @@ indexing:
 
 ---
 
-### Phase 6: VS Code Extension (Weeks 11-12)
+### Phase 6: VS Code Extension (Weeks 12-13)
 
 **Goal:** VS Code extension with chat panel.
 
-#### Week 11: Extension Core
+#### Week 12: Extension Core
 - [ ] Create VS Code extension with chat panel
 - [ ] Add CodeLens integration ("Ask about this function")
 - [ ] Implement hover provider for context-aware docs
 - [ ] Add real-time diagnostics
 
-#### Week 12: Webview + Polish
+#### Week 13: Webview + Polish
 - [ ] Build webview panel with React
 - [ ] Add syntax highlighting for code responses
 - [ ] Implement copy/paste for code snippets
@@ -758,11 +799,11 @@ indexing:
 
 ---
 
-### Phase 7: Multi-Project Ecosystem (Week 13)
+### Phase 7: Multi-Project Ecosystem (Week 14)
 
 **Goal:** Support multiple projects with cross-project dependencies.
 
-#### Week 13: Ecosystem Manager + Release
+#### Week 14: Ecosystem Manager + Release
 - [ ] Build project discovery (scan directories for projects)
 - [ ] Implement cross-project dependency graph
 - [ ] Add ecosystem-wide search
@@ -863,6 +904,11 @@ indexing:
     - ".git"
     - "vendor"
     - "node_modules"
+    - "testdata"
+
+  # File extensions to exclude from indexing (e.g., ".md", ".yaml").
+  # Empty by default — all gotreesitter-supported extensions are indexed.
+  exclude_extensions: []
 
   # Index storage path (relative to project root).
   # Default: ".teammate/index"
@@ -1310,7 +1356,7 @@ github.com/yozhni/teammate/
 - [ ] System instructions: MCP server reads AGENTS.md before every tool call and includes rules in context
 
 
-### Phase 5 (Weeks 8-10) - LLM + Staleness + Polish
+### Phase 5 (Weeks 8-11) - LLM + Staleness + Polish
 - [ ] LLM responses include accurate file references
 - [ ] No hallucinated functions/types
 - [ ] Works offline with no internet
@@ -1320,12 +1366,14 @@ github.com/yozhni/teammate/
 - [ ] MCP tools delegate to ContextBuilder (no duplicate assembly logic)
 - [ ] Real tokenizer for accurate token budget calculations
 - [ ] Conversation history support (prior turns, summarization)
+- [ ] Stack detection + prompt enrichment
+- [ ] Extend indexed file extensions (config files, infrastructure, dependencies)
 
-### Phase 6 (Weeks 11-12) - VS Code Extension
+### Phase 6 (Weeks 12-13) - VS Code Extension
 - [ ] VS Code extension published
 - [ ] Cross-platform (macOS, Linux, Windows)
 
-### Phase 7 (Week 13) - Multi-Project + Release
+### Phase 7 (Week 14) - Multi-Project + Release
 - [ ] Support 5+ projects simultaneously
 - [ ] Cross-project dependency tracking
 - [ ] Library documentation embedded
@@ -1366,11 +1414,12 @@ github.com/yozhni/teammate/
 8. **Week 7:** ✅ HTTP transport, session management, Cursor/Codex integration, eval suite (25 queries)
 9. **Week 8:** LLM Integration (query indexed codebase with natural language)
 10. **Week 9:** LLM Agent Logic (file references, verification, staleness detection)
-11. **Week 10:** LLM Polish (MCP refactor, real tokenizer, conversation history, fallback model)
-12. **Week 11-12:** VS Code Extension
-13. **Week 13:** Multi-Project Ecosystem + Release
-14. **Week 14:** Phase 8 MCP Server Polish (error handling, auth layer)
-15. **Week 15:** Phase 9 Test Coverage (`docs` 40.8% → 60%+, `graph` 54.4% → 70%+)
+11. **Week 10:** Stack Detection + Prompt Enrichment (analyze modern market, extend indexed file extensions, fix collection gaps)
+12. **Week 11:** LLM Polish (MCP refactor, real tokenizer, conversation history, fallback model)
+13. **Week 12-13:** VS Code Extension
+14. **Week 14:** Multi-Project Ecosystem + Release
+15. **Week 15:** Phase 8 MCP Server Polish (error handling, auth layer)
+16. **Week 16:** Phase 9 Test Coverage (`docs` 40.8% → 60%+, `graph` 54.4% → 70%+)
 
 ---
 

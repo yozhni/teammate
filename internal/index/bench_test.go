@@ -116,7 +116,7 @@ func BenchmarkBackupCycle(b *testing.B) {
 		}
 	}
 
-	bm := CreateBackupManager(indexPath, backupPath, 3, "1.0")
+	bm := CreateBackupManager(indexPath, backupPath, 3, "1.0", 0)
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {

@@ -12,6 +12,7 @@ import (
 func createQueryCmd() *cobra.Command {
 	var topK int
 	var prompt string
+	var useAgent bool
 
 	cmd := &cobra.Command{
 		Use:   "query [question]",
@@ -40,9 +41,14 @@ func createQueryCmd() *cobra.Command {
 				return fmt.Errorf("load index (run 'teammate index' first): %w", err)
 			}
 
-			r := router.NewRouter(cfg, idx)
+			r := router.CreateRouter(cfg, idx)
 
-			result, err := r.Route(cmd.Context(), question, prompt)
+			var result *router.RouteResult
+			if useAgent {
+				result, err = r.RouteAgent(cmd.Context(), question)
+			} else {
+				result, err = r.Route(cmd.Context(), question, prompt)
+			}
 			if err != nil {
 				return fmt.Errorf("query failed: %w", err)
 			}
@@ -60,6 +66,7 @@ func createQueryCmd() *cobra.Command {
 
 	cmd.Flags().IntVar(&topK, "top-k", 8, "number of code chunks to include")
 	cmd.Flags().StringVar(&prompt, "prompt", "code_explain", "prompt template name")
+	cmd.Flags().BoolVar(&useAgent, "agent", false, "use multi-step agent instead of single-turn")
 
 	return cmd
 }

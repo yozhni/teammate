@@ -47,6 +47,9 @@ func (b *Builder) BuildFromReferences(refs []parser.Reference, filePath string, 
 		if err != nil {
 			return err
 		}
+		if sourceID == 0 {
+			continue // unresolved source — skip this edge
+		}
 
 		targetID, err := b.resolveTargetNode(ref)
 		if err != nil {
@@ -62,24 +65,29 @@ func (b *Builder) BuildFromReferences(refs []parser.Reference, filePath string, 
 }
 
 func (b *Builder) resolveSourceNode(ref parser.Reference, filePath string, chunks []parser.Chunk) (int64, error) {
-	sourceName := b.findEnclosingChunkName(ref, chunks, filePath)
+	chunk, found := b.findEnclosingChunk(ref, chunks)
+	if !found {
+		// Package-level reference with no enclosing function — skip edge creation.
+		return 0, nil
+	}
 
-	existingNodes, err := b.store.FindNodesByName(sourceName)
+	existingNodes, err := b.store.FindNodesByName(chunk.Name)
 	if err != nil {
 		return 0, fmt.Errorf("find source node: %w", err)
 	}
 	for _, n := range existingNodes {
-		if n.Kind == NodeFunction && n.FilePath == filePath {
+		if n.FilePath == filePath && n.StartLine == chunk.StartRow+1 {
 			return n.ID, nil
 		}
 	}
 
+	// Fallback: create node from chunk position data.
 	sourceNode := &Node{
-		Name:       sourceName,
-		Kind:       NodeFunction,
+		Name:       chunk.Name,
+		Kind:       mapChunkType(chunk.Type),
 		FilePath:   filePath,
-		StartLine:  1,
-		EndLine:    1,
+		StartLine:  chunk.StartRow + 1,
+		EndLine:    chunk.EndRow + 1,
 		Package:    extractPackageFromPath(filePath),
 		IsExternal: false,
 	}
@@ -90,15 +98,14 @@ func (b *Builder) resolveSourceNode(ref parser.Reference, filePath string, chunk
 	return sourceID, nil
 }
 
-func (b *Builder) findEnclosingChunkName(ref parser.Reference, chunks []parser.Chunk, filePath string) string {
-	sourceName := filepath.Base(filePath)
-	for _, chunk := range chunks {
-		if chunk.StartRow+1 <= ref.StartLine && ref.StartLine <= chunk.EndRow+1 {
-			sourceName = chunk.Name
-			break
+// findEnclosingChunk returns the chunk that contains the reference's line, or nil if none.
+func (b *Builder) findEnclosingChunk(ref parser.Reference, chunks []parser.Chunk) (*parser.Chunk, bool) {
+	for i := range chunks {
+		if chunks[i].StartRow+1 <= ref.StartLine && ref.StartLine <= chunks[i].EndRow+1 {
+			return &chunks[i], true
 		}
 	}
-	return sourceName
+	return nil, false
 }
 
 func (b *Builder) resolveTargetNode(ref parser.Reference) (int64, error) {
@@ -176,10 +183,12 @@ func mapChunkType(ct parser.ChunkType) NodeKind {
 		return NodeType
 	case parser.ChunkImport:
 		return NodeImport
-	case parser.ChunkVariable, parser.ChunkConstant:
-		return NodeFunction
+	case parser.ChunkConstant:
+		return NodeConstant
+	case parser.ChunkVariable:
+		return NodeVariable
 	default:
-		return NodeFunction
+		return NodeBuiltin
 	}
 }
 

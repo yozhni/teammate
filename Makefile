@@ -15,7 +15,7 @@
 
 .PHONY: test test-sdk test-all unit integration integration-indexer integration-all \
         bench bench-baseline spike multi-spike build build-cli build-sdk install \
-        clean re-index clean-testdata mcp-inspector mcp-config lint fmt check \
+        clean re-index clean-testdata mcp-inspector mcp-config lint fmt commit-check \
         enable-sdk disable-sdk sdk-status
 
 # =============================================================================
@@ -256,5 +256,5 @@ fmt:
 	gofmt -s -w .
 	@if command -v goimports >/dev/null 2>&1; then goimports -w .; fi
 
-## check: Run fmt, lint, and test (pre-commit checks)
-check: fmt lint test
+## commit-check: Run fmt, lint, and test (pre-commit checks)
+commit-check: fmt lint test

@@ -30,7 +30,7 @@ func TestBackupManager_BackupAndRestore(t *testing.T) {
 		t.Logf("cleanup: close store: %v", err)
 	}
 
-	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1")
+	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1", 0)
 
 	backupDir, err := bm.Backup()
 	if err != nil {
@@ -104,7 +104,7 @@ func TestBackupManager_ListBackups(t *testing.T) {
 		t.Logf("cleanup: close store: %v", err)
 	}
 
-	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1")
+	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1", 0)
 
 	if _, err := bm.Backup(); err != nil {
 		t.Fatal(err)
@@ -145,7 +145,7 @@ func TestBackupManager_Cleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1")
+	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1", 0)
 
 	for i := 0; i < 5; i++ {
 		graphDB := filepath.Join(indexPath, "graph.db")
@@ -195,7 +195,7 @@ func TestBackupManager_DeltaDetection(t *testing.T) {
 		t.Logf("cleanup: close store: %v", err)
 	}
 
-	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1")
+	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1", 0)
 
 	backupDir1, err := bm.Backup()
 	if err != nil {
@@ -240,7 +240,7 @@ func TestBackupManager_DeltaAfterChange(t *testing.T) {
 		t.Logf("cleanup: close store: %v", err)
 	}
 
-	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1")
+	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1", 0)
 
 	if _, err := bm.Backup(); err != nil {
 		t.Fatal(err)
@@ -290,7 +290,7 @@ func TestBackupManager_RestoreSecurityCheck(t *testing.T) {
 	if err := os.MkdirAll(indexPath, 0755); err != nil {
 		t.Fatal(err)
 	}
-	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1")
+	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1", 0)
 
 	err := bm.Restore("/tmp/evil-path")
 	if err == nil {
@@ -327,7 +327,7 @@ func TestBackupManager_RestorePreservesComponents(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1")
+	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1", 0)
 	backupDir, err := bm.Backup()
 	if err != nil {
 		t.Fatalf("Backup() error: %v", err)
@@ -374,7 +374,7 @@ func TestBackupManager_LatestBackup_NoBackups(t *testing.T) {
 	if err := os.MkdirAll(indexPath, 0755); err != nil {
 		t.Fatal(err)
 	}
-	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1")
+	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1", 0)
 
 	_, err := bm.LatestBackup()
 	if err == nil {
@@ -390,7 +390,7 @@ func TestBackupManager_ListBackups_Empty(t *testing.T) {
 	if err := os.MkdirAll(indexPath, 0755); err != nil {
 		t.Fatal(err)
 	}
-	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1")
+	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1", 0)
 
 	backups, err := bm.ListBackups()
 	if err != nil {
@@ -421,7 +421,7 @@ func TestBackupManager_BackupWithNoManifest(t *testing.T) {
 		t.Logf("cleanup: close store: %v", err)
 	}
 
-	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1")
+	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1", 0)
 
 	// Create an old backup WITHOUT manifest.json
 	oldBackup := filepath.Join(backupPath, "20260101-000000")
@@ -475,7 +475,7 @@ func TestBackupManager_BackupWithOldVersion(t *testing.T) {
 		t.Logf("cleanup: close store: %v", err)
 	}
 
-	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1")
+	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1", 0)
 
 	// Create a backup with old version (0.0.0)
 	oldBackup := filepath.Join(backupPath, "20260101-000000")
@@ -555,7 +555,7 @@ func TestBackupManager_BackupWithCurrentVersionNoChange(t *testing.T) {
 		t.Logf("cleanup: close store: %v", err)
 	}
 
-	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1")
+	bm := CreateBackupManager(indexPath, backupPath, 1, "0.0.1", 0)
 
 	// First backup
 	backupDir1, err := bm.Backup()

@@ -4,23 +4,38 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/odvcencio/gotreesitter/grammars"
 )
+
+// sourceExtensions is built from grammars.AllLanguages() at init time
+// so it auto-updates when gotreesitter is updated with new languages.
+var sourceExtensions map[string]bool
+
+func init() {
+	sourceExtensions = make(map[string]bool)
+	for _, lang := range grammars.AllLanguages() {
+		for _, ext := range lang.Extensions {
+			sourceExtensions[ext] = true
+		}
+	}
+}
 
 // FileCollector walks directories and collects source files.
 type FileCollector struct {
 	excludeDirs []string
-	extensions  map[string]bool
+	excludeExts map[string]bool
 }
 
-// CreateFileCollector creates a FileCollector with the given filters.
-func CreateFileCollector(excludeDirs []string, extensions []string) *FileCollector {
-	extMap := make(map[string]bool)
-	for _, ext := range extensions {
-		extMap[ext] = true
+// CreateFileCollector creates a FileCollector with the given exclude directories and extensions.
+func CreateFileCollector(excludeDirs []string, excludeExts []string) *FileCollector {
+	extSet := make(map[string]bool, len(excludeExts))
+	for _, ext := range excludeExts {
+		extSet[ext] = true
 	}
 	return &FileCollector{
 		excludeDirs: excludeDirs,
-		extensions:  extMap,
+		excludeExts: extSet,
 	}
 }
 
@@ -31,7 +46,7 @@ func (fc *FileCollector) CollectFiles(root string) ([]string, error) {
 		if err != nil || info.IsDir() {
 			return nil
 		}
-		if fc.isExcluded(path) {
+		if IsPathExcluded(root, path, fc.excludeDirs) {
 			return nil
 		}
 		if fc.IsSourceFile(path) {
@@ -42,34 +57,30 @@ func (fc *FileCollector) CollectFiles(root string) ([]string, error) {
 	return files, err
 }
 
-// IsSourceFile returns true if path has a supported extension.
+// IsSourceFile returns true if the file has a source code extension
+// and is not in the exclude list.
 func (fc *FileCollector) IsSourceFile(path string) bool {
 	ext := filepath.Ext(path)
-	return fc.extensions[ext]
+	return sourceExtensions[ext] && !fc.excludeExts[ext]
 }
 
-// isExcluded checks if path is in an excluded directory.
-func (fc *FileCollector) isExcluded(path string) bool {
-	for _, exclude := range fc.excludeDirs {
-		if strings.Contains(path, exclude) {
+// IsExcluded checks if path is in an excluded directory.
+func (fc *FileCollector) IsExcluded(root, path string) bool {
+	return IsPathExcluded(root, path, fc.excludeDirs)
+}
+
+// IsPathExcluded checks if path is in an excluded directory.
+// It checks the path relative to root so that test cache directories
+// (e.g., tests/testdata/cobra/) are not falsely excluded.
+func IsPathExcluded(root, path string, excludeDirs []string) bool {
+	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		rel = path
+	}
+	for _, exclude := range excludeDirs {
+		if strings.Contains(rel, exclude) {
 			return true
 		}
 	}
 	return false
-}
-
-// IsExcluded checks if path is in an excluded directory.
-func (fc *FileCollector) IsExcluded(path string) bool {
-	return fc.isExcluded(path)
-}
-
-// isTestFile returns true if the path is a test file.
-func isTestFile(path string) bool {
-	base := filepath.Base(path)
-	return strings.HasSuffix(base, "_test.go") ||
-		strings.HasSuffix(base, "_test.py") ||
-		strings.HasSuffix(base, ".test.js") ||
-		strings.HasSuffix(base, ".test.ts") ||
-		strings.HasSuffix(base, "_test.rs") ||
-		strings.HasSuffix(base, "Test.java")
 }

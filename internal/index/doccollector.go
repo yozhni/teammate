@@ -11,26 +11,42 @@ import (
 // DocCollector collects documentation chunks from a project.
 type DocCollector struct {
 	excludeDirs []string
+	maxFileSize int
 	extMap      map[string][]docs.DataCollector
 	collectors  []docs.DataCollector
+	docExts     map[string]bool
 }
 
 // CreateDocCollector creates a DocCollector with all registered collectors.
-func CreateDocCollector(excludeDirs []string) *DocCollector {
+func CreateDocCollector(excludeDirs []string, maxFileSize int) *DocCollector {
 	allCollectors := docs.All()
 	extMap := make(map[string][]docs.DataCollector)
+	docExts := make(map[string]bool)
 
 	for _, c := range allCollectors {
 		for _, ext := range c.Extensions() {
 			extMap[ext] = append(extMap[ext], c)
+			docExts[ext] = true
 		}
 	}
 
 	return &DocCollector{
 		excludeDirs: excludeDirs,
+		maxFileSize: maxFileSize,
 		extMap:      extMap,
 		collectors:  allCollectors,
+		docExts:     docExts,
 	}
+}
+
+// DocExtensions returns the set of file extensions handled by doc collectors.
+// Used by FileCollector to avoid double-indexing files as both source and doc.
+func (dc *DocCollector) DocExtensions() []string {
+	exts := make([]string, 0, len(dc.docExts))
+	for ext := range dc.docExts {
+		exts = append(exts, ext)
+	}
+	return exts
 }
 
 // CollectDocs walks root and returns doc chunks from matching files.
@@ -41,7 +57,10 @@ func (dc *DocCollector) CollectDocs(root string) []docs.DocChunk {
 		if err != nil || info.IsDir() {
 			return nil
 		}
-		if dc.isExcluded(path) {
+		if IsPathExcluded(root, path, dc.excludeDirs) {
+			return nil
+		}
+		if info.Size() > int64(dc.maxFileSize) {
 			return nil
 		}
 
@@ -65,16 +84,6 @@ func (dc *DocCollector) CollectDocs(root string) []docs.DocChunk {
 	}
 
 	return allChunks
-}
-
-// isExcluded checks if path is in an excluded directory.
-func (dc *DocCollector) isExcluded(path string) bool {
-	for _, exclude := range dc.excludeDirs {
-		if strings.Contains(path, exclude) {
-			return true
-		}
-	}
-	return false
 }
 
 // findCollectors returns collectors that handle the given file.

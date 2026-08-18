@@ -52,7 +52,7 @@ func createWatchCmd() *cobra.Command {
 
 			fmt.Fprintf(os.Stderr, "Watching %s (debounce: %s)...\n", absRoot, debounce)
 
-			w, err := watcher.CreateWatcher(absRoot, debounce)
+			w, err := watcher.CreateWatcher(absRoot, debounce, cfg.Indexing.ExcludeDirs)
 			if err != nil {
 				return fmt.Errorf("create watcher: %w", err)
 			}

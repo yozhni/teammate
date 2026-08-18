@@ -13,10 +13,6 @@ import (
 	"github.com/yozhni/teammate/internal/index"
 )
 
-var supportedExtensions = []string{".go", ".py", ".js", ".ts", ".rs", ".java"}
-
-var excludedDirs = []string{".git", "vendor", "node_modules"}
-
 // Watcher monitors a directory tree for file changes and debounces notifications.
 type Watcher struct {
 	root          string
@@ -26,13 +22,13 @@ type Watcher struct {
 }
 
 // CreateWatcher initializes a Watcher that monitors the given root directory.
-func CreateWatcher(root string, debounce time.Duration) (*Watcher, error) {
+func CreateWatcher(root string, debounce time.Duration, excludeDirs []string) (*Watcher, error) {
 	w, err := fsnotify.NewWatcher()
 	if err != nil {
 		return nil, err
 	}
 
-	fileCollector := index.CreateFileCollector(excludedDirs, supportedExtensions)
+	fileCollector := index.CreateFileCollector(excludeDirs, nil)
 
 	if err := w.Add(root); err != nil {
 		return nil, errors.Join(err, w.Close())
@@ -56,7 +52,7 @@ func addSubdirectories(w *fsnotify.Watcher, root string, collector *index.FileCo
 			return nil
 		}
 
-		if !collector.IsSourceFile(path) && filepath.Base(path) != "." {
+		if filepath.Base(path) != "." && collector.IsExcluded(root, path) {
 			return filepath.SkipDir
 		}
 
@@ -138,5 +134,5 @@ func isRelevantEvent(event fsnotify.Event) bool {
 }
 
 func (w *Watcher) shouldHandle(path string) bool {
-	return w.fileCollector.IsSourceFile(path) && !w.fileCollector.IsExcluded(path)
+	return w.fileCollector.IsSourceFile(path) && !w.fileCollector.IsExcluded(w.root, path)
 }

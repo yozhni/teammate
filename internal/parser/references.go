@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"go/types"
 	"strings"
 
 	gts "github.com/odvcencio/gotreesitter"
@@ -42,6 +43,12 @@ func extractCallName(node *gts.Node, src []byte, lang *gts.Language) string {
 		}
 	}
 	return ""
+}
+
+// isBuiltin returns true if name is a Go predeclared function (len, append, make, etc.).
+func isBuiltin(name string) bool {
+	obj := types.Universe.Lookup(name)
+	return obj != nil && obj.Parent() == types.Universe
 }
 
 func extractImportPath(node *gts.Node, src []byte, lang *gts.Language) string {
@@ -124,7 +131,7 @@ func tryExtractCallRef(node *gts.Node, nodeType string, src []byte, lang *gts.La
 		FilePath:   filePath,
 		StartLine:  startLine,
 		EndLine:    endLine,
-		IsExternal: strings.Contains(name, "."),
+		IsExternal: strings.Contains(name, ".") || isBuiltin(name),
 	}, true
 }
 

@@ -14,10 +14,10 @@ type RestoreManager struct {
 	indexPath string
 }
 
-// NewRestoreManager creates a RestoreManager.
-func NewRestoreManager(indexPath string) *RestoreManager {
+// CreateRestoreManager creates a RestoreManager.
+func CreateRestoreManager(indexPath string, maxFileSize int) *RestoreManager {
 	return &RestoreManager{
-		copier:    &FileCopier{},
+		copier:    CreateFileCopier(maxFileSize),
 		validator: &SQLiteValidator{},
 		indexPath: indexPath,
 	}

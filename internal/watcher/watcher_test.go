@@ -7,11 +7,13 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/yozhni/teammate/internal/config"
 )
 
 func TestShouldHandle(t *testing.T) {
 	dir := t.TempDir()
-	w, err := CreateWatcher(dir, 50*time.Millisecond)
+	w, err := CreateWatcher(dir, 50*time.Millisecond, config.DefaultConfig().Indexing.ExcludeDirs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +31,7 @@ func TestShouldHandle(t *testing.T) {
 		{"rust file", "lib.rs", true},
 		{"java file", "Main.java", true},
 		{"text file", "readme.txt", false},
-		{"markdown file", "doc.md", false},
+		{"markdown file", "doc.md", true},
 		{"go file in git", ".git/main.go", false},
 		{"go file in vendor", "vendor/github.com/foo.go", false},
 		{"go file in node_modules", "node_modules/pkg/index.js", false},
@@ -49,7 +51,7 @@ func TestShouldHandle(t *testing.T) {
 func TestDebounceGroupsEvents(t *testing.T) {
 	dir := t.TempDir()
 
-	w, err := CreateWatcher(dir, 100*time.Millisecond)
+	w, err := CreateWatcher(dir, 100*time.Millisecond, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +93,7 @@ func TestDebounceGroupsEvents(t *testing.T) {
 func TestDebounceResetsTimer(t *testing.T) {
 	dir := t.TempDir()
 
-	w, err := CreateWatcher(dir, 100*time.Millisecond)
+	w, err := CreateWatcher(dir, 100*time.Millisecond, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +146,7 @@ func TestExcludedDirsIgnored(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	w, err := CreateWatcher(dir, 50*time.Millisecond)
+	w, err := CreateWatcher(dir, 50*time.Millisecond, config.DefaultConfig().Indexing.ExcludeDirs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +188,7 @@ func TestExcludedDirsIgnored(t *testing.T) {
 func TestContextCancellation(t *testing.T) {
 	dir := t.TempDir()
 
-	w, err := CreateWatcher(dir, 50*time.Millisecond)
+	w, err := CreateWatcher(dir, 50*time.Millisecond, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +220,7 @@ func TestContextCancellation(t *testing.T) {
 func TestSupportedExtensions(t *testing.T) {
 	dir := t.TempDir()
 
-	w, err := CreateWatcher(dir, 50*time.Millisecond)
+	w, err := CreateWatcher(dir, 50*time.Millisecond, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

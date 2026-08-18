@@ -33,7 +33,7 @@ func TestDocCollector_CollectDocs(t *testing.T) {
 		}
 	}
 
-	dc := CreateDocCollector([]string{})
+	dc := CreateDocCollector([]string{}, 50*1024*1024)
 	chunks := dc.CollectDocs(tmpDir)
 
 	if len(chunks) == 0 {
@@ -74,7 +74,7 @@ func TestDocCollector_CollectDocsWithExclusions(t *testing.T) {
 		}
 	}
 
-	dc := CreateDocCollector([]string{"vendor", "node_modules"})
+	dc := CreateDocCollector([]string{"vendor", "node_modules"}, 50*1024*1024)
 	chunks := dc.CollectDocs(tmpDir)
 
 	for _, chunk := range chunks {
@@ -85,7 +85,7 @@ func TestDocCollector_CollectDocsWithExclusions(t *testing.T) {
 }
 
 func TestDocCollector_findCollectors(t *testing.T) {
-	dc := CreateDocCollector([]string{})
+	dc := CreateDocCollector([]string{}, 50*1024*1024)
 
 	tests := []struct {
 		path     string

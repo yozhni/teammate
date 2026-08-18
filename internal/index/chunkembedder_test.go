@@ -15,14 +15,14 @@ func TestChunkEmbedder_EmbedAndStore(t *testing.T) {
 	mockVector := &mockVectorStore{}
 	mockBM25 := &mockBM25Store{}
 
-	ce := NewChunkEmbedder(mockClient, mockVector, mockBM25, 2)
+	ce := CreateChunkEmbedder(mockClient, mockVector, mockBM25, 2)
 
 	texts := []string{"chunk1", "chunk2", "chunk3"}
 	ids := []string{"id1", "id2", "id3"}
 	meta := []map[string]string{
-		{"file_path": "main.go"},
-		{"file_path": "lib.go"},
-		{"file_path": "util.go"},
+		{KeyFilePath: "main.go"},
+		{KeyFilePath: "lib.go"},
+		{KeyFilePath: "util.go"},
 	}
 
 	ctx := context.Background()
@@ -49,7 +49,7 @@ func TestChunkEmbedder_EmbedAndStoreEmpty(t *testing.T) {
 	mockVector := &mockVectorStore{}
 	mockBM25 := &mockBM25Store{}
 
-	ce := NewChunkEmbedder(mockClient, mockVector, mockBM25, 32)
+	ce := CreateChunkEmbedder(mockClient, mockVector, mockBM25, 32)
 
 	ctx := context.Background()
 	start := time.Now()
@@ -105,8 +105,8 @@ func TestPrepareDocChunks(t *testing.T) {
 		t.Errorf("got id %s, want doc:README.md:0", ids[0])
 	}
 
-	if meta[0]["file_path"] != "README.md" {
-		t.Errorf("got file_path %s, want README.md", meta[0]["file_path"])
+	if meta[0][KeyFilePath] != "README.md" {
+		t.Errorf("got file_path %s, want README.md", meta[0][KeyFilePath])
 	}
 
 	if meta[0]["key"] != "value" {

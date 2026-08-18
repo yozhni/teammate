@@ -68,12 +68,12 @@ func (s *ChromemStore) Query(ctx context.Context, embedding []float32, topK int)
 		results[i] = Result{
 			ID:        r.ID,
 			Score:     float64(r.Similarity),
-			FilePath:  r.Metadata["file_path"],
-			ChunkType: r.Metadata["chunk_type"],
-			ChunkName: r.Metadata["chunk_name"],
-			LineStart: parseInt(r.Metadata["line_start"]),
-			LineEnd:   parseInt(r.Metadata["line_end"]),
-			Snippet:   r.Metadata["snippet"],
+			FilePath:  r.Metadata[KeyFilePath],
+			ChunkType: r.Metadata[KeyChunkType],
+			ChunkName: r.Metadata[KeyChunkName],
+			LineStart: parseInt(r.Metadata[KeyLineStart]),
+			LineEnd:   parseInt(r.Metadata[KeyLineEnd]),
+			Snippet:   r.Metadata[KeySnippet],
 		}
 	}
 	return results, nil

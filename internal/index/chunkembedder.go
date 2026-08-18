@@ -17,8 +17,8 @@ type ChunkEmbedder struct {
 	embedBatchSize int
 }
 
-// NewChunkEmbedder creates a ChunkEmbedder with the given dependencies.
-func NewChunkEmbedder(client llm.OllamaClient, vector VectorStore, bm25 BM25Store, batchSize int) *ChunkEmbedder {
+// CreateChunkEmbedder creates a ChunkEmbedder with the given dependencies.
+func CreateChunkEmbedder(client llm.OllamaClient, vector VectorStore, bm25 BM25Store, batchSize int) *ChunkEmbedder {
 	if batchSize <= 0 {
 		batchSize = 32
 	}
@@ -71,12 +71,12 @@ func PrepareDocChunks(docChunks []docs.DocChunk) ([]string, []string, []map[stri
 		docIDs = append(docIDs, id)
 
 		meta := map[string]string{
-			"file_path":  chunk.Source,
-			"chunk_type": chunk.ChunkType,
-			"chunk_name": chunk.Name,
-			"line_start": fmt.Sprintf("%d", chunk.LineStart),
-			"line_end":   fmt.Sprintf("%d", chunk.LineEnd),
-			"snippet":    chunk.Content[:min(500, len(chunk.Content))],
+			KeyFilePath:  chunk.Source,
+			KeyChunkType: chunk.ChunkType,
+			KeyChunkName: chunk.Name,
+			KeyLineStart: fmt.Sprintf("%d", chunk.LineStart),
+			KeyLineEnd:   fmt.Sprintf("%d", chunk.LineEnd),
+			KeySnippet:   chunk.Content[:min(500, len(chunk.Content))],
 		}
 		for k, v := range chunk.Metadata {
 			meta[k] = v

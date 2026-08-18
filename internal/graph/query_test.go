@@ -1,6 +1,9 @@
 package graph
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/yozhni/teammate/internal/parser"
@@ -401,5 +404,211 @@ func TestQuery_GetStats(t *testing.T) {
 	}
 	if stats.EdgeCount != 1 {
 		t.Errorf("expected 1 edge, got %d", stats.EdgeCount)
+	}
+}
+
+func TestQuery_FindDeadEdges(t *testing.T) {
+	store := createTestStore(t)
+	query := CreateQuery(store)
+
+	nodeA, err := store.UpsertNode(&Node{Name: "A", Kind: NodeFunction, FilePath: "a.go", StartLine: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodeB, err := store.UpsertNode(&Node{Name: "B", Kind: NodeFunction, FilePath: "b.go", StartLine: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Valid edge: A -> B
+	validEdgeID, err := store.UpsertEdge(&Edge{SourceID: nodeA, TargetID: nodeB, Kind: EdgeCalls, FilePath: "a.go", LineNumber: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Insert edge referencing non-existent node (foreign keys not enforced in SQLite by default)
+	deadEdgeID, err := store.UpsertEdge(&Edge{SourceID: nodeA, TargetID: 99999, Kind: EdgeCalls, FilePath: "a.go", LineNumber: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dead, err := query.FindDeadEdges()
+	if err != nil {
+		t.Fatalf("FindDeadEdges failed: %v", err)
+	}
+
+	if len(dead) != 1 {
+		t.Fatalf("expected 1 dead edge, got %d", len(dead))
+	}
+	if dead[0].ID != deadEdgeID {
+		t.Errorf("expected dead edge ID %d, got %d", deadEdgeID, dead[0].ID)
+	}
+
+	_ = validEdgeID
+}
+
+func TestQuery_FindDeadEdges_NoDeadEdges(t *testing.T) {
+	store := createTestStore(t)
+	query := CreateQuery(store)
+
+	nodeA, err := store.UpsertNode(&Node{Name: "A", Kind: NodeFunction, FilePath: "a.go", StartLine: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodeB, err := store.UpsertNode(&Node{Name: "B", Kind: NodeFunction, FilePath: "b.go", StartLine: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := store.UpsertEdge(&Edge{SourceID: nodeA, TargetID: nodeB, Kind: EdgeCalls, FilePath: "a.go", LineNumber: 5}); err != nil {
+		t.Fatal(err)
+	}
+
+	dead, err := query.FindDeadEdges()
+	if err != nil {
+		t.Fatalf("FindDeadEdges failed: %v", err)
+	}
+
+	if len(dead) != 0 {
+		t.Errorf("expected 0 dead edges, got %d", len(dead))
+	}
+}
+
+func TestQuery_FindNodesWithoutTests(t *testing.T) {
+	store := createTestStore(t)
+	query := CreateQuery(store)
+
+	// Functions without tests
+	loginID, err := store.UpsertNode(&Node{Name: "Login", Kind: NodeFunction, FilePath: "auth.go", StartLine: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handlerID, err := store.UpsertNode(&Node{Name: "HandleRequest", Kind: NodeFunction, FilePath: "handler.go", StartLine: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Function with a test
+	validateID, err := store.UpsertNode(&Node{Name: "Validate", Kind: NodeFunction, FilePath: "validate.go", StartLine: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.UpsertNode(&Node{Name: "TestValidate", Kind: NodeFunction, FilePath: "validate_test.go", StartLine: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// External function (should be excluded)
+	_, err = store.UpsertNode(&Node{Name: "ExternalFunc", Kind: NodeFunction, FilePath: "ext.go", StartLine: 1, IsExternal: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_ = loginID
+	_ = handlerID
+	_ = validateID
+
+	withoutTests, err := query.FindNodesWithoutTests(func(path string) bool {
+		return strings.HasSuffix(path, "_test.go")
+	})
+	if err != nil {
+		t.Fatalf("FindNodesWithoutTests failed: %v", err)
+	}
+
+	names := make(map[string]bool)
+	for _, n := range withoutTests {
+		names[n.Name] = true
+	}
+
+	if !names["Login"] {
+		t.Error("expected Login in results")
+	}
+	if !names["HandleRequest"] {
+		t.Error("expected HandleRequest in results")
+	}
+	if names["Validate"] {
+		t.Error("Validate should not be in results (has test)")
+	}
+	if names["ExternalFunc"] {
+		t.Error("ExternalFunc should not be in results (external)")
+	}
+}
+
+func TestQuery_FindSignatureMismatches(t *testing.T) {
+	store := createTestStore(t)
+	query := CreateQuery(store)
+
+	dir := t.TempDir()
+
+	// Create a file with a function
+	funcFile := filepath.Join(dir, "auth.go")
+	if err := os.WriteFile(funcFile, []byte("package main\n\nfunc Login() bool {\n\treturn true\n}\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Index it with name "Login"
+	nodeID, err := store.UpsertNode(&Node{
+		Name:      "Login",
+		Kind:      NodeFunction,
+		FilePath:  funcFile,
+		StartLine: 3,
+		EndLine:   5,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = nodeID
+
+	// Rename the function in the file (simulating a rename)
+	if err := os.WriteFile(funcFile, []byte("package main\n\nfunc OldLogin() bool {\n\treturn true\n}\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	mismatches, err := query.FindSignatureMismatches(50 * 1024 * 1024)
+	if err != nil {
+		t.Fatalf("FindSignatureMismatches failed: %v", err)
+	}
+
+	if len(mismatches) != 1 {
+		t.Fatalf("expected 1 mismatch, got %d", len(mismatches))
+	}
+
+	if mismatches[0].Expected != "Login" {
+		t.Errorf("expected 'Login', got %q", mismatches[0].Expected)
+	}
+	if mismatches[0].Actual != "func OldLogin() bool {" {
+		t.Errorf("expected 'func OldLogin() bool {', got %q", mismatches[0].Actual)
+	}
+}
+
+func TestQuery_FindSignatureMismatches_NoMismatches(t *testing.T) {
+	store := createTestStore(t)
+	query := CreateQuery(store)
+
+	dir := t.TempDir()
+
+	funcFile := filepath.Join(dir, "auth.go")
+	if err := os.WriteFile(funcFile, []byte("package main\n\nfunc Login() bool {\n\treturn true\n}\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := store.UpsertNode(&Node{
+		Name:      "Login",
+		Kind:      NodeFunction,
+		FilePath:  funcFile,
+		StartLine: 3,
+		EndLine:   5,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mismatches, err := query.FindSignatureMismatches(50 * 1024 * 1024)
+	if err != nil {
+		t.Fatalf("FindSignatureMismatches failed: %v", err)
+	}
+
+	if len(mismatches) != 0 {
+		t.Errorf("expected 0 mismatches, got %d", len(mismatches))
 	}
 }

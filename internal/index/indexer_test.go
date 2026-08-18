@@ -44,8 +44,8 @@ type User struct {
 	}
 
 	cfg := config.DefaultConfig()
-	cfg.Indexing.IndexPath = filepath.Join(dir, "index")
-	cfg.Indexing.BackupPath = filepath.Join(dir, "backups")
+	cfg.Indexing.IndexPath = filepath.Join(t.TempDir(), "index")
+	cfg.Indexing.BackupPath = filepath.Join(t.TempDir(), "backups")
 
 	indexer, err := CreateIndexer(cfg)
 	if err != nil {
@@ -88,8 +88,8 @@ func Query(db string) ([]User, error) {
 	}
 
 	cfg := config.DefaultConfig()
-	cfg.Indexing.IndexPath = filepath.Join(dir, "index")
-	cfg.Indexing.BackupPath = filepath.Join(dir, "backups")
+	cfg.Indexing.IndexPath = filepath.Join(t.TempDir(), "index")
+	cfg.Indexing.BackupPath = filepath.Join(t.TempDir(), "backups")
 
 	indexer, err := CreateIndexer(cfg)
 	if err != nil {

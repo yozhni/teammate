@@ -35,12 +35,12 @@ func TestProjectIndexer_Index(t *testing.T) {
 	graphBuilder := graph.CreateBuilder(graphStore)
 
 	// Create collectors
-	fileCollector := CreateFileCollector([]string{}, []string{".go"})
-	docCollector := CreateDocCollector([]string{})
-	chunkEmbedder := NewChunkEmbedder(mockClient, mockVector, mockBM25, 32)
+	fileCollector := CreateFileCollector([]string{}, nil)
+	docCollector := CreateDocCollector([]string{}, 50*1024*1024)
+	chunkEmbedder := CreateChunkEmbedder(mockClient, mockVector, mockBM25, 32)
 
 	// Create ProjectIndexer
-	pi := NewProjectIndexer(
+	pi := CreateProjectIndexer(
 		fileCollector,
 		docCollector,
 		p,
@@ -49,6 +49,7 @@ func TestProjectIndexer_Index(t *testing.T) {
 		mockBackup,
 		false, // don't collect docs
 		[]string{"vendor"},
+		nil,
 	)
 
 	// Test with empty root (no files)
@@ -94,12 +95,12 @@ func TestProjectIndexer_IndexWithDocs(t *testing.T) {
 	graphBuilder := graph.CreateBuilder(graphStore)
 
 	// Create collectors
-	fileCollector := CreateFileCollector([]string{}, []string{".go"})
-	docCollector := CreateDocCollector([]string{})
-	chunkEmbedder := NewChunkEmbedder(mockClient, mockVector, mockBM25, 32)
+	fileCollector := CreateFileCollector([]string{}, nil)
+	docCollector := CreateDocCollector([]string{}, 50*1024*1024)
+	chunkEmbedder := CreateChunkEmbedder(mockClient, mockVector, mockBM25, 32)
 
 	// Create ProjectIndexer with doc collection enabled
-	pi := NewProjectIndexer(
+	pi := CreateProjectIndexer(
 		fileCollector,
 		docCollector,
 		p,
@@ -108,6 +109,7 @@ func TestProjectIndexer_IndexWithDocs(t *testing.T) {
 		mockBackup,
 		true, // collect docs
 		[]string{},
+		nil,
 	)
 
 	// Create test directory with files
@@ -121,8 +123,8 @@ func TestProjectIndexer_IndexWithDocs(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if stats.Files != 1 { // only main.go counts as source
-		t.Errorf("got %d files, want 1", stats.Files)
+	if stats.Files != 2 { // main.go and README.md both count as source
+		t.Errorf("got %d files, want 2", stats.Files)
 	}
 
 	if stats.Chunks < 1 { // at least README.md chunk
@@ -156,12 +158,12 @@ func TestProjectIndexer_parseAndBuildGraph(t *testing.T) {
 	graphBuilder := graph.CreateBuilder(graphStore)
 
 	// Create collectors
-	fileCollector := CreateFileCollector([]string{}, []string{".go"})
-	docCollector := CreateDocCollector([]string{})
-	chunkEmbedder := NewChunkEmbedder(mockClient, mockVector, mockBM25, 32)
+	fileCollector := CreateFileCollector([]string{}, nil)
+	docCollector := CreateDocCollector([]string{}, 50*1024*1024)
+	chunkEmbedder := CreateChunkEmbedder(mockClient, mockVector, mockBM25, 32)
 
 	// Create ProjectIndexer
-	pi := NewProjectIndexer(
+	pi := CreateProjectIndexer(
 		fileCollector,
 		docCollector,
 		p,
@@ -170,6 +172,7 @@ func TestProjectIndexer_parseAndBuildGraph(t *testing.T) {
 		mockBackup,
 		false,
 		[]string{},
+		nil,
 	)
 
 	// Create test file

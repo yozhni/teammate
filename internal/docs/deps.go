@@ -8,6 +8,8 @@ import (
 	"golang.org/x/mod/modfile"
 )
 
+const chunkTypeDocDependency = "doc_dependency"
+
 func init() {
 	Register(&DependencyCollector{})
 }
@@ -60,7 +62,7 @@ func (c *DependencyCollector) collectGoMod(path string, content []byte) []DocChu
 	if file.Module != nil {
 		chunks = append(chunks, DocChunk{
 			Source:    path,
-			ChunkType: "doc_dependency",
+			ChunkType: chunkTypeDocDependency,
 			Name:      file.Module.Mod.Path,
 			Content:   file.Module.Mod.Path,
 			LineStart: file.Module.Syntax.Start.Line,
@@ -75,7 +77,7 @@ func (c *DependencyCollector) collectGoMod(path string, content []byte) []DocChu
 	for _, req := range file.Require {
 		chunks = append(chunks, DocChunk{
 			Source:    path,
-			ChunkType: "doc_dependency",
+			ChunkType: chunkTypeDocDependency,
 			Name:      req.Mod.Path,
 			Content:   req.Mod.Path + " v" + req.Mod.Version,
 			LineStart: req.Syntax.Start.Line,
@@ -108,7 +110,7 @@ func (c *DependencyCollector) collectPackageJSON(path string, content []byte) []
 	if pkg.Name != "" {
 		chunks = append(chunks, DocChunk{
 			Source:    path,
-			ChunkType: "doc_dependency",
+			ChunkType: chunkTypeDocDependency,
 			Name:      pkg.Name,
 			Content:   pkg.Name + "@" + pkg.Version,
 			LineStart: 1,
@@ -123,7 +125,7 @@ func (c *DependencyCollector) collectPackageJSON(path string, content []byte) []
 	for name, version := range pkg.Dependencies {
 		chunks = append(chunks, DocChunk{
 			Source:    path,
-			ChunkType: "doc_dependency",
+			ChunkType: chunkTypeDocDependency,
 			Name:      name,
 			Content:   name + " " + version,
 			LineStart: 0,
@@ -138,7 +140,7 @@ func (c *DependencyCollector) collectPackageJSON(path string, content []byte) []
 	for name, version := range pkg.DevDeps {
 		chunks = append(chunks, DocChunk{
 			Source:    path,
-			ChunkType: "doc_dependency",
+			ChunkType: chunkTypeDocDependency,
 			Name:      name,
 			Content:   name + " " + version,
 			LineStart: 0,
@@ -166,7 +168,7 @@ func (c *DependencyCollector) collectPomXML(path string, content []byte) []DocCh
 	if groupId != "" && artifactId != "" {
 		chunks = append(chunks, DocChunk{
 			Source:    path,
-			ChunkType: "doc_dependency",
+			ChunkType: chunkTypeDocDependency,
 			Name:      groupId + ":" + artifactId,
 			Content:   groupId + ":" + artifactId + " " + version,
 			LineStart: 1,
@@ -189,7 +191,7 @@ func (c *DependencyCollector) collectPomXML(path string, content []byte) []DocCh
 		if g != "" && a != "" {
 			chunks = append(chunks, DocChunk{
 				Source:    path,
-				ChunkType: "doc_dependency",
+				ChunkType: chunkTypeDocDependency,
 				Name:      g + ":" + a,
 				Content:   g + ":" + a + " " + v,
 				LineStart: 0,
@@ -240,7 +242,7 @@ func (c *DependencyCollector) collectCargo(path string, content []byte) []DocChu
 	if pkgName != "" {
 		chunks = append(chunks, DocChunk{
 			Source:    path,
-			ChunkType: "doc_dependency",
+			ChunkType: chunkTypeDocDependency,
 			Name:      pkgName,
 			Content:   pkgName + " v" + pkgVersion,
 			LineStart: 1,
@@ -271,7 +273,7 @@ func (c *DependencyCollector) parseCargoDepLine(path, trimmed string, lineIndex 
 	if m := cargoDepRegex.FindStringSubmatch(trimmed); m != nil {
 		return []DocChunk{{
 			Source:    path,
-			ChunkType: "doc_dependency",
+			ChunkType: chunkTypeDocDependency,
 			Name:      m[1],
 			Content:   m[1] + " " + m[2],
 			LineStart: lineIndex + 1,

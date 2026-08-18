@@ -9,6 +9,8 @@ import (
 )
 
 // NodeKind represents the type of a graph node.
+// Values must match parser.ChunkType and parser.ReferenceKind strings.
+// These are stored in SQLite — changing them requires a DB migration.
 type NodeKind string
 
 const (
@@ -20,6 +22,12 @@ const (
 	NodePackage NodeKind = "package"
 	// NodeImport represents an import node.
 	NodeImport NodeKind = "import"
+	// NodeConstant represents a constant declaration node.
+	NodeConstant NodeKind = "constant"
+	// NodeVariable represents a variable declaration node.
+	NodeVariable NodeKind = "variable"
+	// NodeBuiltin represents a Go built-in call (len, append, make, etc.).
+	NodeBuiltin NodeKind = "builtin"
 )
 
 // EdgeKind represents the type of a relationship between graph nodes.
@@ -391,6 +399,28 @@ func (s *Store) FindEdgesByKind(kind EdgeKind) ([]*Edge, error) {
 	)
 	if err != nil {
 		return nil, fmt.Errorf("query edges: %w", err)
+	}
+	defer rows.Close()
+
+	var edges []*Edge
+	for rows.Next() {
+		e := &Edge{}
+		if err := rows.Scan(&e.ID, &e.SourceID, &e.TargetID, &e.Kind, &e.FilePath, &e.LineNumber); err != nil {
+			return nil, fmt.Errorf("scan edge: %w", err)
+		}
+		edges = append(edges, e)
+	}
+
+	return edges, nil
+}
+
+// FindAllEdges returns all edges in the store.
+func (s *Store) FindAllEdges() ([]*Edge, error) {
+	rows, err := s.db.Query(
+		"SELECT id, source_id, target_id, kind, file_path, line_number FROM edges",
+	)
+	if err != nil {
+		return nil, fmt.Errorf("query all edges: %w", err)
 	}
 	defer rows.Close()
 

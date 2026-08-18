@@ -42,7 +42,7 @@ func createServeCmd() *cobra.Command {
 			readyIdx := mcp.CreateReadyIndexer()
 			loadedIdx := startBackgroundIndexLoad(cfg, readyIdx)
 
-			return startTransport(transport, addr, readyIdx, loadedIdx)
+			return startTransport(transport, addr, readyIdx, loadedIdx, cfg.Parser.MaxFileSize)
 		},
 	}
 
@@ -95,16 +95,16 @@ func startBackgroundIndexLoad(cfg *config.Config, readyIdx *mcp.ReadyIndexer) *i
 	return loadedIdx
 }
 
-func startTransport(transport, addr string, readyIdx *mcp.ReadyIndexer, loadedIdx *index.Indexer) error {
+func startTransport(transport, addr string, readyIdx *mcp.ReadyIndexer, loadedIdx *index.Indexer, maxFileSize int) error {
 	fmt.Fprintf(os.Stderr, "Starting MCP server (%s transport)...\n", transport)
 
 	var serveErr error
 	switch transport {
 	case "http":
 		fmt.Fprintf(os.Stderr, "Listening on %s\n", addr)
-		serveErr = mcp.ServeHTTP(readyIdx, addr)
+		serveErr = mcp.ServeHTTP(readyIdx, addr, maxFileSize)
 	default:
-		serveErr = mcp.ServeStdioLazy(readyIdx)
+		serveErr = mcp.ServeStdioLazy(readyIdx, maxFileSize)
 	}
 
 	if loadedIdx != nil {

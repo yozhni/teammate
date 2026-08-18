@@ -38,6 +38,9 @@ linters:
 
   exclusions:
     rules:
+      - path: sample_files/
+        linters:
+          - unparam
       - path: _test\.go
         linters:
           - funlen

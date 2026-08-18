@@ -236,10 +236,10 @@ func TestParseFileAuto(t *testing.T) {
 		path     string
 		wantLang interface{}
 	}{
-		{"go", "testdata/sample.go", grammars.GoLanguage()},
-		{"python", "testdata/sample.py", grammars.PythonLanguage()},
-		{"javascript", "testdata/sample.js", grammars.JavascriptLanguage()},
-		{"typescript", "testdata/sample.ts", grammars.TypescriptLanguage()},
+		{"go", "sample_files/sample.go", grammars.GoLanguage()},
+		{"python", "sample_files/sample.py", grammars.PythonLanguage()},
+		{"javascript", "sample_files/sample.js", grammars.JavascriptLanguage()},
+		{"typescript", "sample_files/sample.ts", grammars.TypescriptLanguage()},
 	}
 
 	for _, tt := range tests {
@@ -274,7 +274,7 @@ func TestParseFileAuto(t *testing.T) {
 
 func TestParsePython(t *testing.T) {
 	p := parser.CreateParser()
-	tree, src, lang, err := p.ParseFileAuto("testdata/sample.py")
+	tree, src, lang, err := p.ParseFileAuto("sample_files/sample.py")
 	if err != nil {
 		t.Fatalf("parse failed: %v", err)
 	}
@@ -299,7 +299,7 @@ func TestParsePython(t *testing.T) {
 
 func TestParseJavaScript(t *testing.T) {
 	p := parser.CreateParser()
-	tree, src, lang, err := p.ParseFileAuto("testdata/sample.js")
+	tree, src, lang, err := p.ParseFileAuto("sample_files/sample.js")
 	if err != nil {
 		t.Fatalf("parse failed: %v", err)
 	}
@@ -321,7 +321,7 @@ func TestParseJavaScript(t *testing.T) {
 
 func TestParseTypeScript(t *testing.T) {
 	p := parser.CreateParser()
-	tree, src, lang, err := p.ParseFileAuto("testdata/sample.ts")
+	tree, src, lang, err := p.ParseFileAuto("sample_files/sample.ts")
 	if err != nil {
 		t.Fatalf("parse failed: %v", err)
 	}

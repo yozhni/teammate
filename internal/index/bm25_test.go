@@ -20,13 +20,13 @@ func TestBleveIndex_AddAndQuery(t *testing.T) {
 		meta map[string]string
 	}{
 		{"doc1", "func Login(user string) error { return nil }", map[string]string{
-			"file_path": "auth.go", "chunk_type": "function", "chunk_name": "Login",
+			KeyFilePath: "auth.go", KeyChunkType: "function", KeyChunkName: "Login",
 		}},
 		{"doc2", "func Query(db string) ([]User, error) { return nil, nil }", map[string]string{
-			"file_path": "db.go", "chunk_type": "function", "chunk_name": "Query",
+			KeyFilePath: "db.go", KeyChunkType: "function", KeyChunkName: "Query",
 		}},
 		{"doc3", "type User struct { ID int; Name string }", map[string]string{
-			"file_path": "user.go", "chunk_type": "type", "chunk_name": "User",
+			KeyFilePath: "user.go", KeyChunkType: "type", KeyChunkName: "User",
 		}},
 	}
 
@@ -78,7 +78,7 @@ func TestBleveIndex_PersistAndReload(t *testing.T) {
 	}
 
 	err = idx.Add(context.Background(), "doc1", "func Login(user string) error { return nil }", map[string]string{
-		"file_path": "auth.go", "chunk_type": "function", "chunk_name": "Login",
+		KeyFilePath: "auth.go", KeyChunkType: "function", KeyChunkName: "Login",
 	})
 	if err != nil {
 		t.Fatalf("Add() error: %v", err)
@@ -137,7 +137,7 @@ func TestBleveIndex_CorruptIndexRecovery(t *testing.T) {
 	}
 
 	err = idx.Add(context.Background(), "doc1", "func Login() {}", map[string]string{
-		"file_path": "auth.go", "chunk_type": "function", "chunk_name": "Login",
+		KeyFilePath: "auth.go", KeyChunkType: "function", KeyChunkName: "Login",
 	})
 	if err != nil {
 		t.Fatalf("Add() error: %v", err)
@@ -161,7 +161,7 @@ func TestBleveIndex_CorruptIndexRecovery(t *testing.T) {
 
 	// Should be able to add and query after recovery
 	err = idx2.Add(context.Background(), "doc2", "func Query() {}", map[string]string{
-		"file_path": "db.go", "chunk_type": "function", "chunk_name": "Query",
+		KeyFilePath: "db.go", KeyChunkType: "function", KeyChunkName: "Query",
 	})
 	if err != nil {
 		t.Fatalf("Add() after recovery error: %v", err)
