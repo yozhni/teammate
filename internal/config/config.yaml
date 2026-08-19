@@ -42,6 +42,47 @@ llm:
   # Default: 45 seconds (allows time for cold model loading)
   chat_timeout: "45s"
 
+  # How long to keep the chat model resident in memory after a request.
+  # Fixes cold-start latency: first query loads the model (~30s), then
+  # follow-up queries reuse it while this window is active (warm, ~6-7s).
+  # Tradeoff: a ~4.7GB model stays resident for the window on 8GB RAM.
+  # Default: 30 minutes
+  keep_alive: "30m"
+
+  # Context window (num_ctx) sent with every chat/generate request.
+  # 0 = computed at startup from the machine's RAM and prefill throughput
+  # (see memory_mb / prefill_tok_per_sec below).
+  # An explicit value overrides the computation but never exceeds what the
+  # RAM fits — it is clamped down to the derived RAM ceiling if set higher.
+  # The qwen2.5-coder:7b Modelfile sets no num_ctx, so Ollama would use its
+  # 4096 server default and silently truncate prompts that exceed it.
+  # Default: 0 (compute)
+  num_ctx: 0
+
+  # Total physical RAM in MB used to derive the context budget and num_ctx.
+  # 0 = auto-detect from the OS (total memory, not transient free, so the
+  # budget is deterministic per machine). Override when other applications
+  # compete for memory on the same machine.
+  # Default: 0 (auto-detect)
+  memory_mb: 0
+
+  # Warm prompt-processing throughput (tokens/sec) used to bound prefill
+  # latency: a larger context is pointless if prefill takes minutes.
+  # Measured on the reference 8GB M1: 208-224 tok/s (qwen2.5-coder:7b).
+  # Set per machine: CPU-only machines are slower, GPUs much faster.
+  # Default: 220
+  prefill_tok_per_sec: 220
+
+  # Target upper bound on prefill time per request, in seconds.
+  # Default: 40
+  max_prefill_secs: 40
+
+  # Maximum output tokens per chat/generate request (sent as num_predict).
+  # Bounds generation time on slow machines: at ~10 tok/s, 600 tokens take
+  # ~60s of generation. 0 = no cap (model stops on its own; can take minutes).
+  # Default: 600
+  max_output_tokens: 600
+
   # Number of chunks to embed per request.
   # Smaller = safer against timeouts, larger = fewer requests.
   # Default: 32 chunks per batch
@@ -140,3 +181,12 @@ mcp:
   # Default transport type: "stdio" or "http".
   # Default: "stdio"
   transport: "stdio"
+
+latency:
+  # Budgets for the live latency test (tests/integration/latency_test.go).
+  # A warm query must load the resident model in under warm_load_budget
+  # (cold loads take ~18s, warm ~0.1s) and finish generation within
+  # eval_budget. Generation of ~100 tokens at measured 10-11 tok/s fits
+  # comfortably inside 10s; raise in config on slower hardware.
+  warm_load: "2s"
+  eval: "10s"

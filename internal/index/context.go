@@ -154,7 +154,12 @@ func truncateToBudget(chunks []Result, graph string, maxTokens int) []Result {
 	return chunks
 }
 
-// estimateTokens is a rough estimate: ~4 chars per token for English code.
-func estimateTokens(text string) int {
+// EstimateTokens is a rough estimate: ~4 chars per token for English code.
+func EstimateTokens(text string) int {
 	return len(text) / 4
+}
+
+// estimateTokens is kept for backward compatibility with internal callers.
+func estimateTokens(text string) int {
+	return EstimateTokens(text)
 }

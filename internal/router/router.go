@@ -14,6 +14,7 @@ import (
 	"github.com/yozhni/teammate/internal/config"
 	"github.com/yozhni/teammate/internal/index"
 	"github.com/yozhni/teammate/internal/llm"
+	"github.com/yozhni/teammate/internal/memory"
 )
 
 const defaultTopK = 8
@@ -27,11 +28,13 @@ type RouteResult struct {
 
 // Router routes user queries through context assembly and LLM inference.
 type Router struct {
-	client      llm.OllamaClient
-	loader      *llm.PromptLoader
-	builder     *index.ContextBuilder
-	model       string
-	maxFileSize int
+	client          llm.OllamaClient
+	loader          *llm.PromptLoader
+	builder         *index.ContextBuilder
+	model           string
+	maxFileSize     int
+	agentBudget     int
+	maxOutputTokens int
 }
 
 // CreateRouter creates a Router from config and a Searcher.
@@ -40,16 +43,44 @@ func CreateRouter(cfg *config.Config, searcher index.Searcher) *Router {
 	if err != nil {
 		timeout = 30 * time.Second
 	}
-	client := llm.CreateOllamaClient(cfg.LLM.ChatModel, cfg.LLM.OllamaURL, timeout)
+	client := llm.CreateOllamaClient(cfg.LLM.ChatModel, cfg.LLM.OllamaURL, timeout, cfg.LLM.KeepAlive, memory.NumCtxForConfig(cfg))
 	loader := llm.CreatePromptLoader(cfg.LLM.PromptDir)
 	builder := index.CreateContextBuilder(searcher)
 	return &Router{
-		client:      client,
-		loader:      loader,
-		builder:     builder,
-		model:       cfg.LLM.ChatModel,
-		maxFileSize: cfg.Parser.MaxFileSize,
+		client:          client,
+		loader:          loader,
+		builder:         builder,
+		model:           cfg.LLM.ChatModel,
+		maxFileSize:     cfg.Parser.MaxFileSize,
+		agentBudget:     deriveAgentBudget(cfg),
+		maxOutputTokens: cfg.LLM.MaxOutputTokens,
 	}
+}
+
+// chatOpts returns the options for a chat request, applying the configured
+// output-token cap (0 = no cap).
+func (r *Router) chatOpts() *llm.ChatOptions {
+	if r.maxOutputTokens <= 0 {
+		return nil
+	}
+	n := r.maxOutputTokens
+	return &llm.ChatOptions{NumPredict: &n}
+}
+
+// deriveAgentBudget computes the agent's context-history budget, clamped to
+// the effective num_ctx so no prompt can be silently truncated.
+func deriveAgentBudget(cfg *config.Config) int {
+	budget, err := memory.AgentBudget(cfg.LLM.NumCtx, memory.DefaultOutputHeadroom, memory.FromConfig(cfg))
+	if err != nil {
+		return memory.MinAgentBudget
+	}
+	if cfg.LLM.NumCtx > 0 && budget > cfg.LLM.NumCtx {
+		budget = cfg.LLM.NumCtx
+	}
+	if eff := memory.NumCtxForConfig(cfg); budget > eff {
+		budget = eff
+	}
+	return budget
 }
 
 // Route processes a user query through context assembly and LLM.
@@ -64,7 +95,7 @@ func (r *Router) Route(ctx context.Context, query string, promptName string) (*R
 		return nil, fmt.Errorf("build context: %w", err)
 	}
 
-	resp, err := r.client.Chat(ctx, ctxResult.Messages, nil)
+	resp, err := r.client.Chat(ctx, ctxResult.Messages, r.chatOpts())
 	if err != nil {
 		return nil, fmt.Errorf("llm chat: %w", err)
 	}
@@ -91,7 +122,7 @@ func (r *Router) RouteStream(ctx context.Context, query string, promptName strin
 	}
 
 	var fullResponse strings.Builder
-	err = r.client.ChatStream(ctx, ctxResult.Messages, nil, func(resp llm.ChatResponse) bool {
+	err = r.client.ChatStream(ctx, ctxResult.Messages, r.chatOpts(), func(resp llm.ChatResponse) bool {
 		fullResponse.WriteString(resp.Message.Content)
 		return onChunk(resp.Message.Content)
 	})
@@ -108,7 +139,8 @@ func (r *Router) RouteStream(ctx context.Context, query string, promptName strin
 
 // RouteAgent runs the multi-step agent to answer a query.
 func (r *Router) RouteAgent(ctx context.Context, query string) (*RouteResult, error) {
-	a := agent.CreateAgent(r.client, r.builder.Searcher(), r.maxFileSize)
+	a := agent.CreateAgent(r.client, r.builder.Searcher(), r.maxFileSize, r.agentBudget)
+	a.SetMaxOutputTokens(r.maxOutputTokens)
 	answer, err := a.Run(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("agent run: %w", err)

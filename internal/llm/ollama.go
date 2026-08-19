@@ -25,6 +25,7 @@ type ChatResponse struct {
 	Done         bool
 	DoneReason   string
 	TotalDur     int64
+	LoadDuration int64
 	EvalCount    int
 	EvalDuration int64
 }
@@ -44,6 +45,7 @@ type GenerateResponse struct {
 	Response     string
 	Done         bool
 	TotalDur     int64
+	LoadDuration int64
 	EvalCount    int
 	EvalDuration int64
 }

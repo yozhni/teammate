@@ -23,25 +23,44 @@ type Tool interface {
 
 // Agent chains LLM calls with tool execution in a ReAct loop.
 type Agent struct {
-	client   llm.OllamaClient
-	searcher index.Searcher
-	tools    []Tool
-	maxSteps int
+	client          llm.OllamaClient
+	searcher        index.Searcher
+	tools           []Tool
+	maxSteps        int
+	contextBudget   int
+	maxOutputTokens int
 }
 
 // CreateAgent creates an Agent with the given LLM client and searcher.
-func CreateAgent(client llm.OllamaClient, searcher index.Searcher, maxFileSize int) *Agent {
+// contextBudget bounds the accumulated message history sent to the LLM,
+// derived from the machine's RAM and prefill throughput (internal/memory).
+func CreateAgent(client llm.OllamaClient, searcher index.Searcher, maxFileSize int, contextBudget int) *Agent {
 	return &Agent{
-		client:   client,
-		searcher: searcher,
-		tools:    CreateDefaultTools(searcher, maxFileSize),
-		maxSteps: defaultMaxSteps,
+		client:        client,
+		searcher:      searcher,
+		tools:         CreateDefaultTools(searcher, maxFileSize),
+		maxSteps:      defaultMaxSteps,
+		contextBudget: contextBudget,
 	}
 }
 
 // SetMaxSteps overrides the default maximum number of reasoning steps.
 func (a *Agent) SetMaxSteps(n int) {
 	a.maxSteps = n
+}
+
+// SetMaxOutputTokens caps the tokens each LLM step may produce; 0 = no cap.
+func (a *Agent) SetMaxOutputTokens(n int) {
+	a.maxOutputTokens = n
+}
+
+// chatOpts returns the options for a step, applying the output-token cap.
+func (a *Agent) chatOpts() *llm.ChatOptions {
+	if a.maxOutputTokens <= 0 {
+		return nil
+	}
+	n := a.maxOutputTokens
+	return &llm.ChatOptions{NumPredict: &n}
 }
 
 // Run executes the agent loop until the LLM produces an answer or max steps is reached.
@@ -52,7 +71,9 @@ func (a *Agent) Run(ctx context.Context, query string) (string, error) {
 	}
 
 	for step := 0; step < a.maxSteps; step++ {
-		resp, err := a.client.Chat(ctx, messages, nil)
+		messages = a.trimHistory(messages)
+
+		resp, err := a.client.Chat(ctx, messages, a.chatOpts())
 		if err != nil {
 			return "", fmt.Errorf("llm call at step %d: %w", step, err)
 		}
@@ -151,4 +172,35 @@ func extractAnswer(content string) string {
 		return ""
 	}
 	return strings.TrimSpace(content[start+len("<answer>") : end])
+}
+
+// trimHistory drops oldest assistant/user tool-result pairs until the total
+// message history fits the agent's context budget. The system prompt
+// (index 0) and the user query (index 1) are always preserved. Pairs are
+// removed in order, so the most recent reasoning context survives.
+func (a *Agent) trimHistory(msgs []types.Message) []types.Message {
+	if len(msgs) <= 2 {
+		return msgs
+	}
+
+	total := estimateMessageTokens(msgs)
+	if total <= a.contextBudget {
+		return msgs
+	}
+
+	keep := 2
+	for total > a.contextBudget && keep+1 < len(msgs) {
+		total -= estimateMessageTokens(msgs[keep : keep+2])
+		keep += 2
+	}
+	return msgs[:keep]
+}
+
+// estimateMessageTokens sums the estimated token count of each message.
+func estimateMessageTokens(msgs []types.Message) int {
+	total := 0
+	for _, m := range msgs {
+		total += index.EstimateTokens(m.Content)
+	}
+	return total
 }

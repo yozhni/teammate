@@ -750,6 +750,7 @@ indexing:
   - SQL queries inside Go code — not extracted. Consider scanning for `db.Query`, `db.Exec` patterns to link Go code to DB tables
   - Terraform (`.tf`), Kubernetes manifests — not supported. Low priority but useful for infra-heavy projects
   - Migration files (`migrations/*.sql`) — collected as generic SQL but no migration-specific ordering/versioning
+- [ ] **Test case: transitive dependency chain on a real repo** — use https://github.com/yozhni/ct-test-automation (Playwright + ReportPortal test automation, ~5 source files + deps). Verified gap (Aug 2026): `package.json` IS indexed (produces `doc_dependency` chunks), but `package-lock.json` is NOT collected, so the transitive dep `brace-expansion` (chain `@reportportal/client-javascript → glob → minimatch@^5.0.1 → brace-expansion@2.0.1`, confirmed in the repo's package-lock.json) is unfindable — `teammate search "brace-expansion"` returns 0 hits. Reproduce: `git clone` the repo, run index, then search for the transitive dep name. Acceptance: after adding lockfile collection, the search must return the pinned transitive dep with resolved version, and a query about the known brace-expansion ReDoS/CVE must surface the full chain
 - [ ] Add non-relational DB support:
   - MongoDB: collect `schema`/collection definitions from Mongoose models, Prisma schemas, or JSON schema files
   - Redis: collect config files, key pattern documentation
@@ -776,6 +777,129 @@ indexing:
 - [ ] Fallback model: if primary model fails or RAM is low, retry with `qwen2.5-coder:1.5b`
 
 **Deliverable:** Production-quality LLM integration with accurate tokenization, conversation support, and graceful model fallback
+
+#### Week 11.5: LLM Latency — Warm Start & Prefill Bottleneck ✅ INVESTIGATION COMPLETE, PLAN APPROVED
+
+**Problem:** `teammate query`, agent, and MCP calls face cold-start timeouts (~30s) and concurrent-call failures on 8GB M1. Goal: reduce latency without degrading code answer quality. Model stays `qwen2.5-coder:7b`.
+
+**Phase 0 measurement — true cold boot (fresh daemon, no model loaded):**
+- Real teammate context is ~972 prompt tokens (NOT synthetic 6k): 8 chunks, `MaxContextTokens=24000` cap (context.go:13), real search ~1k tokens
+- True cold boot: `load 18.6s + prefill 9.3s + gen 2.0s = 30.0s wall`
+- Warm runs: `wall 6.7s / 6.3s`, load ~0.1s, prefill 208-224 tok/s, gen 10-11 tok/s
+- Earlier synthetic 6k test showed 74.9s prefill (2048 tok) — misleading; measured prefill speed varies 189/72/50 tok/s from memory pressure/thermal variance on 8GB M1
+
+**Ollama measurement protocol:** macOS Ollama.app auto-restarts `ollama serve` after kill; must `pkill -9 -f "Ollama.app"` then `nohup ollama serve` fresh for a true cold boot.
+
+**Investigation: when does prefill become the bottleneck?**
+
+Prefill time scales linearly with input tokens. It only becomes the bottleneck when context grows beyond current ~1k tokens:
+
+1. **Agent path is UNBOUNDED — the real risk.** The single-turn query is safe: `truncateToBudget` (context.go:56) caps at `MaxContextTokens=24000`. But the **agent** (`teammate query --agent`) grows the `messages` slice every tool step (agent.go:76-77), appending full assistant output + tool result each iteration, up to `defaultMaxSteps=10`. Each `search` tool returns selected results as 300-char snippets, and the accumulated history is never budgeted. Worst case: 10 steps × growing history → 10-20k+ input tokens → **100-200s prefill** on M1.
+2. **top-k override.** Query defaults to 8 (`--top-k`), but the search tool default is 5-10 and nothing enforces a per-search token cap inside the agent's tool layer.
+3. **Doc chunks.** With `collect_docs: true`, search mixes `.md`/spec chunks; a doc-heavy project inflates context per search call.
+4. **Near-window context.** `MaxContextTokens=24000` is generous — 24k tokens of prefill at 100-224 tok/s = **110-240s just prefill** if ever reached.
+
+**Measured impact (from Phase 0):**
+
+| Input | Warm prefill |
+|-------|--------------|
+| ~1k tokens (current typical) | 4-9s ✅ fine |
+| ~5k tokens | ~25-50s ⚠️ noticeable |
+| 24k tokens (MaxContextTokens) | ~110-240s ❌ unusable |
+
+**Decision — what to do:**
+- **Warm start fix = Ollama `keep_alive`.** Confirmed by data as the real fix: cold load 18.6s → warm query 6-7s. Model stays loaded in daemon; no goroutines needed.
+- **Bottleneck prevention = budget the agent's accumulated context.** Single-turn is already capped at 24k; the **agent** is the gap — it has no token budget per step or cap on accumulated history. Unexploited today, but a guaranteed latency cliff on `--agent` over a real repo.
+- **`chat_timeout` already changed `30s` → `45s`** (committed): comment "Default: 45 seconds (allows time for cold model loading)". No further timeout changes without approval.
+
+**Full implementation plan (approved, in order):**
+
+### 1. Warm start — Ollama `keep_alive` (MAIN FIX)
+
+Goal: keep `qwen2.5-coder:7b` loaded in the daemon so follow-up queries skip the 18.6s cold load. First query per 30m window still pays ~30s cold; subsequent queries are ~6-7s warm.
+
+**1.1 Config — single source of truth (`internal/config/config.yaml` + `config.go`):**
+- Add `keep_alive: "30m"` under `llm:` in the embedded `config.yaml`, with a comment explaining the 30m tradeoff (model stays ~4.7GB in RAM; frees after idle window)
+- Add `KeepAlive string` field to `LLMConfig` (config.go:83) with doc comment; YAML tag `yaml:"keep_alive"`
+- No new timeout values — only `chat_timeout: "45s"` already committed
+
+**1.2 Custom HTTP client (`internal/llm/ollama_custom.go`):**
+- Add `KeepAlive *string` (`json:"keep_alive,omitempty"`) to `chatRequest` (line 36) — top-level field, NOT inside `options` (Ollama expects it top-level in the request body)
+- Thread keepalive into the request body in both `Chat()` and `ChatStream()` by copying the client's stored keepalive string when non-empty; skip `omitempty` when empty so default stays server-side
+
+**1.3 SDK variant (`internal/llm/ollama.go` SDK tag + `templates/ollama_sdk.go.txt`):**
+- Build the keep-alive value into the stored field and set `api.ChatRequest.KeepAlive` in both `Chat()` and `ChatStream()` (template file too, keep both in sync)
+
+**1.4 `CreateOllamaClient` signature change (`ollama_custom.go:26`):**
+- Change to `CreateOllamaClient(model, baseURL string, timeout time.Duration, keepAlive string) OllamaClient`
+- Same signature in the SDK variant (`templates/ollama_sdk.go.txt:21`) so build tags stay swap-compatible
+
+**1.5 Update call sites:**
+- `internal/router/router.go:43` → pass `cfg.LLM.KeepAlive`
+- `cmd/teammate/check.go:91` → pass `cfg.LLM.KeepAlive`
+- `internal/index/indexer.go:54` → pass empty string (embedding model needn't stay resident; keep behavior unchanged)
+- `internal/llm/ollama_custom_test.go` — all 14 fixture calls → pass a test keepalive (e.g. `"30m"`) and add one assertion that the JSON body contains `"keep_alive":"30m"` and `"keep_alive"` is absent when empty (table-driven: with/without)
+
+**1.6 Verification:**
+- Cold boot per protocol (see below) → first query ~30s
+- Immediate second query → ~6-7s, `done_reason`: no `load` bump
+- After >30m idle, query returns to cold cost
+
+### 2. Avoiding bottleneck — Agent context budget (bottleneck prevention)
+
+Goal: bound agent input so prefill stays in the "fine" range. Prefill scales linearly with input tokens (measured: ~1k→4-9s, ~5k→25-50s, 24k→110-240s).
+
+**2.1 Token estimator — shared, single source of truth — DONE:**
+- `index.EstimateTokens` is exported from `internal/index/context.go`; `internal/agent` imports it and sums per-message in `estimateMessageTokens` (agent.go:185) — no duplicate estimator
+
+**2.2 Dynamic context budget — derived from RAM + prefill, not constants — DONE:**
+- The original hardcoded `maxAgentContextTokens = 8000` and `num_ctx = 8192` were both sized for an 8GB M1 and are now **derived at startup** in the new package `internal/memory`:
+  - `MaxNumCtx(cfg)` — RAM ceiling: `(RAM − modelBytes − 1GiB OS reserve) / KVBytesPerToken(≈56KB)`; capped at model max 32768; errors if the model doesn't fit
+  - `PrefillNumCtx(cfg)` — latency ceiling: `prefill_tok_per_sec × max_prefill_secs` (defaults 220 × 40 = 8800), so prefill worst-case stays sub-40s
+  - `EffectiveNumCtx(cfg)` — `min` of both (RAM alone does NOT constrain a 7B model on 8GB → would yield 32768 → 150s prefill; the prefill ceiling is the binding one on low-RAM laptops)
+  - `AgentBudget(numCtx, outputHeadroom, cfg)` — `numCtx − DefaultOutputHeadroom(2048)`, floored at 512
+  - Deterministic `TotalBytes()` from `github.com/mackerelio/go-osstat` (mac/linux/windows); **not** available/free memory, which measured 0.98 GiB on the M1 while the 4.7GB model was resident (a loaded model would falsely "not fit")
+- Config (`internal/config/config.yaml`): `num_ctx: 0` = compute at startup; `memory_mb: 0` = auto-detect total RAM (set it to reserve headroom for co-tenant apps); `prefill_tok_per_sec: 220`; `max_prefill_secs: 40`. Any explicit `num_ctx > 0` wins and the agent budget is clamped to it
+- Wiring: `router.go` and `cmd/teammate/check.go` resolve once via the shared `memory.NumCtxForConfig(cfg)` (explicit num_ctx respected but clamped to the RAM ceiling) → `CreateOllamaClient(..., numCtx)` and `CreateAgent(..., agentBudget)`; `indexer.go` uses `0` (embeddings don't need context)
+- On this 8GB M1: num_ctx 8800, agent budget 6752
+- Trim mechanism unchanged: `(a *Agent) trimHistory(msgs)` is a method using `a.contextBudget`; greedily drops oldest `assistant`+`user` (tool-result) pairs from the front, never touching `messages[0]` (system) and `messages[1]` (query); called before each `Chat()` in the loop (agent.go:59)
+
+**2.3 Cap per-search and per-call tool size (`internal/agent/tools.go`):**
+- SearchTool: already truncates snippets to 300 chars; clamp `params.TopK` to a max (e.g. 8) so no single call can return 10×300 chars unboundedly
+- ReadFileTool: bound the returned window to a max line count per call (e.g. cap `end-start` at ~400 lines) so `read_file` can't blow the whole budget in one step
+- Keeps `defaultMaxSteps=10`; the cap handles the accumulation, not the step count
+
+**2.4 Tests (table-driven) — DONE:**
+- `internal/memory/budget_test.go`: `MaxNumCtx` over 4/8/16/32GB × model sizes (capping at 32768, error when model exceeds RAM+reserve), `PrefillNumCtx` (220×40→8800, cap/floor), `EffectiveNumCtx` (8GB → 8800 prefill-bound), `AgentBudget` (8800−2048=6752, floor)
+- `internal/agent/agent_test.go`: uses explicit `testBudget` (const 8000) so trimming is deterministic regardless of machine; asserts history stays ≤ budget across N tool steps; `trimHistory` cases: over-budget input, system+query preserved, oldest pairs dropped first, under-budget unchanged
+- `internal/llm/ollama_custom_test.go`: asserts `num_ctx` on the wire (8192) and absent when client numCtx is 0; config tests pin defaults `num_ctx: 0 / memory_mb: 0 / prefill 220 / max_prefill 40`
+
+**2.5 Verification — DONE:**
+- `go build ./...`, `go vet ./...`, `golangci-lint run` clean; `go test -count=1 ./...` all packages pass
+- Live warm-latency test (`tests/integration/latency_test.go`, gated): warm load ≈ 190ms, priming ≈ 20 tok/s
+- Eval suite unchanged in scope — trimming still loses only oldest tool results the model already consumed
+
+### 3. Other changes from Phases 1 & 1b (supporting work)
+
+**3.1 `chat_timeout` 30s → 45s — DONE (committed):**
+- config.yaml:43 comment updated; nothing more to do. No further timeout changes without approval.
+
+**3.2 Keep-alive value choice (documented rationale):**
+- `30m`: long enough to serve back-to-back queries and MCP sessions; short enough that a 4.7GB model isn't resident forever on 8GB RAM
+- Revisit only with measured evidence, not assumption
+
+**3.3 Measurement protocol — codify for repeatability:**
+- macOS Ollama.app auto-restarts `ollama serve` after kill; true cold boot requires: `pkill -9 -f "Ollama.app"` then `nohup ollama serve` freshly
+- Record load/prefill/gen breakdown from `total_duration`/`load_duration`/`eval_duration` fields on the chat response
+- Use for 1.6 verification and for any future claim about latency
+
+**3.4 Keep build-tag parity:**
+- Any change to `CreateOllamaClient` in `ollama_custom.go` must be mirrored in `templates/ollama_sdk.go.txt` (SDK tag) and both compiled paths must satisfy the same `OllamaClient` interface — verify with `go build -tags ollama_sdk`
+- Keep `templates/ollama_sdk_test.go.txt` in sync if touching the SDK test structs
+
+**3.5 Commit hygiene:**
+- One commit per fix track (keep_alive; agent budget) — not mixed
+- Before commit: `make commit-check` (vet, build, golangci-lint, tests, bench)
 
 ---
 

@@ -12,6 +12,11 @@ import (
 	"github.com/yozhni/teammate/internal/index"
 )
 
+// maxReadFileWindow caps the number of lines a single read_file call returns.
+// A 200-line read is ~2.5k tokens: large enough to be useful, small enough that
+// one call cannot consume the whole agent context budget.
+const maxReadFileWindow = 200
+
 // CreateDefaultTools returns the standard set of tools available to the agent.
 func CreateDefaultTools(searcher index.Searcher, maxFileSize int) []Tool {
 	return []Tool{
@@ -31,7 +36,7 @@ func (t *SearchTool) Name() string { return "search" }
 
 // Description returns the tool description.
 func (t *SearchTool) Description() string {
-	return "Search indexed code by natural language query. Args: {\"query\": \"...\", \"top_k\": 10}"
+	return "Search indexed code by natural language query. Args: {\"query\": \"...\", \"top_k\": 8}"
 }
 
 // Execute runs the search and returns formatted results.
@@ -45,6 +50,9 @@ func (t *SearchTool) Execute(ctx context.Context, args json.RawMessage) (string,
 	}
 	if params.TopK == 0 {
 		params.TopK = 5
+	}
+	if params.TopK > 8 {
+		params.TopK = 8
 	}
 
 	results, err := t.searcher.Search(ctx, params.Query, params.TopK)
@@ -230,6 +238,9 @@ func (t *ReadFileTool) Execute(_ context.Context, args json.RawMessage) (string,
 	}
 	if params.StartLine > len(lines) {
 		return "", fmt.Errorf("start_line %d exceeds file length %d", params.StartLine, len(lines))
+	}
+	if params.EndLine-params.StartLine > maxReadFileWindow {
+		params.EndLine = params.StartLine + maxReadFileWindow
 	}
 
 	selected := lines[params.StartLine-1 : params.EndLine]

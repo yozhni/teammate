@@ -51,7 +51,7 @@ func CreateIndexer(cfg *config.Config) (*Indexer, error) {
 	if err != nil || timeout == 0 {
 		timeout = 5 * time.Minute
 	}
-	client := llm.CreateOllamaClient(cfg.LLM.Model, cfg.LLM.OllamaURL, timeout)
+	client := llm.CreateOllamaClient(cfg.LLM.Model, cfg.LLM.OllamaURL, timeout, "", 0)
 	parserCfg := &parser.Config{
 		MaxFileSize:     cfg.Parser.MaxFileSize,
 		MaxCacheEntries: cfg.Parser.MaxCacheEntries,

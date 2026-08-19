@@ -11,33 +11,47 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yozhni/teammate/internal/types"
 )
 
 type ollamaClient struct {
-	model      string
-	baseURL    string
-	httpClient *http.Client
+	model        string
+	baseURL      string
+	keepAlive    string
+	numCtx       int
+	timeout      time.Duration
+	httpClient   *http.Client // total deadline for non-streaming ops
+	streamClient *http.Client // no total deadline; idle timeout per chunk
 }
 
 // CreateOllamaClient creates a custom HTTP client for Ollama.
-func CreateOllamaClient(model, baseURL string, timeout time.Duration) OllamaClient {
+// keepAlive keeps the model resident (e.g. "30m"); empty uses the server default.
+// numCtx is sent as options.num_ctx on chat/generate; 0 omits it.
+// timeout bounds non-streaming requests from start to finish and also sets the
+// idle window for streaming requests (fail when no chunk arrives for this long).
+func CreateOllamaClient(model, baseURL string, timeout time.Duration, keepAlive string, numCtx int) OllamaClient {
 	return &ollamaClient{
-		model:   model,
-		baseURL: baseURL,
+		model:     model,
+		baseURL:   baseURL,
+		keepAlive: keepAlive,
+		numCtx:    numCtx,
+		timeout:   timeout,
 		httpClient: &http.Client{
 			Timeout: timeout,
 		},
+		streamClient: &http.Client{},
 	}
 }
 
 type chatRequest struct {
-	Model    string          `json:"model"`
-	Messages []types.Message `json:"messages"`
-	Stream   bool            `json:"stream"`
-	Options  *chatOpts       `json:"options,omitempty"`
+	Model     string          `json:"model"`
+	Messages  []types.Message `json:"messages"`
+	Stream    bool            `json:"stream"`
+	KeepAlive *string         `json:"keep_alive,omitempty"`
+	Options   *chatOpts       `json:"options,omitempty"`
 }
 
 type chatOpts struct {
@@ -45,6 +59,7 @@ type chatOpts struct {
 	TopP        *float64 `json:"top_p,omitempty"`
 	TopK        *int     `json:"top_k,omitempty"`
 	NumPredict  *int     `json:"num_predict,omitempty"`
+	NumCtx      *int     `json:"num_ctx,omitempty"`
 	Stop        []string `json:"stop,omitempty"`
 }
 
@@ -53,6 +68,7 @@ type chatResponse struct {
 	Done         bool          `json:"done"`
 	DoneReason   string        `json:"done_reason,omitempty"`
 	TotalDur     int64         `json:"total_duration,omitempty"`
+	LoadDuration int64         `json:"load_duration,omitempty"`
 	EvalCount    int           `json:"eval_count,omitempty"`
 	EvalDuration int64         `json:"eval_duration,omitempty"`
 	Error        string        `json:"error,omitempty"`
@@ -60,10 +76,11 @@ type chatResponse struct {
 
 func (c *ollamaClient) Chat(ctx context.Context, messages []types.Message, opts *ChatOptions) (*ChatResponse, error) {
 	reqBody := chatRequest{
-		Model:    c.model,
-		Messages: messages,
-		Stream:   false,
-		Options:  convertChatOpts(opts),
+		Model:     c.model,
+		Messages:  messages,
+		Stream:    false,
+		KeepAlive: keepAlivePtr(c.keepAlive),
+		Options:   c.buildChatOpts(opts),
 	}
 	body, err := json.Marshal(reqBody)
 	if err != nil {
@@ -105,6 +122,7 @@ func (c *ollamaClient) Chat(ctx context.Context, messages []types.Message, opts 
 		Done:         chatResp.Done,
 		DoneReason:   chatResp.DoneReason,
 		TotalDur:     chatResp.TotalDur,
+		LoadDuration: chatResp.LoadDuration,
 		EvalCount:    chatResp.EvalCount,
 		EvalDuration: chatResp.EvalDuration,
 	}, nil
@@ -112,10 +130,11 @@ func (c *ollamaClient) Chat(ctx context.Context, messages []types.Message, opts 
 
 func (c *ollamaClient) ChatStream(ctx context.Context, messages []types.Message, opts *ChatOptions, onChunk func(ChatResponse) bool) error {
 	reqBody := chatRequest{
-		Model:    c.model,
-		Messages: messages,
-		Stream:   true,
-		Options:  convertChatOpts(opts),
+		Model:     c.model,
+		Messages:  messages,
+		Stream:    true,
+		KeepAlive: keepAlivePtr(c.keepAlive),
+		Options:   c.buildChatOpts(opts),
 	}
 	body, err := json.Marshal(reqBody)
 	if err != nil {
@@ -128,7 +147,7 @@ func (c *ollamaClient) ChatStream(ctx context.Context, messages []types.Message,
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.streamClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("connect to ollama: %w (is Ollama running?)", err)
 	}
@@ -138,7 +157,9 @@ func (c *ollamaClient) ChatStream(ctx context.Context, messages []types.Message,
 		return err
 	}
 
-	return scanSSELines(resp.Body, func(line string) error {
+	idle := newIdleTimeoutReader(resp.Body, c.timeout)
+	defer idle.stop()
+	if err := scanSSELines(idle, func(line string) error {
 		var chunk chatResponse
 		if err := json.Unmarshal([]byte(line), &chunk); err != nil {
 			return fmt.Errorf("unmarshal chunk: %w", err)
@@ -152,6 +173,7 @@ func (c *ollamaClient) ChatStream(ctx context.Context, messages []types.Message,
 				Done:         chunk.Done,
 				DoneReason:   chunk.DoneReason,
 				TotalDur:     chunk.TotalDur,
+				LoadDuration: chunk.LoadDuration,
 				EvalCount:    chunk.EvalCount,
 				EvalDuration: chunk.EvalDuration,
 			})
@@ -160,7 +182,10 @@ func (c *ollamaClient) ChatStream(ctx context.Context, messages []types.Message,
 			return io.EOF
 		}
 		return nil
-	})
+	}); err != nil {
+		return idle.wrapErr(err)
+	}
+	return nil
 }
 
 func checkStatusError(resp *http.Response) error {
@@ -194,12 +219,72 @@ func scanSSELines(r io.Reader, handle func(string) error) error {
 	return scanner.Err()
 }
 
+// idleTimeoutReader wraps a streaming body so a Read that blocks longer than
+// timeout aborts: a 45s total deadline kills a slow-but-generating model, but
+// failing only when no bytes arrive for the window keeps progress alive while
+// still bounding a stalled connection. Each successful read refreshes the timer.
+type idleTimeoutReader struct {
+	r       io.Reader
+	timeout time.Duration
+	timer   *time.Timer
+	once    sync.Once
+	err     error
+}
+
+// newIdleTimeoutReader wraps r and aborts reads that idle longer than timeout.
+func newIdleTimeoutReader(r io.Reader, timeout time.Duration) *idleTimeoutReader {
+	t := &idleTimeoutReader{r: r, timeout: timeout}
+	t.timer = time.AfterFunc(timeout, t.stall)
+	return t
+}
+
+// stall fires when no data has arrived for the idle window: it records the
+// error and unblocks a pending Read by closing the underlying body.
+func (t *idleTimeoutReader) stall() {
+	t.once.Do(func() {
+		t.err = fmt.Errorf("no response from ollama within %s (connection stalled)", t.timeout)
+		if c, ok := t.r.(io.Closer); ok {
+			_ = c.Close()
+		}
+	})
+}
+
+// Read returns the underlying bytes, refreshing the idle timer on progress and
+// aborting once the idle window has elapsed.
+func (t *idleTimeoutReader) Read(p []byte) (int, error) {
+	if t.err != nil {
+		return 0, t.err
+	}
+	t.timer.Reset(t.timeout)
+	n, err := t.r.Read(p)
+	if t.err != nil {
+		return n, t.err
+	}
+	if n > 0 {
+		t.timer.Reset(t.timeout)
+	}
+	return n, err
+}
+
+// stop halts the idle timer so a finished stream does not abort late.
+func (t *idleTimeoutReader) stop() { t.timer.Stop() }
+
+// wrapErr surfaces the stall error over the raw scanner error from the closed
+// connection, so callers see why the stream ended instead of a low-level net error.
+func (t *idleTimeoutReader) wrapErr(err error) error {
+	if t.err != nil {
+		return t.err
+	}
+	return err
+}
+
 type generateRequest struct {
-	Model   string        `json:"model"`
-	Prompt  string        `json:"prompt"`
-	Stream  bool          `json:"stream"`
-	System  string        `json:"system,omitempty"`
-	Options *generateOpts `json:"options,omitempty"`
+	Model     string        `json:"model"`
+	Prompt    string        `json:"prompt"`
+	Stream    bool          `json:"stream"`
+	System    string        `json:"system,omitempty"`
+	KeepAlive *string       `json:"keep_alive,omitempty"`
+	Options   *generateOpts `json:"options,omitempty"`
 }
 
 type generateOpts struct {
@@ -207,6 +292,7 @@ type generateOpts struct {
 	TopP        *float64 `json:"top_p,omitempty"`
 	TopK        *int     `json:"top_k,omitempty"`
 	NumPredict  *int     `json:"num_predict,omitempty"`
+	NumCtx      *int     `json:"num_ctx,omitempty"`
 	Stop        []string `json:"stop,omitempty"`
 }
 
@@ -214,6 +300,7 @@ type generateResponse struct {
 	Response     string `json:"response"`
 	Done         bool   `json:"done"`
 	TotalDur     int64  `json:"total_duration,omitempty"`
+	LoadDuration int64  `json:"load_duration,omitempty"`
 	EvalCount    int    `json:"eval_count,omitempty"`
 	EvalDuration int64  `json:"eval_duration,omitempty"`
 	Error        string `json:"error,omitempty"`
@@ -221,14 +308,15 @@ type generateResponse struct {
 
 func (c *ollamaClient) Generate(ctx context.Context, prompt string, opts *GenerateOptions) (*GenerateResponse, error) {
 	reqBody := generateRequest{
-		Model:  c.model,
-		Prompt: prompt,
-		Stream: false,
+		Model:     c.model,
+		Prompt:    prompt,
+		Stream:    false,
+		KeepAlive: keepAlivePtr(c.keepAlive),
 	}
 	if opts != nil {
 		reqBody.System = opts.System
-		reqBody.Options = convertGenerateOpts(opts)
 	}
+	reqBody.Options = c.buildGenerateOpts(opts)
 
 	body, err := json.Marshal(reqBody)
 	if err != nil {
@@ -269,6 +357,7 @@ func (c *ollamaClient) Generate(ctx context.Context, prompt string, opts *Genera
 		Response:     genResp.Response,
 		Done:         genResp.Done,
 		TotalDur:     genResp.TotalDur,
+		LoadDuration: genResp.LoadDuration,
 		EvalCount:    genResp.EvalCount,
 		EvalDuration: genResp.EvalDuration,
 	}, nil
@@ -367,7 +456,7 @@ func (c *ollamaClient) Pull(ctx context.Context, model string) error {
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.streamClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("connect to ollama: %w (is Ollama running?)", err)
 	}
@@ -377,7 +466,9 @@ func (c *ollamaClient) Pull(ctx context.Context, model string) error {
 		return err
 	}
 
-	return scanSSELines(resp.Body, func(line string) error {
+	idle := newIdleTimeoutReader(resp.Body, c.timeout)
+	defer idle.stop()
+	if err := scanSSELines(idle, func(line string) error {
 		var progress progressResponse
 		if err := json.Unmarshal([]byte(line), &progress); err != nil {
 			return fmt.Errorf("unmarshal progress: %w", err)
@@ -386,7 +477,10 @@ func (c *ollamaClient) Pull(ctx context.Context, model string) error {
 			return fmt.Errorf("pull error: %s", progress.Error)
 		}
 		return nil
-	})
+	}); err != nil {
+		return idle.wrapErr(err)
+	}
+	return nil
 }
 
 type listResponse struct {
@@ -531,28 +625,52 @@ func (c *ollamaClient) Delete(ctx context.Context, model string) error {
 	return checkStatusError(resp)
 }
 
-func convertChatOpts(opts *ChatOptions) *chatOpts {
-	if opts == nil {
+func (c *ollamaClient) buildChatOpts(opts *ChatOptions) *chatOpts {
+	if c.numCtx == 0 && opts == nil {
 		return nil
 	}
-	return &chatOpts{
-		Temperature: opts.Temperature,
-		TopP:        opts.TopP,
-		TopK:        opts.TopK,
-		NumPredict:  opts.NumPredict,
-		Stop:        opts.Stop,
+	o := &chatOpts{NumCtx: numCtxPtr(c.numCtx)}
+	if opts == nil {
+		return o
 	}
+	o.Temperature = opts.Temperature
+	o.TopP = opts.TopP
+	o.TopK = opts.TopK
+	o.NumPredict = opts.NumPredict
+	o.Stop = opts.Stop
+	return o
 }
 
-func convertGenerateOpts(opts *GenerateOptions) *generateOpts {
-	if opts == nil {
+func (c *ollamaClient) buildGenerateOpts(opts *GenerateOptions) *generateOpts {
+	if c.numCtx == 0 && opts == nil {
 		return nil
 	}
-	return &generateOpts{
-		Temperature: opts.Temperature,
-		TopP:        opts.TopP,
-		TopK:        opts.TopK,
-		NumPredict:  opts.NumPredict,
-		Stop:        opts.Stop,
+	o := &generateOpts{NumCtx: numCtxPtr(c.numCtx)}
+	if opts == nil {
+		return o
 	}
+	o.Temperature = opts.Temperature
+	o.TopP = opts.TopP
+	o.TopK = opts.TopK
+	o.NumPredict = opts.NumPredict
+	o.Stop = opts.Stop
+	return o
+}
+
+// keepAlivePtr returns a pointer to the keep-alive string, or nil if empty.
+// nil omits the field (omitempty), leaving Ollama's server default in effect.
+func keepAlivePtr(keepAlive string) *string {
+	if keepAlive == "" {
+		return nil
+	}
+	return &keepAlive
+}
+
+// numCtxPtr returns a pointer to the context window, or nil if unset (0).
+// nil omits options.num_ctx, leaving Ollama's server default in effect.
+func numCtxPtr(numCtx int) *int {
+	if numCtx == 0 {
+		return nil
+	}
+	return &numCtx
 }

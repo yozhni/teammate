@@ -30,6 +30,21 @@ type Config struct {
 	Ranking  RankingConfig  `yaml:"ranking"`
 	Parser   ParserConfig   `yaml:"parser"`
 	MCP      MCPConfig      `yaml:"mcp"`
+	Latency  LatencyConfig  `yaml:"latency"`
+}
+
+// LatencyConfig holds budgets for the live latency test
+// (tests/integration/latency_test.go). Not used by production code paths.
+type LatencyConfig struct {
+	// WarmLoad is the maximum model load time for a warm (resident) query.
+	// Format: Go duration string (e.g. "2s").
+	// Default: "2s"
+	WarmLoad string `yaml:"warm_load"`
+
+	// Eval is the maximum generation (inference) time for a short warm query.
+	// Format: Go duration string (e.g. "10s").
+	// Default: "10s"
+	Eval string `yaml:"eval"`
 }
 
 // MCPConfig controls MCP server behavior.
@@ -106,6 +121,40 @@ type LLMConfig struct {
 	// ChatTimeout is the timeout for chat requests (e.g., "30s", "1m", "2m").
 	// Default: "30s"
 	ChatTimeout string `yaml:"chat_timeout"`
+
+	// KeepAlive keeps the chat model resident in memory after a request.
+	// Format: Go duration string (e.g. "30m"). Empty = Ollama server default.
+	// Fixes cold-start latency: the first query pays the load cost, follow-ups
+	// within the window reuse the loaded model.
+	KeepAlive string `yaml:"keep_alive"`
+
+	// NumCtx is the context window (num_ctx) sent with every chat/generate
+	// request. 0 derives the window from the machine at startup (RAM ceiling
+	// and prefill-throughput ceiling via internal/memory). An explicit value
+	// overrides the derivation and is clamped to what the RAM can fit.
+	// Default: 0 (compute)
+	NumCtx int `yaml:"num_ctx"`
+
+	// MemoryMB is the total physical RAM in MB used to derive the context
+	// budget and num_ctx. 0 = auto-detect from the OS. Override when other
+	// applications compete for memory.
+	// Default: 0 (auto-detect)
+	MemoryMB int `yaml:"memory_mb"`
+
+	// PrefillTokensPerSec is the warm prompt-processing throughput (tok/s)
+	// used to bound prefill latency: a larger context is pointless if prefill
+	// takes minutes. Measured 208-224 on the reference 8GB M1.
+	// Default: 220
+	PrefillTokensPerSec int `yaml:"prefill_tok_per_sec"`
+
+	// MaxPrefillSeconds bounds prefill time per request in seconds.
+	// Default: 40
+	MaxPrefillSeconds int `yaml:"max_prefill_secs"`
+
+	// MaxOutputTokens caps the tokens a chat/generate request may produce
+	// (sent as num_predict). Bound generation time on slow machines; 0 = no cap.
+	// Default: 600
+	MaxOutputTokens int `yaml:"max_output_tokens"`
 
 	// EmbedBatchSize is the number of chunks to embed per request.
 	// Smaller = safer against timeouts, larger = fewer requests.

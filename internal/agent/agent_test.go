@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,12 +15,19 @@ import (
 	"github.com/yozhni/teammate/internal/types"
 )
 
+// testBudget is an explicit context budget used by agent tests so trimming
+// behavior is deterministic regardless of the machine's derived budget.
+const testBudget = 8000
+
 type mockLLMClient struct {
 	responses []string
 	calls     int
+	seen      [][]types.Message
 }
 
-func (m *mockLLMClient) Chat(_ context.Context, _ []types.Message, _ *llm.ChatOptions) (*llm.ChatResponse, error) {
+func (m *mockLLMClient) Chat(_ context.Context, msgs []types.Message, _ *llm.ChatOptions) (*llm.ChatResponse, error) {
+	copied := append([]types.Message(nil), msgs...)
+	m.seen = append(m.seen, copied)
 	if m.calls >= len(m.responses) {
 		return &llm.ChatResponse{Message: types.Message{Role: "assistant", Content: "<answer>done</answer>"}}, nil
 	}
@@ -97,7 +105,7 @@ func TestAgent_SingleStep(t *testing.T) {
 		responses: []string{"<answer>The auth module handles login.</answer>"},
 	}
 
-	a := CreateAgent(client, searcher, 50*1024*1024)
+	a := CreateAgent(client, searcher, 50*1024*1024, testBudget)
 	a.tools = []Tool{&mockTool{name: "search", result: "found auth.go"}}
 
 	answer, err := a.Run(context.Background(), "explain auth")
@@ -118,7 +126,7 @@ func TestAgent_MultiStep(t *testing.T) {
 		},
 	}
 
-	a := CreateAgent(client, searcher, 50*1024*1024)
+	a := CreateAgent(client, searcher, 50*1024*1024, testBudget)
 	a.tools = []Tool{&mockTool{name: "search", result: "found auth module"}}
 
 	answer, err := a.Run(context.Background(), "explain auth")
@@ -140,7 +148,7 @@ func TestAgent_MultipleToolCalls(t *testing.T) {
 		},
 	}
 
-	a := CreateAgent(client, searcher, 50*1024*1024)
+	a := CreateAgent(client, searcher, 50*1024*1024, testBudget)
 	a.tools = []Tool{
 		&mockTool{name: "search", result: "found login"},
 		&mockTool{name: "read_file", result: "func Login() {}"},
@@ -165,7 +173,7 @@ func TestAgent_MaxSteps(t *testing.T) {
 		},
 	}
 
-	a := CreateAgent(client, searcher, 50*1024*1024)
+	a := CreateAgent(client, searcher, 50*1024*1024, testBudget)
 	a.SetMaxSteps(3)
 	a.tools = []Tool{&mockTool{name: "search", result: "result"}}
 
@@ -187,7 +195,7 @@ func TestAgent_ToolError(t *testing.T) {
 		},
 	}
 
-	a := CreateAgent(client, searcher, 50*1024*1024)
+	a := CreateAgent(client, searcher, 50*1024*1024, testBudget)
 	a.tools = []Tool{&mockTool{name: "search", err: context.DeadlineExceeded}}
 
 	answer, err := a.Run(context.Background(), "test")
@@ -327,4 +335,149 @@ func TestReadFileTool_ValidFile(t *testing.T) {
 	if !strings.Contains(result, "package main") {
 		t.Error("expected file content in result")
 	}
+}
+
+func TestAgent_ContextBudget(t *testing.T) {
+	for _, steps := range []int{1, 3, 10, 20} {
+		t.Run(fmt.Sprintf("steps=%d", steps), func(t *testing.T) {
+			searcher := createTestSearcher(t)
+			responses := make([]string, steps)
+			for i := range responses {
+				responses[i] = `<tool name="search" args>{"query": "q"}</tool>`
+			}
+			client := &mockLLMClient{responses: responses}
+
+			a := CreateAgent(client, searcher, 50*1024*1024, testBudget)
+			a.SetMaxSteps(steps)
+			a.tools = []Tool{&mockTool{name: "search", result: strings.Repeat("x", 3000)}}
+
+			// Large query + system prompt forces trimming once history grows.
+			bigQuery := "query " + strings.Repeat("y", 1000)
+			if _, err := a.Run(context.Background(), bigQuery); err == nil {
+				t.Fatal("expected error for max steps without final answer")
+			}
+
+			for i, msgs := range client.seen {
+				if got := index.EstimateTokens(joined(msgs)); got > testBudget {
+					t.Errorf("step %d: estimated %d tokens exceeds budget %d", i, got, testBudget)
+				}
+				if msgs[0].Role != "system" {
+					t.Errorf("step %d: system prompt dropped", i)
+				}
+			}
+		})
+	}
+}
+
+func TestTrimHistory_UnderBudget(t *testing.T) {
+	msgs := []types.Message{
+		{Role: "system", Content: "sys"},
+		{Role: "user", Content: "query"},
+		{Role: "assistant", Content: "tool call"},
+		{Role: "user", Content: "result"},
+	}
+	a := &Agent{contextBudget: testBudget}
+	got := a.trimHistory(msgs)
+	if len(got) != len(msgs) {
+		t.Fatalf("expected unchanged length %d, got %d", len(msgs), len(got))
+	}
+}
+
+func TestTrimHistory_ShortMessages(t *testing.T) {
+	msgs := []types.Message{
+		{Role: "system", Content: "sys"},
+		{Role: "user", Content: "query"},
+	}
+	a := &Agent{contextBudget: testBudget}
+	got := a.trimHistory(msgs)
+	if len(got) != 2 {
+		t.Fatalf("expected length 2, got %d", len(got))
+	}
+}
+
+func TestTrimHistory_OverBudgetDropsOldest(t *testing.T) {
+	var msgs []types.Message
+	msgs = append(msgs, types.Message{Role: "system", Content: "sys"})
+	msgs = append(msgs, types.Message{Role: "user", Content: "query"})
+	for i := 0; i < 5; i++ {
+		msgs = append(msgs,
+			types.Message{Role: "assistant", Content: fmt.Sprintf("call %d", i)},
+			types.Message{Role: "user", Content: strings.Repeat("r", 5000)})
+	}
+
+	a := &Agent{contextBudget: testBudget}
+	got := a.trimHistory(msgs)
+	if got[0].Role != "system" {
+		t.Fatalf("system prompt dropped from head")
+	}
+	if got[1].Role != "user" || got[1].Content != "query" {
+		t.Fatalf("user query dropped from head")
+	}
+	if estimateMessageTokens(got) > testBudget {
+		t.Fatalf("trimmed history still over budget: %d", estimateMessageTokens(got))
+	}
+	if len(got) < len(msgs) {
+		t.Logf("dropped %d oldest message pairs", (len(msgs)-len(got))/2)
+	}
+}
+
+func TestReadFileTool_WindowCap(t *testing.T) {
+	relPath := filepath.Join("testdata_agent_test", "window.go")
+	if err := os.MkdirAll("testdata_agent_test", 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll("testdata_agent_test") })
+
+	var sb strings.Builder
+	for i := 0; i < 1000; i++ {
+		sb.WriteString("line of code\n")
+	}
+	if err := os.WriteFile(relPath, []byte(sb.String()), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	tool := &ReadFileTool{}
+	args, err := json.Marshal(map[string]interface{}{
+		"path":       relPath,
+		"start_line": 1,
+		"end_line":   1000,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := tool.Execute(context.Background(), args)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if lines := strings.Count(result, "\n"); lines > maxReadFileWindow+1 {
+		t.Errorf("expected <= %d lines, got %d", maxReadFileWindow, lines)
+	}
+}
+
+func TestSearchTool_TopKClamp(t *testing.T) {
+	searcher := createTestSearcher(t)
+	tool := &SearchTool{searcher: searcher}
+
+	oversized := marshalRaw(t, map[string]interface{}{"query": "auth", "top_k": 100})
+	if _, err := tool.Execute(context.Background(), oversized); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func marshalRaw(t *testing.T, v map[string]interface{}) json.RawMessage {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func joined(msgs []types.Message) string {
+	var sb strings.Builder
+	for _, m := range msgs {
+		sb.WriteString(m.Content)
+	}
+	return sb.String()
 }

@@ -13,31 +13,38 @@ import (
 )
 
 type sdkClient struct {
-	sdk   *api.Client
-	model string
+	sdk       *api.Client
+	model     string
+	keepAlive string
+	numCtx    int
 }
 
 // CreateOllamaClient creates a client using the official Ollama SDK.
-func CreateOllamaClient(model, baseURL string, timeout time.Duration) OllamaClient {
+// keepAlive keeps the model resident (e.g. "30m"); empty uses the server default.
+// numCtx is sent as options.num_ctx on chat/generate; 0 omits it.
+func CreateOllamaClient(model, baseURL string, timeout time.Duration, keepAlive string, numCtx int) OllamaClient {
 	u, err := url.Parse(baseURL)
 	if err != nil {
 		u = &url.URL{Host: "127.0.0.1:11434", Scheme: "http"}
 	}
 	client := api.NewClient(u, &http.Client{Timeout: timeout})
 	return &sdkClient{
-		sdk:   client,
-		model: model,
+		sdk:       client,
+		model:     model,
+		keepAlive: keepAlive,
+		numCtx:    numCtx,
 	}
 }
 
 func (c *sdkClient) Chat(ctx context.Context, messages []Message, opts *ChatOptions) (*ChatResponse, error) {
 	req := &api.ChatRequest{
-		Model:    c.model,
-		Messages: convertToSDKMessages(messages),
-		Stream:   new(bool), // false
+		Model:     c.model,
+		Messages:  convertToSDKMessages(messages),
+		Stream:    new(bool), // false
+		KeepAlive: sdkKeepAlive(c.keepAlive),
 	}
-	if opts != nil {
-		req.Options = convertToSDKChatOptions(opts)
+	if o := c.convertToSDKChatOptions(opts); len(o) > 0 {
+		req.Options = o
 	}
 
 	var result *ChatResponse
@@ -50,6 +57,7 @@ func (c *sdkClient) Chat(ctx context.Context, messages []Message, opts *ChatOpti
 			Done:         resp.Done,
 			DoneReason:   resp.DoneReason,
 			TotalDur:     resp.TotalDuration.Nanoseconds(),
+			LoadDuration: resp.LoadDuration.Nanoseconds(),
 			EvalCount:    resp.EvalCount,
 			EvalDuration: resp.EvalDuration.Nanoseconds(),
 		}
@@ -63,11 +71,12 @@ func (c *sdkClient) Chat(ctx context.Context, messages []Message, opts *ChatOpti
 
 func (c *sdkClient) ChatStream(ctx context.Context, messages []Message, opts *ChatOptions, onChunk func(ChatResponse) bool) error {
 	req := &api.ChatRequest{
-		Model:    c.model,
-		Messages: convertToSDKMessages(messages),
+		Model:     c.model,
+		Messages:  convertToSDKMessages(messages),
+		KeepAlive: sdkKeepAlive(c.keepAlive),
 	}
-	if opts != nil {
-		req.Options = convertToSDKChatOptions(opts)
+	if o := c.convertToSDKChatOptions(opts); len(o) > 0 {
+		req.Options = o
 	}
 
 	return c.sdk.Chat(ctx, req, func(resp api.ChatResponse) error {
@@ -79,6 +88,7 @@ func (c *sdkClient) ChatStream(ctx context.Context, messages []Message, opts *Ch
 			Done:         resp.Done,
 			DoneReason:   resp.DoneReason,
 			TotalDur:     resp.TotalDuration.Nanoseconds(),
+			LoadDuration: resp.LoadDuration.Nanoseconds(),
 			EvalCount:    resp.EvalCount,
 			EvalDuration: resp.EvalDuration.Nanoseconds(),
 		}
@@ -92,13 +102,16 @@ func (c *sdkClient) ChatStream(ctx context.Context, messages []Message, opts *Ch
 func (c *sdkClient) Generate(ctx context.Context, prompt string, opts *GenerateOptions) (*GenerateResponse, error) {
 	stream := false
 	req := &api.GenerateRequest{
-		Model:  c.model,
-		Prompt: prompt,
-		Stream: &stream,
+		Model:     c.model,
+		Prompt:    prompt,
+		Stream:    &stream,
+		KeepAlive: sdkKeepAlive(c.keepAlive),
 	}
 	if opts != nil {
 		req.System = opts.System
-		req.Options = convertToSDKGenerateOptions(opts)
+	}
+	if o := c.convertToSDKGenerateOptions(opts); len(o) > 0 {
+		req.Options = o
 	}
 
 	var result *GenerateResponse
@@ -107,6 +120,7 @@ func (c *sdkClient) Generate(ctx context.Context, prompt string, opts *GenerateO
 			Response:     resp.Response,
 			Done:         resp.Done,
 			TotalDur:     resp.TotalDuration.Nanoseconds(),
+			LoadDuration: resp.LoadDuration.Nanoseconds(),
 			EvalCount:    resp.EvalCount,
 			EvalDuration: resp.EvalDuration.Nanoseconds(),
 		}
@@ -116,6 +130,19 @@ func (c *sdkClient) Generate(ctx context.Context, prompt string, opts *GenerateO
 		return nil, fmt.Errorf("ollama generate: %w", err)
 	}
 	return result, nil
+}
+
+// sdkKeepAlive parses a Go duration string into the SDK Duration type.
+// Invalid or empty values return nil, leaving the server default in effect.
+func sdkKeepAlive(keepAlive string) *api.Duration {
+	if keepAlive == "" {
+		return nil
+	}
+	d, err := time.ParseDuration(keepAlive)
+	if err != nil {
+		return nil
+	}
+	return &api.Duration{Duration: d}
 }
 
 func (c *sdkClient) Embed(ctx context.Context, texts []string) ([][]float32, error) {
@@ -195,11 +222,14 @@ func convertToSDKMessages(messages []Message) []api.Message {
 	return sdkMessages
 }
 
-func convertToSDKChatOptions(opts *ChatOptions) map[string]any {
-	if opts == nil {
-		return nil
-	}
+func (c *sdkClient) convertToSDKChatOptions(opts *ChatOptions) map[string]any {
 	result := make(map[string]any)
+	if c.numCtx > 0 {
+		result["num_ctx"] = c.numCtx
+	}
+	if opts == nil {
+		return result
+	}
 	if opts.Temperature != nil {
 		result["temperature"] = *opts.Temperature
 	}
@@ -218,11 +248,14 @@ func convertToSDKChatOptions(opts *ChatOptions) map[string]any {
 	return result
 }
 
-func convertToSDKGenerateOptions(opts *GenerateOptions) map[string]any {
-	if opts == nil {
-		return nil
-	}
+func (c *sdkClient) convertToSDKGenerateOptions(opts *GenerateOptions) map[string]any {
 	result := make(map[string]any)
+	if c.numCtx > 0 {
+		result["num_ctx"] = c.numCtx
+	}
+	if opts == nil {
+		return result
+	}
 	if opts.Temperature != nil {
 		result["temperature"] = *opts.Temperature
 	}

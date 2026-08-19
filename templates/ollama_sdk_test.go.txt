@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/yozhni/teammate/internal/config"
+	"github.com/yozhni/teammate/internal/memory"
 	"github.com/yozhni/teammate/tests/testhelper"
 )
 
@@ -22,8 +23,9 @@ func TestSDKClient_Chat(t *testing.T) {
 	testhelper.StartOllama(t)
 	cfg := config.DefaultConfig()
 	testhelper.EnsureModel(t, cfg.LLM.ChatModel)
+	numCtx := memory.NumCtxForConfig(cfg)
 
-	client := CreateOllamaClient(cfg.LLM.ChatModel, cfg.LLM.OllamaURL, 120*time.Second)
+	client := CreateOllamaClient(cfg.LLM.ChatModel, cfg.LLM.OllamaURL, 120*time.Second, cfg.LLM.KeepAlive, numCtx)
 	resp, err := client.Chat(context.Background(), []Message{
 		{Role: "user", Content: "Say hello"},
 	}, nil)
@@ -41,7 +43,7 @@ func TestSDKClient_Embed(t *testing.T) {
 	cfg := config.DefaultConfig()
 	testhelper.EnsureModel(t, cfg.LLM.Model)
 
-	client := CreateOllamaClient(cfg.LLM.Model, cfg.LLM.OllamaURL, 60*time.Second)
+	client := CreateOllamaClient(cfg.LLM.Model, cfg.LLM.OllamaURL, 60*time.Second, "", 0)
 	embeddings, err := client.Embed(context.Background(), []string{"hello", "world"})
 	if err != nil {
 		t.Fatalf("Embed() error: %v", err)
@@ -56,7 +58,7 @@ func TestSDKClient_List(t *testing.T) {
 	testhelper.StartOllama(t)
 	cfg := config.DefaultConfig()
 
-	client := CreateOllamaClient(cfg.LLM.Model, cfg.LLM.OllamaURL, 30*time.Second)
+	client := CreateOllamaClient(cfg.LLM.Model, cfg.LLM.OllamaURL, 30*time.Second, "", 0)
 	models, err := client.List(context.Background())
 	if err != nil {
 		t.Fatalf("List() error: %v", err)

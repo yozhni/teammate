@@ -43,18 +43,21 @@ func createQueryCmd() *cobra.Command {
 
 			r := router.CreateRouter(cfg, idx)
 
+			fmt.Fprintln(os.Stderr, "Response:")
 			var result *router.RouteResult
 			if useAgent {
 				result, err = r.RouteAgent(cmd.Context(), question)
 			} else {
-				result, err = r.Route(cmd.Context(), question, prompt)
+				result, err = r.RouteStream(cmd.Context(), question, prompt, func(s string) bool {
+					fmt.Print(s)
+					return true
+				})
 			}
 			if err != nil {
 				return fmt.Errorf("query failed: %w", err)
 			}
 
-			fmt.Fprintln(os.Stderr, "Response:")
-			fmt.Println(result.Response)
+			fmt.Println()
 
 			if result.TokensUsed > 0 {
 				fmt.Fprintf(os.Stderr, "\nTokens used: %d\n", result.TokensUsed)

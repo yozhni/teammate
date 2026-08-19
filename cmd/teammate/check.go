@@ -11,6 +11,7 @@ import (
 	"github.com/yozhni/teammate/internal/config"
 	"github.com/yozhni/teammate/internal/index"
 	"github.com/yozhni/teammate/internal/llm"
+	"github.com/yozhni/teammate/internal/memory"
 	"github.com/yozhni/teammate/internal/types"
 )
 
@@ -88,7 +89,7 @@ func createLLMCaller(cfg *config.Config) index.LLMCaller {
 	if err != nil {
 		timeout = 30 * time.Second
 	}
-	client := llm.CreateOllamaClient(cfg.LLM.ChatModel, cfg.LLM.OllamaURL, timeout)
+	client := llm.CreateOllamaClient(cfg.LLM.ChatModel, cfg.LLM.OllamaURL, timeout, cfg.LLM.KeepAlive, memory.NumCtxForConfig(cfg))
 	return &llmCallerAdapter{client: client}
 }
 

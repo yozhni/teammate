@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -26,9 +27,11 @@ func TestCustomClient_Chat(t *testing.T) {
 		}
 
 		var req struct {
-			Model    string    `json:"model"`
-			Messages []Message `json:"messages"`
-			Stream   bool      `json:"stream"`
+			Model     string    `json:"model"`
+			Messages  []Message `json:"messages"`
+			Stream    bool      `json:"stream"`
+			KeepAlive *string   `json:"keep_alive"`
+			Options   *chatOpts `json:"options"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			t.Fatalf("decode request: %v", err)
@@ -38,6 +41,62 @@ func TestCustomClient_Chat(t *testing.T) {
 		}
 		if req.Stream {
 			t.Error("expected stream=false")
+		}
+		if req.KeepAlive == nil || *req.KeepAlive != "30m" {
+			t.Errorf("expected keep_alive=30m, got %v", req.KeepAlive)
+		}
+		if req.Options == nil || req.Options.NumCtx == nil || *req.Options.NumCtx != 8192 {
+			t.Errorf("expected options.num_ctx=8192, got %+v", req)
+		}
+
+		resp := chatResponse{
+			Message:      Message{Role: "assistant", Content: "Hello!"},
+			Done:         true,
+			TotalDur:     2500000000,
+			LoadDuration: 100000000,
+			EvalCount:    12,
+			EvalDuration: 150000000,
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(resp) //nolint:errcheck // best-effort test handler
+	}))
+	defer server.Close()
+
+	client := CreateOllamaClient("test-model", server.URL, 5*time.Second, "30m", 8192)
+	resp, err := client.Chat(context.Background(), []Message{
+		{Role: "user", Content: "Hi"},
+	}, nil)
+	if err != nil {
+		t.Fatalf("Chat() error: %v", err)
+	}
+	if resp.Message.Content != "Hello!" {
+		t.Errorf("unexpected content: %s", resp.Message.Content)
+	}
+	if resp.TotalDur != 2500000000 {
+		t.Errorf("expected TotalDur 2500000000, got %d", resp.TotalDur)
+	}
+	if resp.LoadDuration != 100000000 {
+		t.Errorf("expected LoadDuration 100000000, got %d", resp.LoadDuration)
+	}
+	if resp.EvalCount != 12 {
+		t.Errorf("expected EvalCount 12, got %d", resp.EvalCount)
+	}
+	if resp.EvalDuration != 150000000 {
+		t.Errorf("expected EvalDuration 150000000, got %d", resp.EvalDuration)
+	}
+}
+
+// TestCustomClient_KeepAliveEmpty verifies keep_alive is omitted when not configured.
+func TestCustomClient_KeepAliveEmpty(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			KeepAlive *string `json:"keep_alive"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		if req.KeepAlive != nil {
+			t.Errorf("expected keep_alive omitted, got %q", *req.KeepAlive)
 		}
 
 		resp := chatResponse{
@@ -49,15 +108,41 @@ func TestCustomClient_Chat(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := CreateOllamaClient("test-model", server.URL, 5*time.Second)
-	resp, err := client.Chat(context.Background(), []Message{
+	client := CreateOllamaClient("test-model", server.URL, 5*time.Second, "", 0)
+	if _, err := client.Chat(context.Background(), []Message{
 		{Role: "user", Content: "Hi"},
-	}, nil)
-	if err != nil {
+	}, nil); err != nil {
 		t.Fatalf("Chat() error: %v", err)
 	}
-	if resp.Message.Content != "Hello!" {
-		t.Errorf("unexpected content: %s", resp.Message.Content)
+}
+
+// TestCustomClient_NumCtxEmpty verifies options.num_ctx is omitted when unset.
+func TestCustomClient_NumCtxEmpty(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Options *chatOpts `json:"options"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		if req.Options != nil {
+			t.Errorf("expected options omitted, got %+v", req.Options)
+		}
+
+		resp := chatResponse{
+			Message: Message{Role: "assistant", Content: "Hello!"},
+			Done:    true,
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(resp) //nolint:errcheck // best-effort test handler
+	}))
+	defer server.Close()
+
+	client := CreateOllamaClient("test-model", server.URL, 5*time.Second, "", 0)
+	if _, err := client.Chat(context.Background(), []Message{
+		{Role: "user", Content: "Hi"},
+	}, nil); err != nil {
+		t.Fatalf("Chat() error: %v", err)
 	}
 }
 
@@ -70,6 +155,20 @@ func TestCustomClient_ChatStream(t *testing.T) {
 			t.Fatal("response writer does not support flushing")
 		}
 
+		var req struct {
+			KeepAlive *string   `json:"keep_alive"`
+			Options   *chatOpts `json:"options"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		if req.KeepAlive == nil || *req.KeepAlive != "30m" {
+			t.Errorf("expected keep_alive=30m, got %v", req.KeepAlive)
+		}
+		if req.Options == nil || req.Options.NumCtx == nil || *req.Options.NumCtx != 8192 {
+			t.Errorf("expected options.num_ctx=8192, got %+v", req.Options)
+		}
+
 		chunks := []string{"Hello", " ", "World"}
 		for _, chunk := range chunks {
 			resp := chatResponse{
@@ -80,18 +179,26 @@ func TestCustomClient_ChatStream(t *testing.T) {
 			flusher.Flush()
 		}
 
-		final := chatResponse{Done: true}
+		final := chatResponse{
+			Done:         true,
+			TotalDur:     2100000000,
+			LoadDuration: 50000000,
+			EvalCount:    6,
+			EvalDuration: 600000000,
+		}
 		json.NewEncoder(w).Encode(final) //nolint:errcheck // best-effort test handler
 		flusher.Flush()
 	}))
 	defer server.Close()
 
-	client := CreateOllamaClient("test-model", server.URL, 5*time.Second)
+	client := CreateOllamaClient("test-model", server.URL, 5*time.Second, "30m", 8192)
 	var collected string
+	var last ChatResponse
 	err := client.ChatStream(context.Background(), []Message{
 		{Role: "user", Content: "Hi"},
 	}, nil, func(chunk ChatResponse) bool {
 		collected += chunk.Message.Content
+		last = chunk
 		return true
 	})
 	if err != nil {
@@ -99,6 +206,12 @@ func TestCustomClient_ChatStream(t *testing.T) {
 	}
 	if collected != "Hello World" {
 		t.Errorf("expected %q, got %q", "Hello World", collected)
+	}
+	if last.LoadDuration != 50000000 {
+		t.Errorf("expected last LoadDuration 50000000, got %d", last.LoadDuration)
+	}
+	if last.TotalDur != 2100000000 {
+		t.Errorf("expected last TotalDur 2100000000, got %d", last.TotalDur)
 	}
 }
 
@@ -132,7 +245,7 @@ func TestCustomClient_Embed(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := CreateOllamaClient("test-model", server.URL, 5*time.Second)
+	client := CreateOllamaClient("test-model", server.URL, 5*time.Second, "30m", 0)
 	embeddings, err := client.Embed(context.Background(), []string{"hello", "world"})
 	if err != nil {
 		t.Fatalf("Embed() error: %v", err)
@@ -147,7 +260,7 @@ func TestCustomClient_Embed(t *testing.T) {
 
 // TestCustomClient_ConnectionError verifies the custom client returns an error when Ollama is unreachable.
 func TestCustomClient_ConnectionError(t *testing.T) {
-	client := CreateOllamaClient("test-model", "http://localhost:19999", 5*time.Second)
+	client := CreateOllamaClient("test-model", "http://localhost:19999", 5*time.Second, "30m", 0)
 	_, err := client.Chat(context.Background(), []Message{
 		{Role: "user", Content: "Hi"},
 	}, nil)
@@ -158,13 +271,41 @@ func TestCustomClient_ConnectionError(t *testing.T) {
 
 // TestCustomClient_EmbedEmpty verifies the custom client returns nil for empty input.
 func TestCustomClient_EmbedEmpty(t *testing.T) {
-	client := CreateOllamaClient("test-model", "http://localhost:11434", 5*time.Second)
+	client := CreateOllamaClient("test-model", "http://localhost:11434", 5*time.Second, "30m", 0)
 	embeddings, err := client.Embed(context.Background(), []string{})
 	if err != nil {
 		t.Fatalf("Embed() error: %v", err)
 	}
 	if embeddings != nil {
 		t.Errorf("expected nil for empty input, got %v", embeddings)
+	}
+}
+
+// TestNumCtxPtr verifies numCtxPtr returns nil for 0 and a pointer otherwise.
+func TestNumCtxPtr(t *testing.T) {
+	tests := []struct {
+		name    string
+		in      int
+		wantNil bool
+		wantVal int
+	}{
+		{name: "zero omitted", in: 0, wantNil: true},
+		{name: "positive pointer", in: 8192, wantNil: false, wantVal: 8192},
+		{name: "small positive", in: 256, wantNil: false, wantVal: 256},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := numCtxPtr(tt.in)
+			if tt.wantNil {
+				if got != nil {
+					t.Errorf("expected nil, got %d", *got)
+				}
+				return
+			}
+			if got == nil || *got != tt.wantVal {
+				t.Errorf("expected %d, got %v", tt.wantVal, got)
+			}
+		})
 	}
 }
 
@@ -183,9 +324,11 @@ func TestCustomClient_Generate(t *testing.T) {
 		}
 
 		var req struct {
-			Model  string `json:"model"`
-			Prompt string `json:"prompt"`
-			Stream bool   `json:"stream"`
+			Model     string        `json:"model"`
+			Prompt    string        `json:"prompt"`
+			Stream    bool          `json:"stream"`
+			KeepAlive *string       `json:"keep_alive"`
+			Options   *generateOpts `json:"options"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			t.Fatalf("decode request: %v", err)
@@ -196,23 +339,45 @@ func TestCustomClient_Generate(t *testing.T) {
 		if req.Stream {
 			t.Error("expected stream=false")
 		}
+		if req.KeepAlive == nil || *req.KeepAlive != "30m" {
+			t.Errorf("expected keep_alive=30m, got %v", req.KeepAlive)
+		}
+		if req.Options == nil || req.Options.NumCtx == nil || *req.Options.NumCtx != 8192 {
+			t.Errorf("expected options.num_ctx=8192, got %+v", req.Options)
+		}
 
 		resp := generateResponse{
-			Response: "Test response",
-			Done:     true,
+			Response:     "Test response",
+			Done:         true,
+			TotalDur:     2200000000,
+			LoadDuration: 80000000,
+			EvalCount:    9,
+			EvalDuration: 900000000,
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(resp) //nolint:errcheck // best-effort test handler
 	}))
 	defer server.Close()
 
-	client := CreateOllamaClient("test-model", server.URL, 5*time.Second)
+	client := CreateOllamaClient("test-model", server.URL, 5*time.Second, "30m", 8192)
 	resp, err := client.Generate(context.Background(), "Test prompt", nil)
 	if err != nil {
 		t.Fatalf("Generate() error: %v", err)
 	}
 	if resp.Response != "Test response" {
 		t.Errorf("unexpected response: %s", resp.Response)
+	}
+	if resp.TotalDur != 2200000000 {
+		t.Errorf("expected TotalDur 2200000000, got %d", resp.TotalDur)
+	}
+	if resp.LoadDuration != 80000000 {
+		t.Errorf("expected LoadDuration 80000000, got %d", resp.LoadDuration)
+	}
+	if resp.EvalCount != 9 {
+		t.Errorf("expected EvalCount 9, got %d", resp.EvalCount)
+	}
+	if resp.EvalDuration != 900000000 {
+		t.Errorf("expected EvalDuration 900000000, got %d", resp.EvalDuration)
 	}
 }
 
@@ -241,7 +406,7 @@ func TestCustomClient_List(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := CreateOllamaClient("test-model", server.URL, 5*time.Second)
+	client := CreateOllamaClient("test-model", server.URL, 5*time.Second, "30m", 0)
 	models, err := client.List(context.Background())
 	if err != nil {
 		t.Fatalf("List() error: %v", err)
@@ -266,7 +431,7 @@ func TestCustomClient_Pull(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := CreateOllamaClient("test-model", server.URL, 5*time.Second)
+	client := CreateOllamaClient("test-model", server.URL, 5*time.Second, "30m", 0)
 	err := client.Pull(context.Background(), "test-model")
 	if err != nil {
 		t.Fatalf("Pull() error: %v", err)
@@ -290,7 +455,7 @@ func TestCustomClient_Show(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := CreateOllamaClient("test-model", server.URL, 5*time.Second)
+	client := CreateOllamaClient("test-model", server.URL, 5*time.Second, "30m", 0)
 	info, err := client.Show(context.Background(), "test-model")
 	if err != nil {
 		t.Fatalf("Show() error: %v", err)
@@ -318,7 +483,7 @@ func TestCustomClient_Delete(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := CreateOllamaClient("test-model", server.URL, 5*time.Second)
+	client := CreateOllamaClient("test-model", server.URL, 5*time.Second, "30m", 0)
 	err := client.Delete(context.Background(), "test-model")
 	if err != nil {
 		t.Fatalf("Delete() error: %v", err)
@@ -332,7 +497,7 @@ func TestCustomClient_Chat_HTTPError(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := CreateOllamaClient("test-model", server.URL, 5*time.Second)
+	client := CreateOllamaClient("test-model", server.URL, 5*time.Second, "30m", 0)
 	_, err := client.Chat(context.Background(), []Message{
 		{Role: "user", Content: "Hi"},
 	}, nil)
@@ -348,7 +513,7 @@ func TestCustomClient_Embed_HTTPError(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := CreateOllamaClient("test-model", server.URL, 5*time.Second)
+	client := CreateOllamaClient("test-model", server.URL, 5*time.Second, "30m", 0)
 	_, err := client.Embed(context.Background(), []string{"hello"})
 	if err == nil {
 		t.Fatal("expected error for HTTP 500")
@@ -362,7 +527,7 @@ func TestCustomClient_List_HTTPError(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := CreateOllamaClient("test-model", server.URL, 5*time.Second)
+	client := CreateOllamaClient("test-model", server.URL, 5*time.Second, "30m", 0)
 	_, err := client.List(context.Background())
 	if err == nil {
 		t.Fatal("expected error for HTTP 500")
@@ -376,9 +541,86 @@ func TestCustomClient_Generate_HTTPError(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := CreateOllamaClient("test-model", server.URL, 5*time.Second)
+	client := CreateOllamaClient("test-model", server.URL, 5*time.Second, "30m", 0)
 	_, err := client.Generate(context.Background(), "prompt", nil)
 	if err == nil {
 		t.Fatal("expected error for HTTP 500")
+	}
+}
+
+// TestCustomClient_ChatStream_StallError verifies a stream that produces no
+// chunk for longer than the idle window aborts with the stall error instead of
+// blocking forever: the idle timeout must catch a hung server while a
+// slow-but-progressing stream (the real-world failure) stays alive.
+func TestCustomClient_ChatStream_StallError(t *testing.T) {
+	const idle = 200 * time.Millisecond
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		flusher, ok := w.(http.Flusher)
+		if !ok {
+			t.Fatal("response writer does not support flushing")
+		}
+
+		first := chatResponse{Message: Message{Role: "assistant", Content: "hi"}}
+		json.NewEncoder(w).Encode(first) //nolint:errcheck // best-effort test handler
+		flusher.Flush()
+
+		time.Sleep(5 * idle)
+		// The server never sends anything again, so the idle window must fire.
+	}))
+	defer server.Close()
+
+	client := CreateOllamaClient("test-model", server.URL, idle, "30m", 0)
+	err := client.ChatStream(context.Background(), []Message{
+		{Role: "user", Content: "Hi"},
+	}, nil, func(chunk ChatResponse) bool { return true })
+
+	if err == nil {
+		t.Fatal("expected stall error, got nil")
+	}
+	if !strings.Contains(err.Error(), "no response from ollama") {
+		t.Errorf("expected stall error mentioning idle timeout, got: %v", err)
+	}
+}
+
+// TestCustomClient_ChatStream_SlowProgress verifies a stream whose chunks are
+// spaced within the idle window survives: slow generation must NOT be killed by
+// the total-deadline bug.
+func TestCustomClient_ChatStream_SlowProgress(t *testing.T) {
+	const idle = 300 * time.Millisecond
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		flusher, ok := w.(http.Flusher)
+		if !ok {
+			t.Fatal("response writer does not support flushing")
+		}
+
+		for i := 0; i < 3; i++ {
+			resp := chatResponse{Message: Message{Role: "assistant", Content: "x"}}
+			json.NewEncoder(w).Encode(resp) //nolint:errcheck // best-effort test handler
+			flusher.Flush()
+			time.Sleep(idle / 2) // gap well below the idle window
+		}
+		final := chatResponse{Done: true}
+		json.NewEncoder(w).Encode(final) //nolint:errcheck // best-effort test handler
+		flusher.Flush()
+	}))
+	defer server.Close()
+
+	client := CreateOllamaClient("test-model", server.URL, idle, "30m", 0)
+	var collected string
+	err := client.ChatStream(context.Background(), []Message{
+		{Role: "user", Content: "Hi"},
+	}, nil, func(chunk ChatResponse) bool {
+		collected += chunk.Message.Content
+		return true
+	})
+	if err != nil {
+		t.Fatalf("ChatStream() with slow-but-progressing chunks failed: %v", err)
+	}
+	if collected != "xxx" {
+		t.Errorf("expected %q, got %q", "xxx", collected)
 	}
 }

@@ -23,8 +23,8 @@ go build -o /dev/null ./cmd/teammate
 echo "→ golangci-lint..."
 golangci-lint run
 
-# 4. Tests (full mode)
-echo "→ go test..."
-go test -count=1 ./...
+# 4. Tests (fast unit mode — no model pulls, no repo clones)
+echo "→ go test (fast unit)..."
+go test -count=1 ./internal/... ./tests/unit/
 
 echo "All checks passed."
