@@ -23,7 +23,12 @@ func (c *DependencyCollector) Name() string { return "deps" }
 
 // Extensions returns the file extensions handled by the dependency collector.
 func (c *DependencyCollector) Extensions() []string {
-	return []string{"go.mod", "package.json", "pom.xml", "Cargo.toml"}
+	return []string{
+		"go.mod", "package.json", "pom.xml", "Cargo.toml",
+		"package-lock.json", "npm-shrinkwrap.json",
+		"yarn.lock", "pnpm-lock.yaml", "poetry.lock",
+		"Pipfile.lock", "requirements.txt",
+	}
 }
 
 var (
@@ -34,20 +39,35 @@ var (
 
 // Collect extracts package names, versions, and dependencies from manifest files.
 func (c *DependencyCollector) Collect(path string, content []byte) ([]DocChunk, error) {
-	var chunks []DocChunk
-
-	switch {
-	case strings.HasSuffix(path, "go.mod"):
-		chunks = c.collectGoMod(path, content)
-	case strings.HasSuffix(path, "package.json"):
-		chunks = c.collectPackageJSON(path, content)
-	case strings.HasSuffix(path, "pom.xml"):
-		chunks = c.collectPomXML(path, content)
-	case strings.HasSuffix(path, "Cargo.toml"):
-		chunks = c.collectCargo(path, content)
+	base := path
+	if i := strings.LastIndex(path, "/"); i >= 0 {
+		base = path[i+1:]
 	}
 
-	return chunks, nil
+	switch base {
+	case "go.mod":
+		return c.collectGoMod(path, content), nil
+	case "package.json":
+		return c.collectPackageJSON(path, content), nil
+	case "pom.xml":
+		return c.collectPomXML(path, content), nil
+	case "Cargo.toml":
+		return c.collectCargo(path, content), nil
+	case "package-lock.json", "npm-shrinkwrap.json":
+		return c.collectPackageLock(path, content), nil
+	case "yarn.lock":
+		return c.collectYarnLock(path, content), nil
+	case "pnpm-lock.yaml":
+		return c.collectPnpmLock(path, content), nil
+	case "poetry.lock":
+		return c.collectPoetryLock(path, content), nil
+	case "Pipfile.lock":
+		return c.collectPipfileLock(path, content), nil
+	case "requirements.txt":
+		return c.collectRequirementsTxt(path, content), nil
+	}
+
+	return nil, nil
 }
 
 func (c *DependencyCollector) collectGoMod(path string, content []byte) []DocChunk {
@@ -300,4 +320,298 @@ func boolToString(b bool) string {
 		return "true"
 	}
 	return "false"
+}
+
+// collectPackageLock parses npm package-lock.json (v1, v2, v3).
+func (c *DependencyCollector) collectPackageLock(path string, content []byte) []DocChunk {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(content, &raw); err != nil {
+		return nil
+	}
+
+	if packagesRaw, ok := raw["packages"]; ok {
+		return c.parsePackageLockV2V3(path, packagesRaw)
+	}
+	if depsRaw, ok := raw["dependencies"]; ok {
+		return c.parsePackageLockV1(path, depsRaw)
+	}
+	return nil
+}
+
+func (c *DependencyCollector) parsePackageLockV2V3(path string, packagesRaw json.RawMessage) []DocChunk {
+	var packages map[string]map[string]string
+	if err := json.Unmarshal(packagesRaw, &packages); err != nil {
+		return nil
+	}
+
+	var chunks []DocChunk
+	for key, pkg := range packages {
+		if key == "" {
+			continue
+		}
+		name := strings.TrimPrefix(key, "node_modules/")
+		version := pkg["version"]
+		if name == "" || version == "" {
+			continue
+		}
+		chunks = append(chunks, DocChunk{
+			Source:    path,
+			ChunkType: chunkTypeDocDependency,
+			Name:      name,
+			Content:   name + " " + version,
+			LineStart: 1,
+			LineEnd:   1,
+			Metadata: map[string]string{
+				"dep_type": "npm_lock",
+				"version":  version,
+			},
+		})
+	}
+	return chunks
+}
+
+func (c *DependencyCollector) parsePackageLockV1(path string, depsRaw json.RawMessage) []DocChunk {
+	var deps map[string]map[string]interface{}
+	if err := json.Unmarshal(depsRaw, &deps); err != nil {
+		return nil
+	}
+
+	var chunks []DocChunk
+	for name, dep := range deps {
+		version, _ := dep["version"].(string)
+		if version == "" {
+			continue
+		}
+		chunks = append(chunks, DocChunk{
+			Source:    path,
+			ChunkType: chunkTypeDocDependency,
+			Name:      name,
+			Content:   name + " " + version,
+			LineStart: 1,
+			LineEnd:   1,
+			Metadata: map[string]string{
+				"dep_type": "npm_lock",
+				"version":  version,
+			},
+		})
+	}
+	return chunks
+}
+
+var yarnLockEntry = regexp.MustCompile(`(?m)^"?([a-zA-Z0-9._/-]+)@[^:]+:\s*\n\s+version\s+"([^"]+)"`)
+
+func (c *DependencyCollector) collectYarnLock(path string, content []byte) []DocChunk {
+	var chunks []DocChunk
+	seen := make(map[string]bool)
+
+	for _, match := range yarnLockEntry.FindAllStringSubmatch(string(content), -1) {
+		name := match[1]
+		version := match[2]
+		if name == "" || version == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		chunks = append(chunks, DocChunk{
+			Source:    path,
+			ChunkType: chunkTypeDocDependency,
+			Name:      name,
+			Content:   name + " " + version,
+			LineStart: 1,
+			LineEnd:   1,
+			Metadata: map[string]string{
+				"dep_type": "yarn_lock",
+				"version":  version,
+			},
+		})
+	}
+	return chunks
+}
+
+var pnpmPkgVersion = regexp.MustCompile(`^\s+(/[^@]+)@[^:]+:\s*$`)
+var pnpmVersion = regexp.MustCompile(`^\s+version:\s+(.+)$`)
+
+func (c *DependencyCollector) collectPnpmLock(path string, content []byte) []DocChunk {
+	lines := strings.Split(string(content), "\n")
+	seen := make(map[string]bool)
+
+	chunks := c.parsePnpmFormat1(path, lines, seen)
+	if len(chunks) > 0 {
+		return chunks
+	}
+	return c.parsePnpmFormat2(path, lines, seen)
+}
+
+func (c *DependencyCollector) parsePnpmFormat1(path string, lines []string, seen map[string]bool) []DocChunk {
+	var chunks []DocChunk
+	for i := 0; i < len(lines)-1; i++ {
+		pkgMatch := pnpmPkgVersion.FindStringSubmatch(lines[i])
+		if pkgMatch == nil {
+			continue
+		}
+		chunks = append(chunks, c.findPnpmVersion(path, lines, i, pkgMatch[1], seen)...)
+	}
+	return chunks
+}
+
+func (c *DependencyCollector) parsePnpmFormat2(path string, lines []string, seen map[string]bool) []DocChunk {
+	var chunks []DocChunk
+	for i := 0; i < len(lines)-1; i++ {
+		if !strings.HasPrefix(lines[i], "  ") || strings.HasPrefix(lines[i], "    ") {
+			continue
+		}
+		trimmed := strings.TrimSpace(lines[i])
+		if !strings.HasSuffix(trimmed, ":") || strings.Contains(trimmed, " ") {
+			continue
+		}
+		name := strings.TrimSuffix(trimmed, ":")
+		if name == "" || seen[name] {
+			continue
+		}
+		chunks = append(chunks, c.findPnpmVersion(path, lines, i, name, seen)...)
+	}
+	return chunks
+}
+
+func (c *DependencyCollector) findPnpmVersion(path string, lines []string, start int, name string, seen map[string]bool) []DocChunk {
+	for j := start + 1; j < len(lines) && j < start+5; j++ {
+		if !strings.HasPrefix(lines[j], "    ") {
+			break
+		}
+		verMatch := pnpmVersion.FindStringSubmatch(lines[j])
+		if verMatch != nil {
+			version := strings.Trim(verMatch[1], "\"")
+			if seen[name] {
+				return nil
+			}
+			seen[name] = true
+			return []DocChunk{{
+				Source:    path,
+				ChunkType: chunkTypeDocDependency,
+				Name:      name,
+				Content:   name + " " + version,
+				LineStart: start + 1,
+				LineEnd:   j + 1,
+				Metadata: map[string]string{
+					"dep_type": "pnpm_lock",
+					"version":  version,
+				},
+			}}
+		}
+	}
+	return nil
+}
+
+var poetryPkgName = regexp.MustCompile(`^name\s*=\s*"(.+)"`)
+var poetryPkgVersion = regexp.MustCompile(`^version\s*=\s*"(.+)"`)
+
+func (c *DependencyCollector) collectPoetryLock(path string, content []byte) []DocChunk {
+	var chunks []DocChunk
+	lines := strings.Split(string(content), "\n")
+
+	inPackage := false
+	name := ""
+
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+
+		if trimmed == "[[package]]" {
+			inPackage = false
+			name = ""
+			continue
+		}
+
+		if strings.HasPrefix(trimmed, "[") {
+			inPackage = false
+			continue
+		}
+
+		if !inPackage {
+			if m := poetryPkgName.FindStringSubmatch(trimmed); m != nil {
+				name = m[1]
+				inPackage = true
+			}
+			continue
+		}
+
+		if m := poetryPkgVersion.FindStringSubmatch(trimmed); m != nil && name != "" {
+			chunks = append(chunks, DocChunk{
+				Source:    path,
+				ChunkType: chunkTypeDocDependency,
+				Name:      name,
+				Content:   name + " " + m[1],
+				LineStart: i + 1,
+				LineEnd:   i + 1,
+				Metadata: map[string]string{
+					"dep_type": "poetry_lock",
+					"version":  m[1],
+				},
+			})
+			inPackage = false
+			name = ""
+		}
+	}
+	return chunks
+}
+
+func (c *DependencyCollector) collectPipfileLock(path string, content []byte) []DocChunk {
+	var raw struct {
+		Default map[string]struct {
+			Version string `json:"version"`
+		} `json:"default"`
+	}
+
+	if err := json.Unmarshal(content, &raw); err != nil {
+		return nil
+	}
+
+	var chunks []DocChunk
+	for name, dep := range raw.Default {
+		if dep.Version == "" {
+			continue
+		}
+		chunks = append(chunks, DocChunk{
+			Source:    path,
+			ChunkType: chunkTypeDocDependency,
+			Name:      name,
+			Content:   name + " " + dep.Version,
+			LineStart: 1,
+			LineEnd:   1,
+			Metadata: map[string]string{
+				"dep_type": "pipenv_lock",
+				"version":  dep.Version,
+			},
+		})
+	}
+	return chunks
+}
+
+var reqLine = regexp.MustCompile(`^([A-Za-z0-9_.-]+)\s*([><=!~]+)\s*([^\s,]+)`)
+
+func (c *DependencyCollector) collectRequirementsTxt(path string, content []byte) []DocChunk {
+	var chunks []DocChunk
+	lines := strings.Split(string(content), "\n")
+
+	for i, line := range lines {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "-") {
+			continue
+		}
+		m := reqLine.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		chunks = append(chunks, DocChunk{
+			Source:    path,
+			ChunkType: chunkTypeDocDependency,
+			Name:      m[1],
+			Content:   m[1] + " " + m[2] + " " + m[3],
+			LineStart: i + 1,
+			LineEnd:   i + 1,
+			Metadata: map[string]string{
+				"dep_type": "requirements",
+				"version":  m[2] + " " + m[3],
+			},
+		})
+	}
+	return chunks
 }

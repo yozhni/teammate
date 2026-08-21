@@ -1,6 +1,7 @@
 package docs
 
 import (
+	"os"
 	"testing"
 )
 
@@ -245,5 +246,242 @@ func TestExtractMavenFields_DuplicateTags(t *testing.T) {
 	// Last value wins due to map assignment
 	if result["scope"] != "compile" {
 		t.Errorf("expected scope 'compile', got %q", result["scope"])
+	}
+}
+
+// Lockfile tests using testdata files
+
+func TestCollectPackageLock_v3(t *testing.T) {
+	c := &DependencyCollector{}
+	content := loadTestData(t, "lockfiles/package-lock-v3.json")
+
+	chunks, err := c.Collect("package-lock.json", content)
+	if err != nil {
+		t.Fatalf("Collect() error: %v", err)
+	}
+
+	if len(chunks) != 2 {
+		t.Fatalf("got %d chunks, want 2", len(chunks))
+	}
+
+	found := make(map[string]bool)
+	for _, chunk := range chunks {
+		found[chunk.Name+":"+chunk.Metadata["version"]] = true
+	}
+	if !found["brace-expansion:2.0.1"] {
+		t.Error("missing brace-expansion@2.0.1")
+	}
+	if !found["minimatch:3.1.2"] {
+		t.Error("missing minimatch@3.1.2")
+	}
+}
+
+func TestCollectPackageLock_v1(t *testing.T) {
+	c := &DependencyCollector{}
+	content := loadTestData(t, "lockfiles/package-lock-v1.json")
+
+	chunks, err := c.Collect("package-lock.json", content)
+	if err != nil {
+		t.Fatalf("Collect() error: %v", err)
+	}
+
+	if len(chunks) != 2 {
+		t.Fatalf("got %d chunks, want 2", len(chunks))
+	}
+
+	found := make(map[string]bool)
+	for _, chunk := range chunks {
+		found[chunk.Name+":"+chunk.Metadata["version"]] = true
+	}
+	if !found["brace-expansion:1.1.11"] {
+		t.Error("missing brace-expansion@1.1.11")
+	}
+	if !found["balanced-match:1.0.0"] {
+		t.Error("missing balanced-match@1.0.0")
+	}
+}
+
+func TestCollectPackageLock_invalidJSON(t *testing.T) {
+	c := &DependencyCollector{}
+	chunks, err := c.Collect("package-lock.json", []byte("not json"))
+	if err != nil {
+		t.Fatalf("Collect() error: %v", err)
+	}
+	if len(chunks) != 0 {
+		t.Errorf("got %d chunks, want 0 for invalid JSON", len(chunks))
+	}
+}
+
+func TestCollectYarnLock(t *testing.T) {
+	c := &DependencyCollector{}
+	content := loadTestData(t, "lockfiles/yarn.lock")
+
+	chunks, err := c.Collect("yarn.lock", content)
+	if err != nil {
+		t.Fatalf("Collect() error: %v", err)
+	}
+
+	if len(chunks) != 2 {
+		t.Fatalf("got %d chunks, want 2", len(chunks))
+	}
+
+	assertChunk(t, chunks[0], "brace-expansion", "2.0.1", "yarn_lock")
+	assertChunk(t, chunks[1], "minimatch", "3.1.2", "yarn_lock")
+}
+
+func TestCollectYarnLock_dedup(t *testing.T) {
+	input := []byte(`brace-expansion@^2.0.1:
+  version "2.0.1"
+
+brace-expansion@^2.0.0:
+  version "2.0.1"
+`)
+	c := &DependencyCollector{}
+	chunks, err := c.Collect("yarn.lock", input)
+	if err != nil {
+		t.Fatalf("Collect() error: %v", err)
+	}
+	if len(chunks) != 1 {
+		t.Errorf("got %d chunks, want 1 (dedup)", len(chunks))
+	}
+}
+
+func TestCollectPnpmLock(t *testing.T) {
+	c := &DependencyCollector{}
+	content := loadTestData(t, "lockfiles/pnpm-lock.yaml")
+
+	chunks, err := c.Collect("pnpm-lock.yaml", content)
+	if err != nil {
+		t.Fatalf("Collect() error: %v", err)
+	}
+
+	if len(chunks) != 2 {
+		t.Fatalf("got %d chunks, want 2", len(chunks))
+	}
+
+	assertChunk(t, chunks[0], "brace-expansion", "2.0.1", "pnpm_lock")
+	assertChunk(t, chunks[1], "minimatch", "3.1.2", "pnpm_lock")
+}
+
+func TestCollectPoetryLock(t *testing.T) {
+	c := &DependencyCollector{}
+	content := loadTestData(t, "lockfiles/poetry.lock")
+
+	chunks, err := c.Collect("poetry.lock", content)
+	if err != nil {
+		t.Fatalf("Collect() error: %v", err)
+	}
+
+	if len(chunks) != 2 {
+		t.Fatalf("got %d chunks, want 2", len(chunks))
+	}
+
+	assertChunk(t, chunks[0], "brace-expansion", "2.0.1", "poetry_lock")
+	assertChunk(t, chunks[1], "minimatch", "3.1.2", "poetry_lock")
+}
+
+func TestCollectPipfileLock(t *testing.T) {
+	c := &DependencyCollector{}
+	content := loadTestData(t, "lockfiles/Pipfile.lock")
+
+	chunks, err := c.Collect("Pipfile.lock", content)
+	if err != nil {
+		t.Fatalf("Collect() error: %v", err)
+	}
+
+	if len(chunks) != 2 {
+		t.Fatalf("got %d chunks, want 2", len(chunks))
+	}
+
+	assertChunk(t, chunks[0], "brace-expansion", "==2.0.1", "pipenv_lock")
+	assertChunk(t, chunks[1], "minimatch", "==3.1.2", "pipenv_lock")
+}
+
+func TestCollectRequirementsTxt(t *testing.T) {
+	c := &DependencyCollector{}
+	content := loadTestData(t, "lockfiles/requirements.txt")
+
+	chunks, err := c.Collect("requirements.txt", content)
+	if err != nil {
+		t.Fatalf("Collect() error: %v", err)
+	}
+
+	if len(chunks) != 4 {
+		t.Fatalf("got %d chunks, want 4", len(chunks))
+	}
+
+	assertChunk(t, chunks[0], "brace-expansion", ">= 2.0.1", "requirements")
+	assertChunk(t, chunks[1], "minimatch", "== 3.1.2", "requirements")
+	assertChunk(t, chunks[2], "requests", "~= 2.28.0", "requirements")
+	assertChunk(t, chunks[3], "pytest", ">= 7.0", "requirements")
+}
+
+func TestCollectRequirementsTxt_skipComments(t *testing.T) {
+	input := []byte(`# This is a comment
+brace-expansion>=2.0.1
+# Another comment
+`)
+	c := &DependencyCollector{}
+	chunks, err := c.Collect("requirements.txt", input)
+	if err != nil {
+		t.Fatalf("Collect() error: %v", err)
+	}
+	if len(chunks) != 1 {
+		t.Errorf("got %d chunks, want 1", len(chunks))
+	}
+}
+
+func TestCollectNpmShrinkwrap(t *testing.T) {
+	input := []byte(`{
+  "packages": {
+    "node_modules/lodash": {"version": "4.17.21"}
+  }
+}`)
+	c := &DependencyCollector{}
+	chunks, err := c.Collect("npm-shrinkwrap.json", input)
+	if err != nil {
+		t.Fatalf("Collect() error: %v", err)
+	}
+	if len(chunks) != 1 {
+		t.Fatalf("got %d chunks, want 1", len(chunks))
+	}
+	assertChunk(t, chunks[0], "lodash", "4.17.21", "npm_lock")
+}
+
+func TestCollectUnknownDepFile(t *testing.T) {
+	c := &DependencyCollector{}
+	chunks, err := c.Collect("unknown.lock", []byte("content"))
+	if err != nil {
+		t.Fatalf("Collect() error: %v", err)
+	}
+	if len(chunks) != 0 {
+		t.Errorf("got %d chunks, want 0 for unknown file", len(chunks))
+	}
+}
+
+// Helper functions
+
+func loadTestData(t *testing.T, relPath string) []byte {
+	t.Helper()
+	content, err := os.ReadFile("../../tests/testdata/" + relPath)
+	if err != nil {
+		t.Fatalf("failed to read tests/testdata/%s: %v", relPath, err)
+	}
+	return content
+}
+
+func assertChunk(t *testing.T, chunk DocChunk, wantName, wantVersion, wantDepType string) {
+	t.Helper()
+	if chunk.Name != wantName {
+		t.Errorf("Name = %q, want %q", chunk.Name, wantName)
+	}
+	if chunk.ChunkType != chunkTypeDocDependency {
+		t.Errorf("ChunkType = %q, want %q", chunk.ChunkType, chunkTypeDocDependency)
+	}
+	if chunk.Metadata["version"] != wantVersion {
+		t.Errorf("Metadata[version] = %q, want %q", chunk.Metadata["version"], wantVersion)
+	}
+	if chunk.Metadata["dep_type"] != wantDepType {
+		t.Errorf("Metadata[dep_type] = %q, want %q", chunk.Metadata["dep_type"], wantDepType)
 	}
 }

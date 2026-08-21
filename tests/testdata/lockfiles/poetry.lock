@@ -1,0 +1,16 @@
+[[package]]
+name = "brace-expansion"
+version = "2.0.1"
+description = "Brace expansion, as known from bash, is now available in Python."
+python-versions = ">=3.6"
+
+[[package]]
+name = "minimatch"
+version = "3.1.2"
+description = "A glob matcher in javascript."
+python-versions = "*"
+
+[metadata]
+lock-version = "2.0"
+python-versions = ">=3.8"
+content-hash = "abc123"

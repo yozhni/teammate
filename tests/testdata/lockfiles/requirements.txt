@@ -1,0 +1,7 @@
+# Production dependencies
+brace-expansion>=2.0.1
+minimatch==3.1.2
+requests~=2.28.0
+
+# Dev dependencies
+pytest>=7.0
