@@ -92,25 +92,36 @@ func (dc *DocCollector) findCollectors(path string) []docs.DataCollector {
 	ext := filepath.Ext(path)
 	var collectors []docs.DataCollector
 
-	// Match by full filename
-	if cs, ok := dc.extMap[base]; ok {
-		collectors = append(collectors, cs...)
-	}
-
-	// Match by extension
+	collectors = dc.addByLookup(collectors, base)
 	if ext != "" {
-		if cs, ok := dc.extMap[ext]; ok {
-			collectors = append(collectors, cs...)
+		collectors = dc.addByLookup(collectors, ext)
+	}
+	collectors = dc.addByContains(collectors, base)
+
+	return collectors
+}
+
+// addByLookup appends collectors found by exact key match in extMap, deduplicating.
+func (dc *DocCollector) addByLookup(collectors []docs.DataCollector, key string) []docs.DataCollector {
+	cs, ok := dc.extMap[key]
+	if !ok {
+		return collectors
+	}
+	for _, c := range cs {
+		if !dc.collectorAlreadyAdded(collectors, c) {
+			collectors = append(collectors, c)
 		}
 	}
+	return collectors
+}
 
-	// Match by filename contains (for patterns like "Dockerfile", "Makefile")
+// addByContains appends collectors whose extension pattern is contained in the filename, deduplicating.
+func (dc *DocCollector) addByContains(collectors []docs.DataCollector, base string) []docs.DataCollector {
 	for _, c := range dc.collectors {
 		if dc.matchesCollector(base, c) && !dc.collectorAlreadyAdded(collectors, c) {
 			collectors = append(collectors, c)
 		}
 	}
-
 	return collectors
 }
 

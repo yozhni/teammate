@@ -107,3 +107,34 @@ func TestDocCollector_findCollectors(t *testing.T) {
 		})
 	}
 }
+
+func TestDocCollector_findCollectors_dedup(t *testing.T) {
+	dc := CreateDocCollector([]string{}, 50*1024*1024)
+
+	// Verify no file produces duplicate collectors.
+	// This catches the bug where base match + ext match both fire the same collector.
+	tests := []struct {
+		name string
+		path string
+	}{
+		{"Dockerfile", "Dockerfile"},
+		{"Makefile", "Makefile"},
+		{"README.md", "README.md"},
+		{"openapi.yaml", "openapi.yaml"},
+		{"go.mod", "go.mod"},
+		{"schema.sql", "schema.sql"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			collectors := dc.findCollectors(tt.path)
+			seen := make(map[string]bool)
+			for _, c := range collectors {
+				if seen[c.Name()] {
+					t.Errorf("findCollectors(%q) returned duplicate collector %q", tt.path, c.Name())
+				}
+				seen[c.Name()] = true
+			}
+		})
+	}
+}
