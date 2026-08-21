@@ -8,7 +8,11 @@ import (
 	"golang.org/x/mod/modfile"
 )
 
+// chunkTypeDocDependency represents an individual dependency (package name + version).
 const chunkTypeDocDependency = "doc_dependency"
+
+// chunkTypeDocDependencyEdge represents a dependency relationship between two packages.
+const chunkTypeDocDependencyEdge = "doc_dep_edge"
 
 func init() {
 	Register(&DependencyCollector{})
@@ -322,6 +326,37 @@ func boolToString(b bool) string {
 	return "false"
 }
 
+// makeDepEdgeChunk creates a dependency edge chunk.
+func makeDepEdgeChunk(path, parent, parentVersion, child, childVersionRange string) DocChunk {
+	return DocChunk{
+		Source:    path,
+		ChunkType: chunkTypeDocDependencyEdge,
+		Name:      parent + "->" + child,
+		Content:   parent + " " + parentVersion + " depends on " + child + " " + childVersionRange,
+		LineStart: 1,
+		LineEnd:   1,
+		Metadata: map[string]string{
+			"dep_type":            "npm_lock_edge",
+			"parent":              parent,
+			"parent_version":      parentVersion,
+			"child":               child,
+			"child_version_range": childVersionRange,
+		},
+	}
+}
+
+// packageLockEntry represents a single entry in package-lock.json v2/v3.
+type packageLockEntry struct {
+	Version      string            `json:"version"`
+	Dependencies map[string]string `json:"dependencies"`
+}
+
+// packageLockV1Entry represents a single entry in package-lock.json v1.
+type packageLockV1Entry struct {
+	Version  string            `json:"version"`
+	Requires map[string]string `json:"requires"`
+}
+
 // collectPackageLock parses npm package-lock.json (v1, v2, v3).
 func (c *DependencyCollector) collectPackageLock(path string, content []byte) []DocChunk {
 	var raw map[string]json.RawMessage
@@ -339,7 +374,7 @@ func (c *DependencyCollector) collectPackageLock(path string, content []byte) []
 }
 
 func (c *DependencyCollector) parsePackageLockV2V3(path string, packagesRaw json.RawMessage) []DocChunk {
-	var packages map[string]map[string]string
+	var packages map[string]*packageLockEntry
 	if err := json.Unmarshal(packagesRaw, &packages); err != nil {
 		return nil
 	}
@@ -350,7 +385,7 @@ func (c *DependencyCollector) parsePackageLockV2V3(path string, packagesRaw json
 			continue
 		}
 		name := strings.TrimPrefix(key, "node_modules/")
-		version := pkg["version"]
+		version := pkg.Version
 		if name == "" || version == "" {
 			continue
 		}
@@ -366,19 +401,23 @@ func (c *DependencyCollector) parsePackageLockV2V3(path string, packagesRaw json
 				"version":  version,
 			},
 		})
+
+		for child, versionRange := range pkg.Dependencies {
+			chunks = append(chunks, makeDepEdgeChunk(path, name, version, child, versionRange))
+		}
 	}
 	return chunks
 }
 
 func (c *DependencyCollector) parsePackageLockV1(path string, depsRaw json.RawMessage) []DocChunk {
-	var deps map[string]map[string]interface{}
+	var deps map[string]*packageLockV1Entry
 	if err := json.Unmarshal(depsRaw, &deps); err != nil {
 		return nil
 	}
 
 	var chunks []DocChunk
 	for name, dep := range deps {
-		version, _ := dep["version"].(string)
+		version := dep.Version
 		if version == "" {
 			continue
 		}
@@ -394,6 +433,10 @@ func (c *DependencyCollector) parsePackageLockV1(path string, depsRaw json.RawMe
 				"version":  version,
 			},
 		})
+
+		for child, versionRange := range dep.Requires {
+			chunks = append(chunks, makeDepEdgeChunk(path, name, version, child, versionRange))
+		}
 	}
 	return chunks
 }

@@ -479,17 +479,18 @@ func TestQuery_FindNodesWithoutTests(t *testing.T) {
 	query := CreateQuery(store)
 
 	// Functions without tests
-	loginID, err := store.UpsertNode(&Node{Name: "Login", Kind: NodeFunction, FilePath: "auth.go", StartLine: 1})
+	var err error
+	_, err = store.UpsertNode(&Node{Name: "Login", Kind: NodeFunction, FilePath: "auth.go", StartLine: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	handlerID, err := store.UpsertNode(&Node{Name: "HandleRequest", Kind: NodeFunction, FilePath: "handler.go", StartLine: 1})
+	_, err = store.UpsertNode(&Node{Name: "HandleRequest", Kind: NodeFunction, FilePath: "handler.go", StartLine: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	// Function with a test
-	validateID, err := store.UpsertNode(&Node{Name: "Validate", Kind: NodeFunction, FilePath: "validate.go", StartLine: 1})
+	_, err = store.UpsertNode(&Node{Name: "Validate", Kind: NodeFunction, FilePath: "validate.go", StartLine: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -503,10 +504,6 @@ func TestQuery_FindNodesWithoutTests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	_ = loginID
-	_ = handlerID
-	_ = validateID
 
 	withoutTests, err := query.FindNodesWithoutTests(func(path string) bool {
 		return strings.HasSuffix(path, "_test.go")

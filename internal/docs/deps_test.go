@@ -260,8 +260,9 @@ func TestCollectPackageLock_v3(t *testing.T) {
 		t.Fatalf("Collect() error: %v", err)
 	}
 
-	if len(chunks) != 2 {
-		t.Fatalf("got %d chunks, want 2", len(chunks))
+	// 2 dependency chunks + 1 edge chunk (minimatch -> brace-expansion)
+	if len(chunks) != 3 {
+		t.Fatalf("got %d chunks, want 3", len(chunks))
 	}
 
 	found := make(map[string]bool)
@@ -274,6 +275,29 @@ func TestCollectPackageLock_v3(t *testing.T) {
 	if !found["minimatch:3.1.2"] {
 		t.Error("missing minimatch@3.1.2")
 	}
+
+	// Check edge chunk
+	edgeFound := false
+	for _, chunk := range chunks {
+		if chunk.ChunkType == chunkTypeDocDependencyEdge {
+			edgeFound = true
+			if chunk.Name != "minimatch->brace-expansion" {
+				t.Errorf("edge Name = %q, want %q", chunk.Name, "minimatch->brace-expansion")
+			}
+			if chunk.Metadata["parent"] != "minimatch" {
+				t.Errorf("edge parent = %q, want %q", chunk.Metadata["parent"], "minimatch")
+			}
+			if chunk.Metadata["child"] != "brace-expansion" {
+				t.Errorf("edge child = %q, want %q", chunk.Metadata["child"], "brace-expansion")
+			}
+			if chunk.Metadata["child_version_range"] != "^2.0.1" {
+				t.Errorf("edge child_version_range = %q, want %q", chunk.Metadata["child_version_range"], "^2.0.1")
+			}
+		}
+	}
+	if !edgeFound {
+		t.Error("missing dependency edge chunk")
+	}
 }
 
 func TestCollectPackageLock_v1(t *testing.T) {
@@ -285,8 +309,9 @@ func TestCollectPackageLock_v1(t *testing.T) {
 		t.Fatalf("Collect() error: %v", err)
 	}
 
-	if len(chunks) != 2 {
-		t.Fatalf("got %d chunks, want 2", len(chunks))
+	// 3 dependency chunks + 1 edge chunk (minimatch -> brace-expansion)
+	if len(chunks) != 4 {
+		t.Fatalf("got %d chunks, want 4", len(chunks))
 	}
 
 	found := make(map[string]bool)
@@ -299,6 +324,32 @@ func TestCollectPackageLock_v1(t *testing.T) {
 	if !found["balanced-match:1.0.0"] {
 		t.Error("missing balanced-match@1.0.0")
 	}
+	if !found["minimatch:3.1.2"] {
+		t.Error("missing minimatch@3.1.2")
+	}
+
+	// Check edge chunk
+	edgeFound := false
+	for _, chunk := range chunks {
+		if chunk.ChunkType == chunkTypeDocDependencyEdge {
+			edgeFound = true
+			if chunk.Name != "minimatch->brace-expansion" {
+				t.Errorf("edge Name = %q, want %q", chunk.Name, "minimatch->brace-expansion")
+			}
+			if chunk.Metadata["parent"] != "minimatch" {
+				t.Errorf("edge parent = %q, want %q", chunk.Metadata["parent"], "minimatch")
+			}
+			if chunk.Metadata["child"] != "brace-expansion" {
+				t.Errorf("edge child = %q, want %q", chunk.Metadata["child"], "brace-expansion")
+			}
+			if chunk.Metadata["child_version_range"] != "^1.1.7" {
+				t.Errorf("edge child_version_range = %q, want %q", chunk.Metadata["child_version_range"], "^1.1.7")
+			}
+		}
+	}
+	if !edgeFound {
+		t.Error("missing dependency edge chunk")
+	}
 }
 
 func TestCollectPackageLock_invalidJSON(t *testing.T) {
@@ -309,6 +360,101 @@ func TestCollectPackageLock_invalidJSON(t *testing.T) {
 	}
 	if len(chunks) != 0 {
 		t.Errorf("got %d chunks, want 0 for invalid JSON", len(chunks))
+	}
+}
+
+func TestCollectPackageLock_v3_edgeChunks(t *testing.T) {
+	input := []byte(`{
+  "lockfileVersion": 3,
+  "packages": {
+    "": {"name": "my-app", "version": "1.0.0"},
+    "node_modules/lodash": {"version": "4.17.21"},
+    "node_modules/express": {
+      "version": "4.18.2",
+      "dependencies": {
+        "lodash": "^4.17.21",
+        "accepts": "~1.3.8"
+      }
+    },
+    "node_modules/accepts": {"version": "1.3.8"}
+  }
+}`)
+	c := &DependencyCollector{}
+	chunks, err := c.Collect("package-lock.json", input)
+	if err != nil {
+		t.Fatalf("Collect() error: %v", err)
+	}
+
+	// 3 dependency chunks + 2 edge chunks (express -> lodash, express -> accepts)
+	if len(chunks) != 5 {
+		t.Fatalf("got %d chunks, want 5", len(chunks))
+	}
+
+	edges := make(map[string]DocChunk)
+	for _, chunk := range chunks {
+		if chunk.ChunkType == chunkTypeDocDependencyEdge {
+			edges[chunk.Name] = chunk
+		}
+	}
+
+	if len(edges) != 2 {
+		t.Fatalf("got %d edge chunks, want 2", len(edges))
+	}
+
+	edge1, ok := edges["express->lodash"]
+	if !ok {
+		t.Error("missing edge express->lodash")
+	} else {
+		if edge1.Metadata["parent_version"] != "4.18.2" {
+			t.Errorf("edge parent_version = %q, want %q", edge1.Metadata["parent_version"], "4.18.2")
+		}
+		if edge1.Metadata["child_version_range"] != "^4.17.21" {
+			t.Errorf("edge child_version_range = %q, want %q", edge1.Metadata["child_version_range"], "^4.17.21")
+		}
+	}
+
+	edge2, ok := edges["express->accepts"]
+	if !ok {
+		t.Error("missing edge express->accepts")
+	} else if edge2.Metadata["child_version_range"] != "~1.3.8" {
+		t.Errorf("edge child_version_range = %q, want %q", edge2.Metadata["child_version_range"], "~1.3.8")
+	}
+}
+
+func TestCollectPackageLock_v1_edgeChunks(t *testing.T) {
+	input := []byte(`{
+  "dependencies": {
+    "lodash": {"version": "4.17.21"},
+    "express": {
+      "version": "4.18.2",
+      "requires": {
+        "lodash": "^4.17.21"
+      }
+    }
+  }
+}`)
+	c := &DependencyCollector{}
+	chunks, err := c.Collect("package-lock.json", input)
+	if err != nil {
+		t.Fatalf("Collect() error: %v", err)
+	}
+
+	// 2 dependency chunks + 1 edge chunk
+	if len(chunks) != 3 {
+		t.Fatalf("got %d chunks, want 3", len(chunks))
+	}
+
+	edgeFound := false
+	for _, chunk := range chunks {
+		if chunk.ChunkType == chunkTypeDocDependencyEdge {
+			edgeFound = true
+			if chunk.Name != "express->lodash" {
+				t.Errorf("edge Name = %q, want %q", chunk.Name, "express->lodash")
+			}
+		}
+	}
+	if !edgeFound {
+		t.Error("missing dependency edge chunk")
 	}
 }
 
