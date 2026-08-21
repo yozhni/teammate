@@ -20,51 +20,60 @@ func createWatchCmd() *cobra.Command {
 		Short: "Watch for file changes and re-index automatically",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			root := "."
-			if len(args) > 0 {
-				root = args[0]
-			}
-
-			cleanPath, err := parser.ValidatePath(root)
-			if err != nil {
-				return fmt.Errorf("invalid path: %w", err)
-			}
-
-			cfg, err := loadConfig()
-			if err != nil {
-				return fmt.Errorf("load config: %w", err)
-			}
-
-			idx, err := index.CreateIndexer(cfg)
-			if err != nil {
-				return fmt.Errorf("create indexer: %w", err)
-			}
-			defer func() {
-				if closeErr := idx.Close(); closeErr != nil {
-					fmt.Fprintf(os.Stderr, "Warning: close indexer: %v\n", closeErr)
-				}
-			}()
-
-			absRoot, err := filepath.Abs(cleanPath)
-			if err != nil {
-				return fmt.Errorf("resolve path: %w", err)
-			}
-
-			fmt.Fprintf(os.Stderr, "Watching %s (debounce: %s)...\n", absRoot, debounce)
-
-			w, err := watcher.CreateWatcher(absRoot, debounce, cfg.Indexing.ExcludeDirs)
-			if err != nil {
-				return fmt.Errorf("create watcher: %w", err)
-			}
-
-			return w.Watch(cmd.Context(), func(path string) {
-				fmt.Fprintf(os.Stderr, "Change detected: %s\n", path)
-				fmt.Fprintf(os.Stderr, "Re-indexing %s...\n", path)
-			})
+			return runWatch(cmd, args, debounce)
 		},
 	}
 
 	cmd.Flags().DurationVar(&debounce, "debounce", 500*time.Millisecond, "debounce duration for file changes")
 
 	return cmd
+}
+
+func runWatch(cmd *cobra.Command, args []string, debounce time.Duration) error {
+	root := "."
+	if len(args) > 0 {
+		root = args[0]
+	}
+
+	cleanPath, err := parser.ValidatePath(root)
+	if err != nil {
+		return fmt.Errorf("invalid path: %w", err)
+	}
+
+	cfg, err := loadConfig()
+	if err != nil {
+		return fmt.Errorf("load config: %w", err)
+	}
+
+	idx, err := index.CreateIndexer(cfg)
+	if err != nil {
+		return fmt.Errorf("create indexer: %w", err)
+	}
+	defer func() {
+		if closeErr := idx.Close(); closeErr != nil {
+			fmt.Fprintf(os.Stderr, "Warning: close indexer: %v\n", closeErr)
+		}
+	}()
+
+	absRoot, err := filepath.Abs(cleanPath)
+	if err != nil {
+		return fmt.Errorf("resolve path: %w", err)
+	}
+
+	fmt.Fprintf(os.Stderr, "Watching %s (debounce: %s)...\n", absRoot, debounce)
+
+	w, err := watcher.CreateWatcher(absRoot, debounce, cfg.Indexing.ExcludeDirs)
+	if err != nil {
+		return fmt.Errorf("create watcher: %w", err)
+	}
+
+	return w.Watch(cmd.Context(), func(path string) {
+		fmt.Fprintf(os.Stderr, "Change detected: %s\n", path)
+		fmt.Fprintf(os.Stderr, "Re-indexing %s...\n", path)
+		if err := idx.IndexFile(cmd.Context(), path); err != nil {
+			fmt.Fprintf(os.Stderr, "Error re-indexing %s: %v\n", path, err)
+		} else {
+			fmt.Fprintf(os.Stderr, "Re-indexed %s\n", path)
+		}
+	})
 }

@@ -45,6 +45,7 @@ func TestProjectIndexer_Index(t *testing.T) {
 		docCollector,
 		p,
 		graphBuilder,
+		graphStore,
 		chunkEmbedder,
 		mockBackup,
 		false, // don't collect docs
@@ -105,6 +106,7 @@ func TestProjectIndexer_IndexWithDocs(t *testing.T) {
 		docCollector,
 		p,
 		graphBuilder,
+		graphStore,
 		chunkEmbedder,
 		mockBackup,
 		true, // collect docs
@@ -168,6 +170,7 @@ func TestProjectIndexer_parseAndBuildGraph(t *testing.T) {
 		docCollector,
 		p,
 		graphBuilder,
+		graphStore,
 		chunkEmbedder,
 		mockBackup,
 		false,

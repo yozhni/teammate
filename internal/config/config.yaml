@@ -190,3 +190,6 @@ latency:
   # comfortably inside 10s; raise in config on slower hardware.
   warm_load: "2s"
   eval: "10s"
+  # Maximum time for a single search query (embed + hybrid search).
+  # Default: "2s"
+  search: "2s"

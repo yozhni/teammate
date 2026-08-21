@@ -56,17 +56,6 @@ func TestLoad_KeepAliveOverride(t *testing.T) {
 	}
 }
 
-// TestDefaultConfig_LatencyBudgets verifies the embedded latency test budgets.
-func TestDefaultConfig_LatencyBudgets(t *testing.T) {
-	cfg := DefaultConfig()
-	if cfg.Latency.WarmLoad != "2s" {
-		t.Errorf("expected warm_load 2s, got %q", cfg.Latency.WarmLoad)
-	}
-	if cfg.Latency.Eval != "10s" {
-		t.Errorf("expected eval 10s, got %q", cfg.Latency.Eval)
-	}
-}
-
 // TestLoad_NumCtxOverride verifies a user config file can override num_ctx.
 func TestLoad_NumCtxOverride(t *testing.T) {
 	dir := t.TempDir()

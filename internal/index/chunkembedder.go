@@ -17,6 +17,17 @@ type ChunkEmbedder struct {
 	embedBatchSize int
 }
 
+// RemoveByFilePath deletes all chunks for the given file path from vector + BM25.
+func (ce *ChunkEmbedder) RemoveByFilePath(ctx context.Context, filePath string) error {
+	if err := ce.vector.DeleteByFilePath(ctx, filePath); err != nil {
+		return fmt.Errorf("vector delete by file path: %w", err)
+	}
+	if err := ce.bm25.DeleteByFilePath(filePath); err != nil {
+		return fmt.Errorf("bm25 delete by file path: %w", err)
+	}
+	return nil
+}
+
 // CreateChunkEmbedder creates a ChunkEmbedder with the given dependencies.
 func CreateChunkEmbedder(client llm.OllamaClient, vector VectorStore, bm25 BM25Store, batchSize int) *ChunkEmbedder {
 	if batchSize <= 0 {

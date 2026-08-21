@@ -36,7 +36,7 @@ TeamMate is an open-source, local-first code companion that understands your pro
 | Phase 3.5: Eval Suite | ✅ Complete | 9 test functions, shared indexers, minSimilarity threshold, verified assertions |
 | Phase 3.6: MCP Server Core | ✅ Complete | HTTP transport, session management, MCP protocol compatibility, 25 eval queries |
 | Phase 4: Docs Collection | ✅ Complete | 7 collectors, `collect_docs: true`, doc chunks indexed alongside code |
-| Phase 5: LLM | 🟡 Week 8 done | Router, ContextBuilder, `teammate query`, shared formatters, Searcher interface |
+| Phase 5: LLM | 🟡 Weeks 8-9 done | Router, ContextBuilder, `teammate query`, agent, staleness detection, eval suite |
 | Phase 6: VS Code | 🔲 Not started | |
 | Phase 7: Multi-Project | 🔲 Not started | |
 | Phase 8: MCP Server Polish | 🔲 Not started | Comprehensive error handling, auth layer (API key) |
@@ -717,14 +717,14 @@ indexing:
 
 **Deliverable:** `teammate query "explain the auth flow"` returns LLM-generated answer ✅
 
-#### Week 9: Agent Logic + Staleness Detection
-- [ ] Add file path + line number references in responses
-- [ ] Build verification step (check if referenced code exists)
-- [ ] Add `teammate check [path]` CLI command (`cmd/teammate/check.go`)
-- [ ] Implement staleness detection: missing tests, dead references, signature mismatches
-- [ ] LLM-powered semantic analysis for doc-code consistency
-- [ ] Multi-step agent with tool-calling loop
-- [ ] **Run full eval suite, compare to baseline**
+#### Week 9: Agent Logic + Staleness Detection ✅
+- [x] Add file path + line number references in responses
+- [x] Build verification step (check if referenced code exists)
+- [x] Add `teammate check [path]` CLI command (`cmd/teammate/check.go`)
+- [x] Implement staleness detection: missing tests, dead references, signature mismatches
+- [x] LLM-powered semantic analysis for doc-code consistency
+- [x] Multi-step agent with tool-calling loop
+- [x] **Run full eval suite, compare to baseline**
 
 **Deliverable:** Intelligent responses with accurate code references; `teammate check` reports stale docs ✅
 

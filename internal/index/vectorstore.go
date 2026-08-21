@@ -31,6 +31,8 @@ type VectorQuerier interface {
 type VectorStore interface {
 	VectorQuerier
 	Add(ctx context.Context, ids []string, embeddings [][]float32, metadocs []map[string]string) error
+	Delete(ctx context.Context, ids []string) error
+	DeleteByFilePath(ctx context.Context, filePath string) error
 	Save(path string) error
 	Load(path string) error
 }
@@ -54,6 +56,16 @@ func CreateChromemStore() (*ChromemStore, error) {
 // Add inserts embeddings with their metadata into the vector store.
 func (s *ChromemStore) Add(ctx context.Context, ids []string, embeddings [][]float32, metadocs []map[string]string) error {
 	return s.coll.Add(ctx, ids, embeddings, metadocs, nil)
+}
+
+// Delete removes documents by their IDs from the vector store.
+func (s *ChromemStore) Delete(ctx context.Context, ids []string) error {
+	return s.coll.Delete(ctx, nil, nil, ids...)
+}
+
+// DeleteByFilePath removes all documents matching the given file_path metadata.
+func (s *ChromemStore) DeleteByFilePath(ctx context.Context, filePath string) error {
+	return s.coll.Delete(ctx, map[string]string{KeyFilePath: filePath}, nil)
 }
 
 // Query searches the vector store for the topK most similar embeddings.

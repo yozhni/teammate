@@ -2,6 +2,7 @@ package index
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/yozhni/teammate/internal/graph"
@@ -14,6 +15,7 @@ type ProjectIndexer struct {
 	docCollector  *DocCollector
 	parser        parser.Parser
 	graphBuilder  *graph.Builder
+	graphStore    *graph.Store
 	chunkEmbedder *ChunkEmbedder
 	backup        BackupService
 	collectDocs   bool
@@ -27,6 +29,7 @@ func CreateProjectIndexer(
 	docCollector *DocCollector,
 	p parser.Parser,
 	graphBuilder *graph.Builder,
+	graphStore *graph.Store,
 	chunkEmbedder *ChunkEmbedder,
 	backup BackupService,
 	collectDocs bool,
@@ -38,6 +41,7 @@ func CreateProjectIndexer(
 		docCollector:  docCollector,
 		parser:        p,
 		graphBuilder:  graphBuilder,
+		graphStore:    graphStore,
 		chunkEmbedder: chunkEmbedder,
 		backup:        backup,
 		collectDocs:   collectDocs,
@@ -167,6 +171,32 @@ func (pi *ProjectIndexer) indexDocs(ctx context.Context, root string, start time
 // generateChunkID creates a unique ID for a code chunk.
 func generateChunkID(path string, index int) string {
 	return path + ":" + formatInt(index)
+}
+
+// IndexFile re-indexes a single file: clears old chunks, then re-indexes.
+func (pi *ProjectIndexer) IndexFile(ctx context.Context, path string) error {
+	// Clear old data from all stores
+	if err := pi.chunkEmbedder.RemoveByFilePath(ctx, path); err != nil {
+		return fmt.Errorf("clear chunks for %s: %w", path, err)
+	}
+	if err := pi.graphStore.DeleteNodesByFilePath(path); err != nil {
+		return fmt.Errorf("clear graph for %s: %w", path, err)
+	}
+
+	// Re-index the file
+	var texts, ids []string
+	var meta []map[string]string
+	if err := pi.indexFile(path, &texts, &ids, &meta); err != nil {
+		return fmt.Errorf("parse %s: %w", path, err)
+	}
+
+	if len(texts) > 0 {
+		if errs := pi.chunkEmbedder.EmbedAndStore(ctx, texts, ids, meta, time.Now()); len(errs) > 0 {
+			return fmt.Errorf("embed %s: %v", path, errs)
+		}
+	}
+
+	return nil
 }
 
 // formatLine formats a line number as a string.

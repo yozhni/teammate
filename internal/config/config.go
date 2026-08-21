@@ -45,6 +45,11 @@ type LatencyConfig struct {
 	// Format: Go duration string (e.g. "10s").
 	// Default: "10s"
 	Eval string `yaml:"eval"`
+
+	// Search is the maximum time for a single search query (embed + hybrid search).
+	// Format: Go duration string (e.g. "2s").
+	// Default: "2s"
+	Search string `yaml:"search"`
 }
 
 // MCPConfig controls MCP server behavior.

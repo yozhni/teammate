@@ -484,3 +484,28 @@ func (s *Store) Clear() error {
 
 	return nil
 }
+
+// DeleteNodesByFilePath removes all nodes whose file_path matches the given value.
+func (s *Store) DeleteNodesByFilePath(filePath string) error {
+	_, err := s.db.Exec("DELETE FROM edges WHERE source_id IN (SELECT id FROM nodes WHERE file_path = ?) OR target_id IN (SELECT id FROM nodes WHERE file_path = ?)", filePath, filePath)
+	if err != nil {
+		return fmt.Errorf("delete edges for file: %w", err)
+	}
+
+	_, err = s.db.Exec("DELETE FROM nodes WHERE file_path = ?", filePath)
+	if err != nil {
+		return fmt.Errorf("delete nodes for file: %w", err)
+	}
+
+	return nil
+}
+
+// DeleteEdgesByFilePath removes all edges whose file_path matches the given value.
+func (s *Store) DeleteEdgesByFilePath(filePath string) error {
+	_, err := s.db.Exec("DELETE FROM edges WHERE file_path = ?", filePath)
+	if err != nil {
+		return fmt.Errorf("delete edges for file: %w", err)
+	}
+
+	return nil
+}

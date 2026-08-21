@@ -2,30 +2,17 @@ package index
 
 import (
 	"context"
-	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/yozhni/teammate/internal/config"
+	"github.com/yozhni/teammate/tests/testhelper"
 )
 
-func ollamaRunning() bool {
-	cfg := config.DefaultConfig()
-	client := &http.Client{Timeout: 1 * time.Second}
-	resp, err := client.Get(cfg.LLM.OllamaURL + "/api/version")
-	if err != nil {
-		return false
-	}
-	resp.Body.Close()
-	return resp.StatusCode == 200
-}
-
 func TestIndexer_IndexFile(t *testing.T) {
-	if !ollamaRunning() {
-		t.Skip("Ollama not running, skipping indexer test")
-	}
+	testhelper.StartOllama(t)
+
 	dir := t.TempDir()
 	src := []byte(`package main
 
@@ -67,9 +54,7 @@ type User struct {
 }
 
 func TestIndexer_Search(t *testing.T) {
-	if !ollamaRunning() {
-		t.Skip("Ollama not running, skipping indexer test")
-	}
+	testhelper.StartOllama(t)
 
 	dir := t.TempDir()
 	src := []byte(`package main

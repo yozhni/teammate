@@ -22,6 +22,8 @@ type BM25Querier interface {
 type BM25Store interface {
 	BM25Querier
 	Add(ctx context.Context, id string, text string, metadoc map[string]string) error
+	Delete(id string) error
+	DeleteByFilePath(filePath string) error
 	Save(path string) error
 	Load(path string) error
 	Close() error
@@ -110,6 +112,35 @@ func (b *BleveIndex) Add(ctx context.Context, id string, text string, metadoc ma
 		KeySnippet:   metadoc[KeySnippet],
 	}
 	return b.index.Index(id, doc)
+}
+
+// Delete removes a document by its ID from the BM25 index.
+func (b *BleveIndex) Delete(id string) error {
+	return b.index.Delete(id)
+}
+
+// DeleteByFilePath removes all documents whose file_path matches the given value.
+func (b *BleveIndex) DeleteByFilePath(filePath string) error {
+	q := query.NewTermQuery(filePath)
+	q.SetField(KeyFilePath)
+	search := bleve.NewSearchRequest(q)
+	search.Size = 10000
+	search.Fields = []string{}
+
+	res, err := b.index.Search(search)
+	if err != nil {
+		return fmt.Errorf("search for file: %w", err)
+	}
+
+	batch := b.index.NewBatch()
+	for _, hit := range res.Hits {
+		batch.Delete(hit.ID)
+	}
+
+	if batch.Size() > 0 {
+		return b.index.Batch(batch)
+	}
+	return nil
 }
 
 // Query performs a full-text search with synonym expansion and returns the topK results.

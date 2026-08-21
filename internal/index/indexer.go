@@ -84,7 +84,7 @@ func CreateIndexer(cfg *config.Config) (*Indexer, error) {
 	chunkEmbedder := CreateChunkEmbedder(client, vector, bm25, embedBatchSize)
 
 	projectIdx := CreateProjectIndexer(
-		fileCollector, docCollector, p, graphBuilder, chunkEmbedder,
+		fileCollector, docCollector, p, graphBuilder, graphStore, chunkEmbedder,
 		backup, cfg.Indexing.CollectDocs, cfg.Indexing.ExcludeDirs,
 		filterTestFiles(cfg),
 	)
@@ -127,6 +127,11 @@ type IndexStats struct {
 // IndexProject walks the project tree, parses source files, and builds the search indexes.
 func (idx *Indexer) IndexProject(ctx context.Context, root string) (*IndexStats, error) {
 	return idx.projectIdx.Index(ctx, root)
+}
+
+// IndexFile re-indexes a single file: clears old chunks, then re-indexes.
+func (idx *Indexer) IndexFile(ctx context.Context, path string) error {
+	return idx.projectIdx.IndexFile(ctx, path)
 }
 
 // filterTestFiles returns a function that removes test files from a list using config patterns.

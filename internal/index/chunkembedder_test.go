@@ -156,6 +156,8 @@ func (m *mockVectorStore) Add(ctx context.Context, ids []string, embeddings [][]
 	return nil
 }
 
+func (m *mockVectorStore) Delete(ctx context.Context, ids []string) error        { return nil }
+func (m *mockVectorStore) DeleteByFilePath(ctx context.Context, fp string) error { return nil }
 func (m *mockVectorStore) Query(ctx context.Context, embedding []float32, topK int) ([]Result, error) {
 	return nil, nil
 }
@@ -174,6 +176,8 @@ func (m *mockBM25Store) Add(ctx context.Context, id, text string, meta map[strin
 	return nil
 }
 
+func (m *mockBM25Store) Delete(id string) error                 { return nil }
+func (m *mockBM25Store) DeleteByFilePath(filePath string) error { return nil }
 func (m *mockBM25Store) Query(ctx context.Context, query string, topK int) ([]Result, error) {
 	return nil, nil
 }
