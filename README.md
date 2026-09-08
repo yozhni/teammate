@@ -80,6 +80,68 @@ make build-cli
 | `teammate serve` | Start MCP server for LLM integration (stdio) |
 | `teammate mcp-config` | Generate MCP config files for AI assistants |
 
+### Running Commands in Parallel
+
+Some commands can run at the same time, others cannot. The constraint is the **Bleve index** (powered by BoltDB) — BoltDB opens the index file with an exclusive lock, so **only one process can have the index open at a time**, whether for reading or writing.
+
+**Commands that WRITE the index:** `index`, `watch`, `restore`
+**Commands that READ the index:** `search`, `graph`, `status`, `query`, `check`, `serve`
+
+#### Safe to run together
+
+| Commands | Why |
+|----------|-----|
+| `search` + `graph` | Different stores (Bleve vs SQLite); both read-only — **wait, check below instead** |
+| `backups` + any read command | Backups reads backup dir, not index dir |
+| `mcp-config` + anything | Only writes `.cursor/`, `.codex/`, `.windsurf/` — no index overlap |
+
+> **Important:** Even read-only commands are **NOT** safe to run in parallel with each other or with writers, because each opens the Bleve/Bolt index file exclusively. Running `search` while `watch` has the index open will fail with a Bolt lock error. See the safe patterns below for workarounds.
+
+#### NOT safe to run together (same project)
+
+| Commands | Result |
+|----------|--------|
+| `index` + `index` | Bolt file lock conflict |
+| `index` + `watch` | Both write Bleve → panic or corruption |
+| `watch` + `watch` | Two goroutines writing Bleve concurrently |
+| `restore` + `index` | Restore overwrites index files mid-write |
+| `serve` + `index` | Server holds Bleve open, index tries to write → conflict |
+| `search` + `watch` | Search opens Bleve while watch writes → Bolt lock error |
+| `check` + `watch` | Check opens Bleve while watch writes → Bolt lock error |
+| any two index-using commands | Any combination → Bolt exclusive lock conflict |
+
+#### Safe patterns
+
+```bash
+# ✅ OK: run commands sequentially
+teammate index .
+teammate search "auth"
+
+# ✅ OK: search different projects (separate index files)
+teammate search "handler" ~/project-a &
+teammate search "auth" ~/project-b
+
+# ✅ OK: backups + search (reads different directories)
+teammate backups &
+teammate search "handler"
+
+# ✅ OK: generate MCP config while anything runs
+teammate mcp-config
+teammate index . &
+
+# ❌ NOT OK: watch + check on same project
+teammate watch &
+teammate check                    # → Bolt lock error
+
+# ❌ NOT OK: search + watch on same project
+teammate watch &
+teammate search "auth"            # → Bolt lock error
+
+# ❌ NOT OK: two index commands on same project
+teammate index . &
+teammate index .                  # → Bolt lock conflict
+```
+
 ## Architecture
 
 ```

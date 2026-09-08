@@ -741,12 +741,12 @@ indexing:
 - [ ] May combine: A for common technologies, B for project-specific or newer tools
 - [ ] Offline-aware: use what's in the project, not external APIs at query time
 - [x] Extend language support: `sourceExtensions` auto-derived from `grammars.AllLanguages()` — all 40+ gotreesitter languages indexed by default. Users can exclude specific extensions via `exclude_extensions` in config.yaml. Now empty.
-- [ ] Extend list of file extensions: currently only source code files are indexed. Add support for indexing config files (`.env`, `.toml`, `.ini`), infrastructure files (`.tf`, Kubernetes manifests), and dependency files (`go.mod`, `package.json`, `requirements.txt`) as source for richer context in LLM responses.add support for .cs and other that are not suported.
+- [ ] Extend list of indexed files for richer LLM context. Non-source files are collected as **doc chunks** (via `DataCollector`), not as source code. `go.mod`, `package.json`, `requirements.txt`, lockfiles, and `.env`(+variants) are now collected. Still open: `.toml`, `.ini`, `.tf`, Kubernetes manifests, `pyproject.toml`. Note `.cs` and other languages are already covered by the auto-derived `sourceExtensions`.
 - [ ] Fix collection gaps (current gaps identified):
   - `docker-compose.yml` — currently only collected if contains `jobs:` (CI format), not `services:` (compose format). Need to detect and collect compose services
-  - `.env` / `.env.example` — not collected. Should extract variable names and comments for context
-  - `requirements.txt`, `pyproject.toml`, `Gemfile`, `build.gradle` — not supported by DependencyCollector. Add support
-  - `.gitlab-ci.yml`, `Jenkinsfile`, `.circleci/config.yml` — only GitHub Actions supported. Add GitLab CI, Jenkins, CircleCI
+  - [x] `.env` / `.env.example` — was not collected. Now extracted via `EnvCollector` (`internal/docs/env.go`); variable names + trailing comments indexed, **values intentionally omitted** to avoid indexing secrets
+  - [x] `requirements.txt`, `Gemfile`, `build.gradle` — now supported by `DependencyCollector` (line-based via shared `LineCollector`). `pyproject.toml` still TBD (TOML section-aware)
+  - `.gitlab-ci.yml`, `Jenkinsfile`, `.circleci/config.yml` — `Jenkinsfile` done (stages via `collectJenkinsfile`). GitLab CI + CircleCI still TBD
   - SQL queries inside Go code — not extracted. Consider scanning for `db.Query`, `db.Exec` patterns to link Go code to DB tables
   - Terraform (`.tf`), Kubernetes manifests — not supported. Low priority but useful for infra-heavy projects
   - Migration files (`migrations/*.sql`) — collected as generic SQL but no migration-specific ordering/versioning
@@ -767,6 +767,88 @@ indexing:
   - Database indexes and query patterns (from migration files or ORM configs)
   - Error handling patterns and custom error types
   - Middleware chains and request/response patterns
+- [ ] **Fix concurrent indexing + multi-process access** — bleve/bolt doesn't support concurrent writes or multi-process access. See **Command Parallelism** section for full analysis.
+  - **Root cause:** Watcher's `time.AfterFunc` creates goroutines calling `IndexFile` without serialization; bleve panics on concurrent writes; multi-process access (watch + check) corrupts the bolt index
+  - **Part 1: Serialize IndexFile calls** — add `sync.Mutex` in `watcher.go` `Watch` method around handler calls to prevent concurrent goroutines from calling `IndexFile` simultaneously
+  - **Part 2: Content hashing** — compute SHA-256 of file content before re-indexing in `ProjectIndexer.IndexFile`; skip if hash matches last indexed hash (fixes no-op re-indexing on add-space-then-undo)
+  - **Part 3: Copy-on-open for reads** — when a reading command (`check`/`search`/`graph`/`status`) starts and the index is **locked** by another process (watch/index/restore), copy `.teammate/index/data/` directory to a temporary location (`.teammate/index_<cmd>_tmp/`); each command gets its own Bolt file handle via `bleve.Open(copyPath)` → **no lock conflict**. After command finishes (normal exit or error), delete entire temp directory via `defer os.RemoveAll(tmpDir)`. If index is **not locked**, read directly from live index without copying (avoids unnecessary I/O). `watch`/`index`/`restore` write to live index unchanged but see Part 4 for writer coordination.
+  - **Part 4: Writer coordination** — `watch`, `index`, `restore` all write to same Bolt file; add `.teammate/index.lock` file with `flock` exclusive lock. Before starting, check if lock exists; if yes, show message "index locked by another process (PID X) — run `teammate watch` to monitor changes or wait" and exit gracefully. On completion, release lock and remove lock file. This prevents `watch`+`index`+`restore` from simultaneous write conflicts.
+  - **Part 5: Panic recovery** — add `recover()` in `EmbedAndStore` to catch bleve panics; on panic, close+recreate bleve index and log error instead of crashing
+  - **Part 6: Temp file cleanup** — always delete temp copy after command exits via `defer os.RemoveAll(tmpDir)`; this runs on normal exit, errors, and process termination (except SIGKILL). Do not delete before command starts — command needs data during execution.
+  - Files: `internal/watcher/watcher.go`, `internal/index/project.go`, `internal/index/indexer.go`, `internal/index/chunkembedder.go`, `internal/index/copier.go`, `cmd/teammate/{check,search,graph,status,query}.go`, `cmd/teammate/{index,watch,restore}.go`
+
+#### Detailed Plan: Track A (Collection Gaps) + Track B (Stack Detection)
+
+A shared line-based collector framework was introduced to reduce duplication. Tracks A and B are the concrete work items that build on it.
+
+##### Track A — Collection Gaps (makes `teammate index` collect richer context)
+
+All changes live in `internal/docs/` (plus `tests/testdata/`). A generic line-based engine is the foundation:
+
+- **`internal/docs/linecollector.go`** (DONE) — `LineRule` + `LineCollector` + shared `collectLineChunks` / `collectLineChunksFromLines`. Line-oriented formats are described as data (regex + optional `Build`), not bespoke loops. Migrated collectors: `requirements.txt`, `Dockerfile`, `Makefile` (removed bespoke per-parse funcs), and added **`Gemfile`**, **`build.gradle`**, **`Jenkinsfile`**.
+- **`internal/docs/env.go`** (DONE) — `EnvCollector` for `.env` / `.env.example` / `.env.local` / `.env.dev` / `.env.prod` / `.env.test`. Emits one `doc_config` chunk per var (`config_type=env_var`, `key=` metadata). **Values are omitted** for privacy.
+
+**A.1 docker-compose `services:`** — `dockerfile.go::Collect` currently only collects `jobs:` (CI). Add a `services:` branch (filenames `docker-compose.yml`/`compose.yml`) → one `doc_config` chunk per service, `config_type=compose_service`.
+
+**A.2 CI formats** — `.gitlab-ci.yml` (reuse `collectCIWorkflow`; jobs at 2-space indent), `.circleci/config.yml` (also `jobs:`/`workflows:`), both via filename-match branches in `Collect`.
+
+**A.4 remaining deps** — `pyproject.toml` (TOML section-aware, NOT line rules — `[project]` `dependencies`, `[project.optional-dependencies]`, `[build-system]`).
+
+**A.6 infra collectors (low priority)** — new `internal/docs/terraform.go` (`.tf` resources/variables → `tf_resource`/`tf_variable`), `internal/docs/k8s.go` (`.yaml`/`.yml` with `kind:` → `k8s_manifest`; must avoid double-collecting commit/CI files), migration `.sql` ordering metadata.
+
+**A.5 transitive-dep acceptance test** — `tests/testdata/lockfiles/` fixture for the full chain `@reportportal/client-javascript → glob → minimatch → brace-expansion`; `TestCollectPackageLock_TransitiveChain` asserting all 4 nodes + 3 edges surface with resolved versions.
+
+> **Double-collect guard:** `.yaml`/`.yml` is claimed by both `DockerfileCollector` and any future `KubernetesCollector`. Each collector returns nil chunks unless its marker (`jobs:`/`services:` vs `kind:`) is present, so a single file yields chunks from only one. Add an explicit overlap test.
+
+##### Track B — Stack Detection + Prompt Enrichment
+
+Detect the project's stack at index time, persist it, and inject it into the LLM system prompt so `teammate query` answers are context-aware.
+
+- **`internal/stack/`** (new package) — `Detect(root string, fileCollector *index.FileCollector) *Stack`; pure, no I/O at query time. `Stack` holds `Languages`, `Frameworks`, `Configs`, `Infra`, `Dependencies`, `EnvVars`, and a human-readable `Summary`. Config files map to tech hints (go.mod → Go + gin/echo; package.json → JS/TS + react/next; requirements.txt/pyproject.toml → Python + django/fastapi; docker-compose.yml → orchestration; .github/workflows + .gitlab-ci → CI; Dockerfile → container; pom.xml/build.gradle → Java + spring; *.tf → terraform; *.yaml `kind:` → k8s).
+- **Persist at index time** — `index/stack.go`: detect in `ProjectIndexer.Index` and write `stack.json` under `IndexPath`. Add an `indexPath` field to `ProjectIndexer` (wired in `CreateIndexer`), since it doesn't receive the path today.
+- **Inject into system prompt** — `index/context.go`: add `Stack string` to `Context`; `BuildMessages` replaces a `{stack}` placeholder (alongside `{context}`/`{code}`). `ContextBuilder` gets a `stackPath`. Update `configs/prompts/*.md`.
+- **Approach selection** — use **Approach A** (LLM knowledge, injected into system prompt) for common techs; defer **Approach B** (download/index docs) since it conflicts with the offline/privacy principle. Document this decision in `teamMate.md`.
+- **Tests** — `internal/stack/stack_test.go` (Detect on fixture dirs), `internal/index/stack_test.go` (round-trip serialize/load, missing file → empty no error), `context_test.go` (placeholder replaced), prompt-template render check.
+
+##### Open questions (decide before impl)
+
+1. `.env` values — decision made: **omit values**, index key + comment only (privacy). Locked in.
+2. A.6 (Terraform/K8s/migrations) — include now, or defer as stretch? 
+3. Track B — confirm **Approach A only**, defer Approach B (offline/privacy).
+4. `ProjectIndexer` config surface — OK to add `indexPath` field, or prefer passing `*config.Config`?
+
+##### Suggested commits
+
+- **PR-A:** `internal/docs/{env,dockerfile,terraform,k8s}.go` + `linecollector.go` + tests + testdata. (A.1–A.6)
+- **PR-B:** `internal/stack/` + `index/stack.go` + `context.go` + prompts + config. (B.1–B.6)
+
+Each passes `make commit-check`.
+
+#### Query Staleness Problem
+
+**Problem:** When `teammate query "some query"` runs, the index snapshot is taken at command start time. If `teammate index` or `teammate watch` updates the index during the query session, results reflect the **state at query-start time**, not the latest state. This is intentional (prevents BoltDB conflicts) but may leave users with seemingly "stale" results.
+
+**Solutions:**
+
+| Solution | How it works |
+|----------|-------------|
+| **Snapshot-at-start** (Part 3) | Query always uses index state as-of first run. New queries get fresh snapshots. |
+| **Chat persistence** | `.teammate/query_state.json` saves conversation state on exit; re-running resumes conversation with fresh snapshot. |
+| **`--refresh` flag** (future) | Force new index snapshot, discard prior chat history — start completely fresh. |
+| **User instruction** | *"Run `teammate query` again to refresh with latest index"* — simple and predictable. |
+
+**Behavior matrix:**
+
+| Scenario | Index state used | Chat state |
+|----------|-----------------|------------|
+| `teammate query "auth"` then `teammate index .` | State **before** `index` started | ❌ Lost (new process) |
+| `teammate query "auth"` → re-run later | **Same** state (if no index update) | ❌ Lost without persistence |
+| **With chat persistence** | ✅ Same | ✅ **Resumed** from saved state |
+| `teammate query --refresh` | ✅ Fresh snapshot | ✅ **Discarded** (new start) |
+
+- **Part 7: Query staleness UX** — add `--refresh` flag to `teammate query` for fresh start; document chat persistence via `.teammate/query_state.json`.
+
+  - Files: `cmd/teammate/query.go`, `internal/query_state/`
 
 **Deliverable:** LLM responses aware of project stack; context includes technology-specific patterns and idioms
 
@@ -900,6 +982,62 @@ Goal: bound agent input so prefill stays in the "fine" range. Prefill scales lin
 **3.5 Commit hygiene:**
 - One commit per fix track (keep_alive; agent budget) — not mixed
 - Before commit: `make commit-check` (vet, build, golangci-lint, tests, bench)
+
+#### Week 11.6: Flexible LLM Providers (local Ollama + hosted models)
+
+**Goal:** Let `teammate query` / `teammate check` use either a **local LLM** (Ollama at `localhost:11434`) or an **online hosted model** (OpenAI-compatible endpoint), selected via config — no code change to switch.
+
+**Current state:** `llm.OllamaClient` (`internal/llm/ollama.go:61`) is a single interface mixing inference (`Chat`/`ChatStream`/`Generate`/`Embed`) with Ollama-only model management (`Pull`/`List`/`Show`/`Delete`). The model-management methods are **not used** in production code (confirmed: only testdata). `CreateOllamaClient(...)` is called directly in 3 places: `internal/index/indexer.go:54` (embed), `internal/router/router.go:46` (chat), `cmd/teammate/check.go:92` (chat).
+
+**Plan:**
+
+1. **Split the interface** — extract a provider-agnostic inference interface in `internal/llm`:
+   ```go
+   // LLMClient is a provider-agnostic inference contract.
+   type LLMClient interface {
+       Chat(ctx, []Message, *ChatOptions) (*ChatResponse, error)
+       ChatStream(ctx, []Message, *ChatOptions, func(ChatResponse) bool) error
+       Generate(ctx, string, *GenerateOptions) (*GenerateResponse, error)
+       Embed(ctx, []string) ([][]float32, error)
+   }
+   ```
+   `OllamaClient` keeps its model-management methods (it satisfies `LLMClient`). Change call sites to depend on `LLMClient` where they only infer.
+
+2. **OpenAI-compatible client** — new `internal/llm/openai_compat.go` implementing `LLMClient` over HTTP:
+   - `POST {base_url}/v1/chat/completions` (streaming via SSE + non-streaming) → `Chat`/`ChatStream`/`Generate`.
+   - `POST {base_url}/v1/embeddings` → `Embed`.
+   - Bearer-token auth (`Authorization: Bearer <api_key>`).
+   - This covers OpenAI, Groq, Together, Fireworks, OpenRouter, DeepSeek, Mistral, Qwen (DashScope) — everything exposing the OpenAI-compatible API.
+
+3. **Config** (`internal/config/config.yaml` + `config.go`) — add under `llm:`:
+   ```yaml
+   provider: "ollama"        # "ollama" (local) or "openai_compat" (hosted)
+   base_url: "http://localhost:11434"   # Ollama URL or OpenAI-compatible base URL
+   api_key: ""               # only for hosted providers; NEVER log/commit
+   ```
+   Reuse the existing `ollama_url` as the base URL default to avoid breaking current configs. `keep_alive` and `num_ctx` are Ollama-specific and ignored by the hosted client.
+
+4. **Factory + wiring** — new `internal/llm/factory.go` `CreateLLMClient(cfg *config.Config) (LLMClient, error)` that switches on `provider`. Replace the 3 direct `CreateOllamaClient` calls (indexer/router/check) with the factory so chat **and** embed both follow the configured provider.
+
+5. **Embedding consideration (important)** — the tuned code-embedding model `CodeRankEmbed` is Ollama-specific and not hosted. Two options:
+   - **A. Hosted everything**: use the provider's `/v1/embeddings` + a hosted embed model (e.g. `text-embedding-3-small`) for search/indexing. Requires the provider to serve embeddings.
+   - **B. Hybrid (recommended)**: chat → hosted provider, embeddings → stay on local Ollama. Add separate config for the embed provider. Most flexible and doesn't degrade search quality.
+   Decide in the open questions before implementing.
+
+6. **Tests**:
+   - Mock HTTP server for `OpenAICompatClient` — assert request path/body, `Authorization` header, streaming SSE parsing, and embed response shape. Table-driven.
+   - Config — `provider` mapping + `base_url`/`api_key` wiring; defaults preserved (`ollama` + `ollama_url`).
+   - Factory — returns Ollama client for `provider: ollama`, OpenAI-compat for `provider: openai_compat`.
+   - Existing Ollama tests unchanged (regression guard).
+
+7. **Security** — `api_key` must never be logged or committed. Support env var override (`TEAMMATE_API_KEY` / provider standard, e.g. `OPENAI_API_KEY`) and add a `.gitignore` note / config example.
+
+**Deliverable:** `teammate` works against local Ollama or an online hosted model by changing one config value; embeddings either hosted or hybrid, per decision.
+
+**Open questions:**
+- Which hosted providers? (OpenAI-compatible covers most; do we also need Anthropic/Gemini native APIs, or is OpenAI-compat sufficient for now?)
+- Embeddings: force-local (hybrid) or also remote (option A)?
+- API key handling: config file vs env var only; how to surface a missing/invalid key error clearly.
 
 ---
 
@@ -1107,6 +1245,94 @@ teammate serve
 
 # Start MCP server (HTTP mode)
 teammate serve --transport http --port 8080
+```
+
+---
+
+## Command Parallelism
+
+### Resource Access Matrix
+
+| Command | Writes index | Reads index | Reads backups | Reads FS | Writes FS (non-index) | Uses Ollama |
+|---------|:------------:|:-----------:|:-------------:|:--------:|:---------------------:|:-----------:|
+| `index` | ✅ | — | — | ✅ | — | ✅ (embed) |
+| `watch` | ✅ | — | — | ✅ | — | ✅ (embed) |
+| `search` | — | ✅ | — | — | — | — |
+| `graph` | — | ✅ | — | — | — | — |
+| `status` | — | ✅ | — | — | — | — |
+| `query` | — | ✅ | — | — | — | ✅ (chat) |
+| `check` | — | ✅ | — | ✅ | — | ✅ (chat) |
+| `backups` | — | — | ✅ | — | — | — |
+| `restore` | ✅ | — | ✅ | — | — | — |
+| `serve` | — | ✅ (bg load) | — | — | — | — |
+| `mcp-config` | — | — | — | — | ✅ (config files) | — |
+
+### Concurrency Rules
+
+**Only one writer at a time.** `index`, `watch`, and `restore` all write to the BM25 (bleve/bolt) index. Bleve uses bolt under the hood, which does NOT support concurrent writes within a process (panics) or across processes (file lock blocks/corrupts). This is the root cause of the known bug where `teammate watch` + `teammate check` corrupt the index.
+
+| Scenario | Safe? | Why |
+|----------|:-----:|-----|
+| `search` ∥ `search` | ✅ | Both read-only; bleve reads are thread-safe |
+| `search` ∥ `graph` | ✅ | Different stores (bleve vs SQLite), both read-only |
+| `query` ∥ `query` | ✅ | Read-only + separate Ollama requests |
+| `search` ∥ `status` | ✅ | Both read-only |
+| `backups` ∥ `search` | ✅ | Backups reads backup dir; search reads index dir |
+| `index` ∥ `search` | ⚠️ | Index writes bleve while search reads → possible partial read or panic |
+| `index` ∥ `index` | ❌ | Two bleve writers → bolt file lock conflict → corruption |
+| `index` ∥ `watch` | ❌ | Same as above — both write bleve |
+| `watch` ∥ `watch` | ❌ | Two watcher goroutines writing bleve concurrently |
+| `restore` ∥ `index` | ❌ | Restore overwrites index files while index writes them |
+| `restore` ∥ `search` | ⚠️ | Restore replaces index dir; search may read partial state |
+| `serve` ∥ `search` | ✅ | Serve loads index once (read-only); search reads concurrently |
+| `serve` ∥ `index` | ❌ | Index writes bleve; serve holds bleve open for reads → bolt conflict |
+| `mcp-config` ∥ anything | ✅ | Only writes `.cursor/`, `.codex/`, `.windsurf/` — no index overlap |
+
+### Multi-Process Issues
+
+Each `teammate` invocation opens its own bleve handle. Bolt (bleve's storage engine) uses `flock` at the OS level:
+
+- **Same process, concurrent writes:** panic (bolt `flock` is per-process, not per-goroutine)
+- **Different processes, concurrent writes:** second process blocks on `flock`, or fails with "timeout" error
+- **Different processes, read + write:** reader may see inconsistent state mid-write
+
+This is why `teammate watch` (long-running) + `teammate check` (one-shot) corrupt the index — they are separate OS processes both writing to the same bolt file.
+
+### Planned Fix (Week 10, documented in §770-776)
+
+The concurrent indexing fix addresses these issues:
+
+1. **Part 1: `sync.Mutex` in watcher** — serializes `IndexFile` calls within the same process (prevents goroutine races from `time.AfterFunc`)
+2. **Part 2: Content hashing** — SHA-256 of file content before re-indexing; skip if unchanged (prevents no-op writes that trigger bleve corruption)
+3. **Part 3: `flock` for multi-process** — acquire exclusive file lock when `teammate watch` starts; `check`/`search` check lock before opening index; report "index locked by another process" and exit gracefully
+4. **Part 4: Panic recovery in `EmbedAndStore`** — catch bleve panics, close+recreate index, log error instead of crashing
+
+### Safe Parallel Patterns for Users
+
+```bash
+# ✅ Multiple searches in parallel (e.g., MCP server + manual search)
+teammate serve --transport http &
+teammate search "auth"                    # concurrent reads OK
+
+# ✅ Search while indexing a DIFFERENT project
+teammate index ~/project-a &              # writes project-a index
+teammate search "auth" ~/project-b        # reads project-b index — no conflict
+
+# ✅ Backup listing during search
+teammate backups &
+teammate search "handler"
+
+# ❌ DO NOT: watch + check on same project
+teammate watch &                           # writing bleve
+teammate check                             # also writes bleve → corruption
+
+# ❌ DO NOT: two index commands on same project
+teammate index . &
+teammate index .                           # bolt lock conflict
+
+# ❌ DO NOT: index while serve is running on same project
+teammate serve --transport http &          # holds bleve open
+teammate index .                           # writes bleve → conflict
 ```
 
 ---
@@ -1540,6 +1766,7 @@ github.com/yozhni/teammate/
 10. **Week 9:** LLM Agent Logic (file references, verification, staleness detection)
 11. **Week 10:** Stack Detection + Prompt Enrichment (analyze modern market, extend indexed file extensions, fix collection gaps)
 12. **Week 11:** LLM Polish (MCP refactor, real tokenizer, conversation history, fallback model)
+12b. **Week 11.6:** Flexible LLM Providers (local Ollama + hosted OpenAI-compatible models)
 13. **Week 12-13:** VS Code Extension
 14. **Week 14:** Multi-Project Ecosystem + Release
 15. **Week 15:** Phase 8 MCP Server Polish (error handling, auth layer)

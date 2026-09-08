@@ -3,6 +3,7 @@ package docs
 import (
 	"encoding/json"
 	"regexp"
+	"sort"
 	"strings"
 
 	"golang.org/x/mod/modfile"
@@ -32,6 +33,7 @@ func (c *DependencyCollector) Extensions() []string {
 		"package-lock.json", "npm-shrinkwrap.json",
 		"yarn.lock", "pnpm-lock.yaml", "poetry.lock",
 		"Pipfile.lock", "requirements.txt",
+		"Gemfile", "build.gradle",
 	}
 }
 
@@ -39,6 +41,8 @@ var (
 	mavenDepRegex   = regexp.MustCompile(`(?s)<dependency>.*?</dependency>`)
 	mavenFieldRegex = regexp.MustCompile(`<(\w+)>([^<]+)</`)
 	cargoDepRegex   = regexp.MustCompile(`^(\w+)\s*=\s*"(.+)"`)
+	gemfileRegex    = regexp.MustCompile(`^\s*gem\s+["']([^"']+)["']\s*(?:,\s*["']([^"']+)["'])?`)
+	gradleRegex     = regexp.MustCompile(`^\s*(\w+)\s+["']([^"']+)["']`)
 )
 
 // Collect extracts package names, versions, and dependencies from manifest files.
@@ -69,6 +73,10 @@ func (c *DependencyCollector) Collect(path string, content []byte) ([]DocChunk, 
 		return c.collectPipfileLock(path, content), nil
 	case "requirements.txt":
 		return c.collectRequirementsTxt(path, content), nil
+	case "Gemfile":
+		return c.collectGemfile(path, content), nil
+	case "build.gradle":
+		return c.collectGradle(path, content), nil
 	}
 
 	return nil, nil
@@ -608,7 +616,13 @@ func (c *DependencyCollector) collectPipfileLock(path string, content []byte) []
 	}
 
 	var chunks []DocChunk
-	for name, dep := range raw.Default {
+	var names []string
+	for name := range raw.Default {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		dep := raw.Default[name]
 		if dep.Version == "" {
 			continue
 		}
@@ -631,30 +645,91 @@ func (c *DependencyCollector) collectPipfileLock(path string, content []byte) []
 var reqLine = regexp.MustCompile(`^([A-Za-z0-9_.-]+)\s*([><=!~]+)\s*([^\s,]+)`)
 
 func (c *DependencyCollector) collectRequirementsTxt(path string, content []byte) []DocChunk {
-	var chunks []DocChunk
-	lines := strings.Split(string(content), "\n")
-
-	for i, line := range lines {
+	skip := func(line string) bool {
 		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "-") {
-			continue
-		}
-		m := reqLine.FindStringSubmatch(line)
-		if m == nil {
-			continue
-		}
-		chunks = append(chunks, DocChunk{
-			Source:    path,
-			ChunkType: chunkTypeDocDependency,
-			Name:      m[1],
-			Content:   m[1] + " " + m[2] + " " + m[3],
-			LineStart: i + 1,
-			LineEnd:   i + 1,
-			Metadata: map[string]string{
-				"dep_type": "requirements",
-				"version":  m[2] + " " + m[3],
-			},
-		})
+		return line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "-")
 	}
-	return chunks
+	rule := LineRule{
+		Name:      "requirements",
+		Match:     reqLine,
+		ChunkType: chunkTypeDocDependency,
+		Build: func(path string, line int, sub []string) (DocChunk, bool) {
+			return DocChunk{
+				Source:    path,
+				ChunkType: chunkTypeDocDependency,
+				Name:      sub[1],
+				Content:   sub[1] + " " + sub[2] + " " + sub[3],
+				LineStart: line,
+				LineEnd:   line,
+				Metadata: map[string]string{
+					"dep_type": "requirements",
+					"version":  sub[2] + " " + sub[3],
+				},
+			}, true
+		},
+	}
+	return collectLineChunks(path, content, skip, rule)
+}
+
+func (c *DependencyCollector) collectGemfile(path string, content []byte) []DocChunk {
+	skip := func(line string) bool {
+		line = strings.TrimSpace(line)
+		return line == "" || strings.HasPrefix(line, "#")
+	}
+	rule := LineRule{
+		Name:      "gemfile",
+		Match:     gemfileRegex,
+		ChunkType: chunkTypeDocDependency,
+		Build: func(path string, line int, sub []string) (DocChunk, bool) {
+			content := sub[1]
+			if len(sub) > 2 && sub[2] != "" {
+				content += " " + sub[2]
+			}
+			version := sub[2]
+			return DocChunk{
+				Source:    path,
+				ChunkType: chunkTypeDocDependency,
+				Name:      sub[1],
+				Content:   content,
+				LineStart: line,
+				LineEnd:   line,
+				Metadata: map[string]string{
+					"dep_type": "gem",
+					"version":  version,
+				},
+			}, true
+		},
+	}
+	return collectLineChunks(path, content, skip, rule)
+}
+
+func (c *DependencyCollector) collectGradle(path string, content []byte) []DocChunk {
+	skip := func(line string) bool {
+		line = strings.TrimSpace(line)
+		return line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "//")
+	}
+	rule := LineRule{
+		Name:      "gradle",
+		Match:     gradleRegex,
+		ChunkType: chunkTypeDocDependency,
+		Build: func(path string, line int, sub []string) (DocChunk, bool) {
+			coord := sub[2]
+			if !strings.Contains(coord, ":") {
+				return DocChunk{}, false
+			}
+			return DocChunk{
+				Source:    path,
+				ChunkType: chunkTypeDocDependency,
+				Name:      coord,
+				Content:   coord,
+				LineStart: line,
+				LineEnd:   line,
+				Metadata: map[string]string{
+					"dep_type":    "gradle_dep",
+					"config_type": sub[1],
+				},
+			}, true
+		},
+	}
+	return collectLineChunks(path, content, skip, rule)
 }

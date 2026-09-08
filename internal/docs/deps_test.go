@@ -577,6 +577,26 @@ brace-expansion>=2.0.1
 	}
 }
 
+func TestCollectRequirementsTxt_indentedLines(t *testing.T) {
+	// The original collector trimmed each line before matching. Leading
+	// whitespace must not prevent a requirement from being captured.
+	c := &DependencyCollector{}
+	input := []byte("  requests>=2.0\n   django==4.2\n")
+	chunks, err := c.Collect("requirements.txt", input)
+	if err != nil {
+		t.Fatalf("Collect() error: %v", err)
+	}
+	if len(chunks) != 2 {
+		t.Fatalf("got %d chunks, want 2", len(chunks))
+	}
+	if chunks[0].Name != "requests" {
+		t.Errorf("chunks[0].Name = %q, want requests", chunks[0].Name)
+	}
+	if chunks[1].Name != "django" {
+		t.Errorf("chunks[1].Name = %q, want django", chunks[1].Name)
+	}
+}
+
 func TestCollectNpmShrinkwrap(t *testing.T) {
 	input := []byte(`{
   "packages": {
@@ -602,6 +622,87 @@ func TestCollectUnknownDepFile(t *testing.T) {
 	}
 	if len(chunks) != 0 {
 		t.Errorf("got %d chunks, want 0 for unknown file", len(chunks))
+	}
+}
+
+func TestCollectGemfile(t *testing.T) {
+	c := &DependencyCollector{}
+	content := []byte(`source "https://rubygems.org"
+
+gem "rails", "~> 7.0"
+gem "pg"
+`)
+	chunks, err := c.Collect("Gemfile", content)
+	if err != nil {
+		t.Fatalf("Collect() error: %v", err)
+	}
+	if len(chunks) != 2 {
+		t.Fatalf("got %d chunks, want 2", len(chunks))
+	}
+	assertChunk(t, chunks[0], "rails", "~> 7.0", "gem")
+	assertChunk(t, chunks[1], "pg", "", "gem")
+}
+
+func TestCollectGemfile_SkipsCommentsAndSource(t *testing.T) {
+	c := &DependencyCollector{}
+	content := []byte(`# frozen_string_literal: true
+source "https://rubygems.org"
+gem "nokogiri"
+`)
+	chunks, err := c.Collect("Gemfile", content)
+	if err != nil {
+		t.Fatalf("Collect() error: %v", err)
+	}
+	if len(chunks) != 1 {
+		t.Fatalf("got %d chunks, want 1", len(chunks))
+	}
+	assertChunk(t, chunks[0], "nokogiri", "", "gem")
+}
+
+func TestCollectGradle(t *testing.T) {
+	c := &DependencyCollector{}
+	content := []byte(`plugins {
+    id 'java'
+}
+
+dependencies {
+    implementation 'com.google.guava:guava:31.1-jre'
+    api 'org.springframework:spring-core:5.3.0'
+}
+`)
+	chunks, err := c.Collect("build.gradle", content)
+	if err != nil {
+		t.Fatalf("Collect() error: %v", err)
+	}
+	if len(chunks) != 2 {
+		t.Fatalf("got %d chunks, want 2", len(chunks))
+	}
+	if chunks[0].Name != "com.google.guava:guava:31.1-jre" {
+		t.Errorf("Name = %q, want %q", chunks[0].Name, "com.google.guava:guava:31.1-jre")
+	}
+	if chunks[0].Metadata["config_type"] != "implementation" {
+		t.Errorf("config_type = %q, want %q", chunks[0].Metadata["config_type"], "implementation")
+	}
+	if chunks[0].Metadata["dep_type"] != "gradle_dep" {
+		t.Errorf("dep_type = %q, want %q", chunks[0].Metadata["dep_type"], "gradle_dep")
+	}
+	if chunks[1].Name != "org.springframework:spring-core:5.3.0" {
+		t.Errorf("Name = %q, want %q", chunks[1].Name, "org.springframework:spring-core:5.3.0")
+	}
+}
+
+func TestCollectGradle_SkipsNonDependencyCoordinates(t *testing.T) {
+	c := &DependencyCollector{}
+	// Coordinates without a ":" (e.g. plugin ids) are not dependencies.
+	content := []byte(`plugins {
+    id 'java'
+}`)
+	chunks, err := c.Collect("build.gradle", content)
+	if err != nil {
+		t.Fatalf("Collect() error: %v", err)
+	}
+	if len(chunks) != 0 {
+		t.Errorf("got %d chunks, want 0 for non-dependency coordinates", len(chunks))
 	}
 }
 

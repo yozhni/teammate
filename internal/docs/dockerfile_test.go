@@ -148,3 +148,85 @@ func TestCollectMakefile_SkipsDotTargets(t *testing.T) {
 		t.Error("should not include .PHONY target")
 	}
 }
+
+func TestCollectDockerfile_Stages(t *testing.T) {
+	c := &DockerfileCollector{}
+	lines := []string{
+		"FROM golang:1.21 AS builder",
+		"RUN go build -o /bin/app .",
+		"EXPOSE 8080",
+		"FROM alpine:3.19",
+	}
+
+	chunks := c.collectDockerfile("Dockerfile", lines)
+
+	if len(chunks) != 4 {
+		t.Fatalf("expected 4 chunks, got %d", len(chunks))
+	}
+	if chunks[0].Metadata["config_type"] != "docker_stage" {
+		t.Errorf("chunks[0] config_type = %q, want docker_stage", chunks[0].Metadata["config_type"])
+	}
+	if chunks[0].Name != "builder (from golang:1.21)" {
+		t.Errorf("chunks[0] Name = %q, want %q", chunks[0].Name, "builder (from golang:1.21)")
+	}
+	if chunks[1].Metadata["config_type"] != "docker_command" {
+		t.Errorf("chunks[1] config_type = %q, want docker_command", chunks[1].Metadata["config_type"])
+	}
+	if chunks[2].Metadata["config_type"] != "docker_port" {
+		t.Errorf("chunks[2] config_type = %q, want docker_port", chunks[2].Metadata["config_type"])
+	}
+	if chunks[3].Name != "alpine:3.19" {
+		t.Errorf("chunks[3] Name = %q, want %q", chunks[3].Name, "alpine:3.19")
+	}
+}
+
+func TestCollectDockerfileNoAlias(t *testing.T) {
+	c := &DockerfileCollector{}
+	lines := []string{
+		"FROM node:20",
+		"RUN npm install",
+	}
+
+	chunks := c.collectDockerfile("Dockerfile", lines)
+
+	if len(chunks) != 2 {
+		t.Fatalf("expected 2 chunks, got %d", len(chunks))
+	}
+	if chunks[0].Name != "node:20" {
+		t.Errorf("chunks[0] Name = %q, want %q", chunks[0].Name, "node:20")
+	}
+	if chunks[1].Content != "npm install" {
+		t.Errorf("chunks[1] Content = %q, want %q", chunks[1].Content, "npm install")
+	}
+}
+
+func TestCollectJenkinsfile_Stages(t *testing.T) {
+	c := &DockerfileCollector{}
+	lines := []string{
+		"pipeline {",
+		"    stages {",
+		"        stage('Build') {",
+		"            steps { sh 'go build' }",
+		"        }",
+		"        stage('Test') {",
+		"            steps { sh 'go test' }",
+		"        }",
+		"    }",
+		"}",
+	}
+
+	chunks := c.collectJenkinsfile("Jenkinsfile", lines)
+
+	if len(chunks) != 2 {
+		t.Fatalf("expected 2 chunks, got %d", len(chunks))
+	}
+	if chunks[0].Metadata["config_type"] != "ci_stage" {
+		t.Errorf("chunks[0] config_type = %q, want ci_stage", chunks[0].Metadata["config_type"])
+	}
+	if chunks[0].Name != "Build" {
+		t.Errorf("chunks[0] Name = %q, want %q", chunks[0].Name, "Build")
+	}
+	if chunks[1].Name != "Test" {
+		t.Errorf("chunks[1] Name = %q, want %q", chunks[1].Name, "Test")
+	}
+}
