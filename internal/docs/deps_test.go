@@ -254,7 +254,6 @@ func TestExtractMavenFields_DuplicateTags(t *testing.T) {
 func TestCollectPackageLock_v3(t *testing.T) {
 	c := &DependencyCollector{}
 	content := loadTestData(t, "lockfiles/package-lock-v3.json")
-
 	chunks, err := c.Collect("package-lock.json", content)
 	if err != nil {
 		t.Fatalf("Collect() error: %v", err)
@@ -297,6 +296,66 @@ func TestCollectPackageLock_v3(t *testing.T) {
 	}
 	if !edgeFound {
 		t.Error("missing dependency edge chunk")
+	}
+}
+
+func TestCollectPackageLock_TransitiveChain(t *testing.T) {
+	c := &DependencyCollector{}
+	content := loadTestData(t, "lockfiles/package-lock-chain.json")
+
+	chunks, err := c.Collect("package-lock.json", content)
+	if err != nil {
+		t.Fatalf("Collect() error: %v", err)
+	}
+
+	// 4 dependency chunks (client-javascript, glob, minimatch, brace-expansion)
+	// + 3 edge chunks (client-javascript->glob, glob->minimatch, minimatch->brace-expansion)
+	if len(chunks) != 7 {
+		t.Fatalf("got %d chunks, want 7", len(chunks))
+	}
+
+	found := make(map[string]bool)
+	var edges []DocChunk
+	for _, chunk := range chunks {
+		if chunk.ChunkType == chunkTypeDocDependencyEdge {
+			edges = append(edges, chunk)
+			continue
+		}
+		found[chunk.Name+":"+chunk.Metadata["version"]] = true
+	}
+
+	for _, want := range []string{
+		"@reportportal/client-javascript:5.1.0",
+		"glob:8.1.0",
+		"minimatch:5.0.1",
+		"brace-expansion:2.0.1",
+	} {
+		if !found[want] {
+			t.Errorf("missing dependency %s", want)
+		}
+	}
+
+	if len(edges) != 3 {
+		t.Fatalf("got %d edges, want 3", len(edges))
+	}
+	edgeNames := make(map[string]string)
+	for _, e := range edges {
+		edgeNames[e.Name] = e.Metadata["child_version_range"]
+	}
+	wantEdges := map[string]string{
+		"@reportportal/client-javascript->glob": "^8.0.3",
+		"glob->minimatch":                       "^5.0.1",
+		"minimatch->brace-expansion":            "^2.0.1",
+	}
+	for name, wantRange := range wantEdges {
+		gotRange, ok := edgeNames[name]
+		if !ok {
+			t.Errorf("missing edge %s", name)
+			continue
+		}
+		if gotRange != wantRange {
+			t.Errorf("edge %s child_version_range = %q, want %q", name, gotRange, wantRange)
+		}
 	}
 }
 
@@ -622,6 +681,90 @@ func TestCollectUnknownDepFile(t *testing.T) {
 	}
 	if len(chunks) != 0 {
 		t.Errorf("got %d chunks, want 0 for unknown file", len(chunks))
+	}
+}
+
+func TestCollectPyproject(t *testing.T) {
+	c := &DependencyCollector{}
+	content := []byte(`[project]
+name = "myapp"
+version = "0.1.0"
+dependencies = [
+    "requests>=2.28",
+    "fastapi>=0.100",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0",
+]
+`)
+	chunks, err := c.Collect("pyproject.toml", content)
+	if err != nil {
+		t.Fatalf("Collect() error: %v", err)
+	}
+	if len(chunks) != 4 {
+		t.Fatalf("got %d chunks, want 4", len(chunks))
+	}
+	assertChunk(t, chunks[0], "requests", ">=2.28", "pyproject_dep")
+	assertChunk(t, chunks[1], "fastapi", ">=0.100", "pyproject_dep")
+	assertChunk(t, chunks[2], "pytest", ">=7.0", "pyproject_dep")
+	if chunks[3].Metadata["dep_type"] != "python_package" {
+		t.Errorf("chunks[3] dep_type = %q, want python_package", chunks[3].Metadata["dep_type"])
+	}
+	if chunks[3].Name != "myapp" {
+		t.Errorf("chunks[3] Name = %q, want myapp", chunks[3].Name)
+	}
+}
+
+func TestCollectPyproject_InlineArray(t *testing.T) {
+	c := &DependencyCollector{}
+	content := []byte(`[project]
+name = "app"
+version = "1.0.0"
+dependencies = ["requests", "click"]
+`)
+	chunks, err := c.Collect("pyproject.toml", content)
+	if err != nil {
+		t.Fatalf("Collect() error: %v", err)
+	}
+	if len(chunks) != 3 {
+		t.Fatalf("got %d chunks, want 3", len(chunks))
+	}
+	assertChunk(t, chunks[0], "requests", "", "pyproject_dep")
+	assertChunk(t, chunks[1], "click", "", "pyproject_dep")
+	if chunks[2].Metadata["dep_type"] != "python_package" {
+		t.Errorf("chunks[2] dep_type = %q, want python_package", chunks[2].Metadata["dep_type"])
+	}
+}
+
+func TestCollectPyproject_BuildSystemRequires(t *testing.T) {
+	c := &DependencyCollector{}
+	content := []byte(`[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+`)
+	chunks, err := c.Collect("pyproject.toml", content)
+	if err != nil {
+		t.Fatalf("Collect() error: %v", err)
+	}
+	if len(chunks) != 2 {
+		t.Fatalf("got %d chunks, want 2", len(chunks))
+	}
+	if chunks[0].Metadata["dep_type"] != "pyproject_build_dep" {
+		t.Errorf("chunks[0] dep_type = %q, want pyproject_build_dep", chunks[0].Metadata["dep_type"])
+	}
+	assertChunk(t, chunks[0], "setuptools", ">=61.0", "pyproject_build_dep")
+	assertChunk(t, chunks[1], "wheel", "", "pyproject_build_dep")
+}
+
+func TestCollectPyproject_Empty(t *testing.T) {
+	c := &DependencyCollector{}
+	chunks, err := c.Collect("pyproject.toml", []byte(""))
+	if err != nil {
+		t.Fatalf("Collect() error: %v", err)
+	}
+	if len(chunks) != 0 {
+		t.Errorf("got %d chunks, want 0 for empty", len(chunks))
 	}
 }
 

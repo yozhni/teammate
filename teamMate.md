@@ -742,15 +742,15 @@ indexing:
 - [ ] Offline-aware: use what's in the project, not external APIs at query time
 - [x] Extend language support: `sourceExtensions` auto-derived from `grammars.AllLanguages()` — all 40+ gotreesitter languages indexed by default. Users can exclude specific extensions via `exclude_extensions` in config.yaml. Now empty.
 - [ ] Extend list of indexed files for richer LLM context. Non-source files are collected as **doc chunks** (via `DataCollector`), not as source code. `go.mod`, `package.json`, `requirements.txt`, lockfiles, and `.env`(+variants) are now collected. Still open: `.toml`, `.ini`, `.tf`, Kubernetes manifests, `pyproject.toml`. Note `.cs` and other languages are already covered by the auto-derived `sourceExtensions`.
-- [ ] Fix collection gaps (current gaps identified):
-  - `docker-compose.yml` — currently only collected if contains `jobs:` (CI format), not `services:` (compose format). Need to detect and collect compose services
+- [x] Fix collection gaps (current gaps identified):
+  - [x] `docker-compose.yml` — now collected via `collectCompose` (`dockerfile.go`); captures services + `image`/`ports`/`environment` metadata (`config_type=compose_service`). Filenames: docker-compose, compose.yml/yaml
   - [x] `.env` / `.env.example` — was not collected. Now extracted via `EnvCollector` (`internal/docs/env.go`); variable names + trailing comments indexed, **values intentionally omitted** to avoid indexing secrets
-  - [x] `requirements.txt`, `Gemfile`, `build.gradle` — now supported by `DependencyCollector` (line-based via shared `LineCollector`). `pyproject.toml` still TBD (TOML section-aware)
-  - `.gitlab-ci.yml`, `Jenkinsfile`, `.circleci/config.yml` — `Jenkinsfile` done (stages via `collectJenkinsfile`). GitLab CI + CircleCI still TBD
+  - [x] `requirements.txt`, `Gemfile`, `build.gradle`, `pyproject.toml` — now supported by `DependencyCollector` (line-based for requirements/Gemfile/build.gradle; TOML section-aware `collectPyproject` for pyproject.toml)
+  - [x] `.gitlab-ci.yml`, `Jenkinsfile`, `.circleci/config.yml` — `Jenkinsfile` (stages via `collectJenkinsfile`), `.gitlab-ci.yml` (jobs via `collectGitlabCI`), `.circleci/config.yml` (jobs via `collectCIWorkflow`)
   - SQL queries inside Go code — not extracted. Consider scanning for `db.Query`, `db.Exec` patterns to link Go code to DB tables
-  - Terraform (`.tf`), Kubernetes manifests — not supported. Low priority but useful for infra-heavy projects
-  - Migration files (`migrations/*.sql`) — collected as generic SQL but no migration-specific ordering/versioning
-- [ ] **Test case: transitive dependency chain on a real repo** — use https://github.com/yozhni/ct-test-automation (Playwright + ReportPortal test automation, ~5 source files + deps). Verified gap (Aug 2026): `package.json` IS indexed (produces `doc_dependency` chunks), but `package-lock.json` is NOT collected, so the transitive dep `brace-expansion` (chain `@reportportal/client-javascript → glob → minimatch@^5.0.1 → brace-expansion@2.0.1`, confirmed in the repo's package-lock.json) is unfindable — `teammate search "brace-expansion"` returns 0 hits. Reproduce: `git clone` the repo, run index, then search for the transitive dep name. Acceptance: after adding lockfile collection, the search must return the pinned transitive dep with resolved version, and a query about the known brace-expansion ReDoS/CVE must surface the full chain
+  - [x] Terraform (`.tf`), Kubernetes manifests — now collected: `TerraformCollector` (resources/variables/modules/providers) and `KubernetesCollector` (kind/name/apiVersion). `.yaml`/`.yml` double-collect guarded: k8s emits only with `kind:`, Dockerfile only with CI/compose markers
+  - [x] Migration files (`migrations/*.sql`) — now tagged with `migration_order` metadata (timestamp/sequential/Flyway V-prefixed filenames)
+- [x] **Test case: transitive dependency chain on a real repo** — use https://github.com/yozhni/ct-test-automation (Playwright + ReportPortal test automation, ~5 source files + deps). Verified gap (Aug 2026): `package.json` IS indexed (produces `doc_dependency` chunks), but `package-lock.json` is NOT collected, so the transitive dep `brace-expansion` (chain `@reportportal/client-javascript → glob → minimatch@^5.0.1 → brace-expansion@2.0.1`, confirmed in the repo's package-lock.json) is unfindable — `teammate search "brace-expansion"` returns 0 hits. Reproduce: `git clone` the repo, run index, then search for the transitive dep name. Acceptance: after adding lockfile collection, the search must return the pinned transitive dep with resolved version, and a query about the known brace-expansion ReDoS/CVE must surface the full chain. **Covered by** `tests/testdata/lockfiles/package-lock-chain.json` + `TestCollectPackageLock_TransitiveChain`.
 - [ ] Add non-relational DB support:
   - MongoDB: collect `schema`/collection definitions from Mongoose models, Prisma schemas, or JSON schema files
   - Redis: collect config files, key pattern documentation
@@ -788,17 +788,17 @@ All changes live in `internal/docs/` (plus `tests/testdata/`). A generic line-ba
 - **`internal/docs/linecollector.go`** (DONE) — `LineRule` + `LineCollector` + shared `collectLineChunks` / `collectLineChunksFromLines`. Line-oriented formats are described as data (regex + optional `Build`), not bespoke loops. Migrated collectors: `requirements.txt`, `Dockerfile`, `Makefile` (removed bespoke per-parse funcs), and added **`Gemfile`**, **`build.gradle`**, **`Jenkinsfile`**.
 - **`internal/docs/env.go`** (DONE) — `EnvCollector` for `.env` / `.env.example` / `.env.local` / `.env.dev` / `.env.prod` / `.env.test`. Emits one `doc_config` chunk per var (`config_type=env_var`, `key=` metadata). **Values are omitted** for privacy.
 
-**A.1 docker-compose `services:`** — `dockerfile.go::Collect` currently only collects `jobs:` (CI). Add a `services:` branch (filenames `docker-compose.yml`/`compose.yml`) → one `doc_config` chunk per service, `config_type=compose_service`.
+**A.1 docker-compose `services:`** — ✅ DONE. `collectCompose` (`dockerfile.go`) + `composeScanner` (image/ports/environment metadata), `config_type=compose_service`. Filenames: `docker-compose.yml/yaml`, `compose.yml/yaml`.
 
-**A.2 CI formats** — `.gitlab-ci.yml` (reuse `collectCIWorkflow`; jobs at 2-space indent), `.circleci/config.yml` (also `jobs:`/`workflows:`), both via filename-match branches in `Collect`.
+**A.2 CI formats** — ✅ DONE. `.gitlab-ci.yml` via `collectGitlabCI` (top-level jobs, reserved keys skipped), `.circleci/config.yml` via `collectCIWorkflow`, `Jenkinsfile` via `collectJenkinsfile`.
 
-**A.4 remaining deps** — `pyproject.toml` (TOML section-aware, NOT line rules — `[project]` `dependencies`, `[project.optional-dependencies]`, `[build-system]`).
+**A.4 remaining deps** — ✅ DONE. `pyproject.toml` via `collectPyproject` + `pyprojectScanner` (TOML section-aware: `[project]` name/version + dependencies, `[project.optional-dependencies]`, `[build-system]` requires).
 
-**A.6 infra collectors (low priority)** — new `internal/docs/terraform.go` (`.tf` resources/variables → `tf_resource`/`tf_variable`), `internal/docs/k8s.go` (`.yaml`/`.yml` with `kind:` → `k8s_manifest`; must avoid double-collecting commit/CI files), migration `.sql` ordering metadata.
+**A.6 infra collectors** — ✅ DONE. `internal/docs/terraform.go` (`.tf` resources/variables/modules/providers), `internal/docs/k8s.go` (`.yaml`/`.yml` with `kind:` → `k8s_manifest`, kind/name/api_version metadata), migration `.sql` ordering metadata in `sql.go` (`migration_order`).
 
-**A.5 transitive-dep acceptance test** — `tests/testdata/lockfiles/` fixture for the full chain `@reportportal/client-javascript → glob → minimatch → brace-expansion`; `TestCollectPackageLock_TransitiveChain` asserting all 4 nodes + 3 edges surface with resolved versions.
+**A.5 transitive-dep acceptance test** — ✅ DONE. `tests/testdata/lockfiles/package-lock-chain.json` + `TestCollectPackageLock_TransitiveChain` asserting all 4 nodes + 3 edges surface with resolved versions.
 
-> **Double-collect guard:** `.yaml`/`.yml` is claimed by both `DockerfileCollector` and any future `KubernetesCollector`. Each collector returns nil chunks unless its marker (`jobs:`/`services:` vs `kind:`) is present, so a single file yields chunks from only one. Add an explicit overlap test.
+> **Double-collect guard** (verified by `TestYamlNoDoubleCollect`): `.yaml`/`.yml` is claimed by `DockerfileCollector` (CI/compose) and `KubernetesCollector`. `KubernetesCollector` returns nil unless `kind:` present; `DockerfileCollector` returns nil unless CI/compose markers present. A single file yields chunks from only one.
 
 ##### Track B — Stack Detection + Prompt Enrichment
 

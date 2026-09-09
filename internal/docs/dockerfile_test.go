@@ -230,3 +230,153 @@ func TestCollectJenkinsfile_Stages(t *testing.T) {
 		t.Errorf("chunks[1] Name = %q, want %q", chunks[1].Name, "Test")
 	}
 }
+
+func TestCollectCompose_Services(t *testing.T) {
+	c := &DockerfileCollector{}
+	input := []byte(`version: "3.8"
+services:
+  api:
+    image: nginx:latest
+    ports:
+      - "8080:80"
+    environment:
+      - NODE_ENV=production
+  web:
+    image: node:20
+`)
+	chunks, err := c.Collect("docker-compose.yml", input)
+	if err != nil {
+		t.Fatalf("Collect() error: %v", err)
+	}
+	if len(chunks) != 2 {
+		t.Fatalf("expected 2 chunks, got %d", len(chunks))
+	}
+	if chunks[0].Metadata["config_type"] != "compose_service" {
+		t.Errorf("chunks[0] config_type = %q, want compose_service", chunks[0].Metadata["config_type"])
+	}
+	if chunks[0].Name != "api" {
+		t.Errorf("chunks[0] Name = %q, want api", chunks[0].Name)
+	}
+	if chunks[0].Metadata["image"] != "nginx:latest" {
+		t.Errorf("chunks[0] image = %q, want nginx:latest", chunks[0].Metadata["image"])
+	}
+	if chunks[0].Metadata["ports"] != "8080:80" {
+		t.Errorf("chunks[0] ports = %q, want 8080:80", chunks[0].Metadata["ports"])
+	}
+	if chunks[0].Metadata["environment"] != "NODE_ENV=production" {
+		t.Errorf("chunks[0] environment = %q, want NODE_ENV=production", chunks[0].Metadata["environment"])
+	}
+	if chunks[1].Name != "web" {
+		t.Errorf("chunks[1] Name = %q, want web", chunks[1].Name)
+	}
+	if chunks[1].Metadata["image"] != "node:20" {
+		t.Errorf("chunks[1] image = %q, want node:20", chunks[1].Metadata["image"])
+	}
+}
+
+func TestCollectCompose_EmptyServices(t *testing.T) {
+	c := &DockerfileCollector{}
+	input := []byte(`version: "3.8"
+services: {}
+`)
+	chunks, err := c.Collect("docker-compose.yml", input)
+	if err != nil {
+		t.Fatalf("Collect() error: %v", err)
+	}
+	if len(chunks) != 0 {
+		t.Errorf("expected 0 chunks, got %d", len(chunks))
+	}
+}
+
+func TestCollectCompose_NoServices(t *testing.T) {
+	c := &DockerfileCollector{}
+	input := []byte(`version: "3.8"
+networks:
+  default:
+    driver: bridge
+`)
+	chunks, err := c.Collect("docker-compose.yml", input)
+	if err != nil {
+		t.Fatalf("Collect() error: %v", err)
+	}
+	if len(chunks) != 0 {
+		t.Errorf("expected 0 chunks for no services, got %d", len(chunks))
+	}
+}
+
+func TestCollectCompose_ComposeYamlFilename(t *testing.T) {
+	c := &DockerfileCollector{}
+	input := []byte("services:\n  db:\n    image: postgres:16\n")
+	chunks, err := c.Collect("compose.yaml", input)
+	if err != nil {
+		t.Fatalf("Collect() error: %v", err)
+	}
+	if len(chunks) != 1 {
+		t.Fatalf("expected 1 chunk, got %d", len(chunks))
+	}
+	if chunks[0].Name != "db" {
+		t.Errorf("Name = %q, want db", chunks[0].Name)
+	}
+}
+
+func TestCollectGitlabCI(t *testing.T) {
+	c := &DockerfileCollector{}
+	input := []byte(`stages:
+  - build
+  - test
+
+build:
+  stage: build
+  script:
+    - go build
+test:
+  stage: test
+  script:
+    - go test
+`)
+	chunks, err := c.Collect(".gitlab-ci.yml", input)
+	if err != nil {
+		t.Fatalf("Collect() error: %v", err)
+	}
+	jobCount := 0
+	for _, chunk := range chunks {
+		if chunk.Metadata["config_type"] == "ci_job" {
+			jobCount++
+		}
+	}
+	if jobCount != 2 {
+		t.Errorf("expected 2 ci_job chunks, got %d", jobCount)
+	}
+}
+
+func TestCollectCircleCI(t *testing.T) {
+	c := &DockerfileCollector{}
+	input := []byte("version: 2.1\njobs:\n  build:\n    steps:\n      - run: go build\n")
+	chunks, err := c.Collect(".circleci/config.yml", input)
+	if err != nil {
+		t.Fatalf("Collect() error: %v", err)
+	}
+	jobCount := 0
+	for _, chunk := range chunks {
+		if chunk.Metadata["config_type"] == "ci_job" {
+			jobCount++
+		}
+	}
+	if jobCount != 1 {
+		t.Errorf("expected 1 ci_job chunk, got %d", jobCount)
+	}
+}
+
+func TestComposeNotDoubleCollectedAsCI(t *testing.T) {
+	c := &DockerfileCollector{}
+	input := []byte("services:\n  api:\n    image: nginx\n")
+	chunks, err := c.Collect("docker-compose.yml", input)
+	if err != nil {
+		t.Fatalf("Collect() error: %v", err)
+	}
+	for _, chunk := range chunks {
+		if chunk.Metadata["config_type"] == "ci_job" || chunk.Metadata["config_type"] == "ci_step" {
+			t.Errorf("compose file should not produce CI chunks, got %q", chunk.Metadata["config_type"])
+		}
+	}
+}

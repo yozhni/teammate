@@ -1,6 +1,7 @@
 package docs
 
 import (
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -29,11 +30,51 @@ var (
 
 // Collect extracts schema information from SQL and Prisma files.
 func (c *SQLCollector) Collect(path string, content []byte) ([]DocChunk, error) {
+	var chunks []DocChunk
 	if strings.HasSuffix(path, ".prisma") {
-		return c.collectPrisma(path, content)
+		chunks = c.collectPrisma(path, content)
+	} else {
+		var err error
+		chunks, err = c.collectSQL(path, content)
+		if err != nil {
+			return chunks, err
+		}
 	}
-	return c.collectSQL(path, content)
+	if order, ok := migrationOrder(filepath.Base(path)); ok {
+		for i := range chunks {
+			if chunks[i].Metadata == nil {
+				chunks[i].Metadata = make(map[string]string)
+			}
+			chunks[i].Metadata["migration_order"] = order
+		}
+	}
+	return chunks, nil
 }
+
+// migrationOrder extracts a migration order number from a migration filename.
+// It recognizes timestamp prefixes (e.g. 20230101000000_create_users.sql),
+// sequential prefixes (e.g. 001_create_users.sql), and Flyway/Prisma-style
+// versioned names (e.g. V1__create_users.sql). Returns ok=false when the file
+// is not recognizably a migration.
+func migrationOrder(base string) (string, bool) {
+	if m := migrationTimestampRegex.FindStringSubmatch(base); m != nil {
+		return m[1], true
+	}
+	if m := migrationSeqRegex.FindStringSubmatch(base); m != nil {
+		return m[1], true
+	}
+	if m := migrationVersionRegex.FindStringSubmatch(base); m != nil {
+		return m[1], true
+	}
+	return "", false
+}
+
+// Migration filename patterns.
+var (
+	migrationTimestampRegex = regexp.MustCompile(`^(\d{14})[_a-zA-Z0-9-]+\.sql$`)
+	migrationSeqRegex       = regexp.MustCompile(`^(\d{3})[_a-zA-Z0-9-]+\.sql$`)
+	migrationVersionRegex   = regexp.MustCompile(`^V(\d+)__[a-zA-Z0-9_-]+\.sql$`)
+)
 
 func (c *SQLCollector) collectSQL(path string, content []byte) ([]DocChunk, error) {
 	// Detect SQL language
@@ -264,7 +305,7 @@ func (c *SQLCollector) parseReferencesConstraint(child *gts.Node, lang *gts.Lang
 	return toTable, toCol
 }
 
-func (c *SQLCollector) collectPrisma(path string, content []byte) ([]DocChunk, error) {
+func (c *SQLCollector) collectPrisma(path string, content []byte) []DocChunk {
 	var chunks []DocChunk
 	lines := strings.Split(string(content), "\n")
 
@@ -299,7 +340,7 @@ func (c *SQLCollector) collectPrisma(path string, content []byte) ([]DocChunk, e
 		}
 	}
 
-	return chunks, nil
+	return chunks
 }
 
 // collectSQLRegex is a fallback regex-based collector for when gotreesitter SQL grammar is not available.

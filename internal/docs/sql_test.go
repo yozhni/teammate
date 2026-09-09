@@ -379,3 +379,59 @@ db = postgresql
 		t.Errorf("expected 0 chunks, got %d", len(chunks))
 	}
 }
+
+func TestMigrationOrder_Timestamp(t *testing.T) {
+	order, ok := migrationOrder("20230101000000_create_users.sql")
+	if !ok {
+		t.Fatal("expected ok for timestamp migration")
+	}
+	if order != "20230101000000" {
+		t.Errorf("order = %q, want 20230101000000", order)
+	}
+}
+
+func TestMigrationOrder_Sequential(t *testing.T) {
+	order, ok := migrationOrder("002_add_posts.sql")
+	if !ok {
+		t.Fatal("expected ok for sequential migration")
+	}
+	if order != "002" {
+		t.Errorf("order = %q, want 002", order)
+	}
+}
+
+func TestMigrationOrder_Versioned(t *testing.T) {
+	order, ok := migrationOrder("V3__create_users.sql")
+	if !ok {
+		t.Fatal("expected ok for versioned migration")
+	}
+	if order != "3" {
+		t.Errorf("order = %q, want 3", order)
+	}
+}
+
+func TestMigrationOrder_NonMigration(t *testing.T) {
+	if order, ok := migrationOrder("schema.sql"); ok {
+		t.Errorf("expected ok=false for schema.sql, got %q", order)
+	}
+	if order, ok := migrationOrder("indexes.sql"); ok {
+		t.Errorf("expected ok=false for indexes.sql, got %q", order)
+	}
+}
+
+func TestCollectSQL_MigrationOrderMetadata(t *testing.T) {
+	c := &SQLCollector{}
+	content := []byte("CREATE TABLE users (id INT PRIMARY KEY, name TEXT);\n")
+	chunks, err := c.Collect("20230101000000_create_users.sql", content)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(chunks) == 0 {
+		t.Fatal("expected at least 1 chunk")
+	}
+	for _, chunk := range chunks {
+		if chunk.Metadata["migration_order"] != "20230101000000" {
+			t.Errorf("migration_order = %q, want 20230101000000", chunk.Metadata["migration_order"])
+		}
+	}
+}

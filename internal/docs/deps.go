@@ -33,7 +33,7 @@ func (c *DependencyCollector) Extensions() []string {
 		"package-lock.json", "npm-shrinkwrap.json",
 		"yarn.lock", "pnpm-lock.yaml", "poetry.lock",
 		"Pipfile.lock", "requirements.txt",
-		"Gemfile", "build.gradle",
+		"Gemfile", "build.gradle", "pyproject.toml",
 	}
 }
 
@@ -77,6 +77,8 @@ func (c *DependencyCollector) Collect(path string, content []byte) ([]DocChunk, 
 		return c.collectGemfile(path, content), nil
 	case "build.gradle":
 		return c.collectGradle(path, content), nil
+	case "pyproject.toml":
+		return c.collectPyproject(path, content), nil
 	}
 
 	return nil, nil
@@ -351,6 +353,163 @@ func makeDepEdgeChunk(path, parent, parentVersion, child, childVersionRange stri
 			"child_version_range": childVersionRange,
 		},
 	}
+}
+
+// pyprojectScanner accumulates metadata and dependencies from pyproject.toml.
+type pyprojectScanner struct {
+	path       string
+	chunks     []DocChunk
+	name       string
+	version    string
+	collecting string
+	items      []string
+}
+
+// collectPyproject extracts project metadata and dependencies from pyproject.toml
+// (PEP 621). It is TOML section-aware: arrays under [project] dependencies,
+// [project.optional-dependencies], and [build-system] requires are parsed.
+func (c *DependencyCollector) collectPyproject(path string, content []byte) []DocChunk {
+	s := &pyprojectScanner{path: path}
+	for _, raw := range strings.Split(string(content), "\n") {
+		s.scan(strings.TrimSpace(raw))
+	}
+	s.flushArray()
+	if s.name != "" || s.version != "" {
+		s.chunks = append(s.chunks, DocChunk{
+			Source:    s.path,
+			ChunkType: chunkTypeDocDependency,
+			Name:      s.name,
+			Content:   s.name + " " + s.version,
+			LineStart: 1,
+			LineEnd:   1,
+			Metadata: map[string]string{
+				"dep_type": "python_package",
+				"version":  s.version,
+			},
+		})
+	}
+	return s.chunks
+}
+
+// scan processes a single line of a pyproject.toml file.
+func (s *pyprojectScanner) scan(line string) {
+	if line == "" || strings.HasPrefix(line, "#") {
+		return
+	}
+
+	if isSectionHeader(line) {
+		s.flushArray()
+		s.collecting = ""
+		return
+	}
+
+	if s.collecting != "" {
+		s.collectArrayLine(line)
+		return
+	}
+
+	s.keyValue(line)
+}
+
+// isSectionHeader reports whether line is a TOML section header like "[project]".
+func isSectionHeader(line string) bool {
+	return strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]")
+}
+
+// collectArrayLine consumes a line within a multi-line TOML array.
+func (s *pyprojectScanner) collectArrayLine(line string) {
+	if i := strings.Index(line, "]"); i >= 0 {
+		if before := strings.TrimSpace(line[:i]); before != "" {
+			s.items = append(s.items, pyArrayItems(before)...)
+		}
+		s.flushArray()
+		s.collecting = ""
+		return
+	}
+	s.items = append(s.items, pyArrayItems(line)...)
+}
+
+// keyValue handles a single key = value assignment.
+func (s *pyprojectScanner) keyValue(line string) {
+	eq := strings.Index(line, "=")
+	if eq < 0 {
+		return
+	}
+	key := strings.TrimSpace(line[:eq])
+	val := strings.TrimSpace(line[eq+1:])
+
+	if strings.HasPrefix(val, "[") {
+		s.startArray(key, val)
+		return
+	}
+	switch key {
+	case "name":
+		s.name = strings.Trim(val, `"'`)
+	case "version":
+		s.version = strings.Trim(val, `"'`)
+	}
+}
+
+// startArray begins collecting an array value, handling the inline case.
+func (s *pyprojectScanner) startArray(key, val string) {
+	rest := strings.TrimSpace(strings.TrimPrefix(val, "["))
+	s.collecting = key
+	if i := strings.Index(rest, "]"); i >= 0 {
+		if before := strings.TrimSpace(rest[:i]); before != "" {
+			s.items = append(s.items, pyArrayItems(before)...)
+		}
+		s.flushArray()
+		s.collecting = ""
+		return
+	}
+	if rest != "" {
+		s.items = append(s.items, pyArrayItems(rest)...)
+	}
+}
+
+// flushArray emits chunks for all collected array items.
+func (s *pyprojectScanner) flushArray() {
+	for _, item := range s.items {
+		n, ver := pyDepNameVersion(item)
+		depType := "pyproject_dep"
+		if s.collecting == "requires" {
+			depType = "pyproject_build_dep"
+		}
+		s.chunks = append(s.chunks, DocChunk{
+			Source:    s.path,
+			ChunkType: chunkTypeDocDependency,
+			Name:      n,
+			Content:   item,
+			LineStart: 1,
+			LineEnd:   1,
+			Metadata: map[string]string{
+				"dep_type": depType,
+				"version":  ver,
+			},
+		})
+	}
+	s.items = nil
+}
+
+// pyArrayItems splits a comma-separated TOML array fragment into trimmed,
+// quote-stripped items.
+func pyArrayItems(s string) []string {
+	var out []string
+	for _, part := range strings.Split(s, ",") {
+		p := strings.Trim(strings.TrimSpace(part), `"'`)
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// pyDepNameVersion splits a dependency spec into name and version constraint.
+func pyDepNameVersion(spec string) (string, string) {
+	if m := pyDepNameRegex.FindStringSubmatch(spec); m != nil {
+		return m[1], strings.TrimSpace(m[2])
+	}
+	return spec, ""
 }
 
 // packageLockEntry represents a single entry in package-lock.json v2/v3.
@@ -643,6 +802,7 @@ func (c *DependencyCollector) collectPipfileLock(path string, content []byte) []
 }
 
 var reqLine = regexp.MustCompile(`^([A-Za-z0-9_.-]+)\s*([><=!~]+)\s*([^\s,]+)`)
+var pyDepNameRegex = regexp.MustCompile(`^([A-Za-z0-9_.-]+)\s*(.*)$`)
 
 func (c *DependencyCollector) collectRequirementsTxt(path string, content []byte) []DocChunk {
 	skip := func(line string) bool {
