@@ -50,6 +50,7 @@ func TestProjectIndexer_Index(t *testing.T) {
 		mockBackup,
 		false, // don't collect docs
 		[]string{"vendor"},
+		t.TempDir(),
 		nil,
 	)
 
@@ -111,6 +112,7 @@ func TestProjectIndexer_IndexWithDocs(t *testing.T) {
 		mockBackup,
 		true, // collect docs
 		[]string{},
+		t.TempDir(),
 		nil,
 	)
 
@@ -175,6 +177,7 @@ func TestProjectIndexer_parseAndBuildGraph(t *testing.T) {
 		mockBackup,
 		false,
 		[]string{},
+		t.TempDir(),
 		nil,
 	)
 

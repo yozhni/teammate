@@ -3,6 +3,7 @@ package index
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/yozhni/teammate/internal/graph"
@@ -18,6 +19,7 @@ type Context struct {
 	GraphEdges   string
 	GraphSummary string // graph section only (for template {context})
 	CodeSummary  string // code section only (for template {code})
+	Stack        string // detected project stack summary (for template {stack})
 	Nodes        []*graph.Node
 	Summary      string    // full assembled markdown (backward compat)
 	Messages     []Message // chat messages for LLM
@@ -25,12 +27,24 @@ type Context struct {
 
 // ContextBuilder assembles code chunks + graph data for LLM prompts.
 type ContextBuilder struct {
-	searcher Searcher
+	searcher     Searcher
+	stackSummary string
 }
 
 // CreateContextBuilder creates a ContextBuilder.
 func CreateContextBuilder(searcher Searcher) *ContextBuilder {
 	return &ContextBuilder{searcher: searcher}
+}
+
+// SetStackPath loads the detected project stack from the given file path.
+// Missing or unreadable stacks are ignored (the {stack} placeholder renders empty).
+func (cb *ContextBuilder) SetStackPath(path string) {
+	cb.stackSummary = loadStackSummary(filepath.Dir(path))
+}
+
+// StackSummary returns the loaded stack summary (empty when unavailable).
+func (cb *ContextBuilder) StackSummary() string {
+	return cb.stackSummary
 }
 
 // Searcher returns the underlying Searcher.
@@ -63,6 +77,7 @@ func (cb *ContextBuilder) Build(ctx context.Context, query string, topK int) (*C
 		GraphEdges:   graphSummary,
 		GraphSummary: graphSummary,
 		CodeSummary:  codeSummary,
+		Stack:        cb.stackSummary,
 		Nodes:        nodes,
 		Summary:      summary,
 	}, nil
@@ -122,7 +137,7 @@ func formatCodeSummary(chunks []Result) string {
 }
 
 // BuildMessages assembles context and returns chat messages ready for LLM.
-// The template should contain {context} and {code} placeholders.
+// The template may contain {context}, {code}, and {stack} placeholders.
 func (cb *ContextBuilder) BuildMessages(ctx context.Context, query string, topK int, template string) (*Context, error) {
 	ctxResult, err := cb.Build(ctx, query, topK)
 	if err != nil {
@@ -131,6 +146,7 @@ func (cb *ContextBuilder) BuildMessages(ctx context.Context, query string, topK 
 
 	filled := strings.ReplaceAll(template, "{context}", ctxResult.GraphSummary)
 	filled = strings.ReplaceAll(filled, "{code}", ctxResult.CodeSummary)
+	filled = strings.ReplaceAll(filled, "{stack}", stackOrUnknown(ctxResult.Stack))
 
 	ctxResult.Messages = []Message{
 		{Role: "system", Content: "You are a helpful code assistant. Answer using only the provided context. If the answer is not in the context, say so."},
@@ -138,6 +154,14 @@ func (cb *ContextBuilder) BuildMessages(ctx context.Context, query string, topK 
 	}
 
 	return ctxResult, nil
+}
+
+// stackOrUnknown returns the stack summary, or a placeholder when undetected.
+func stackOrUnknown(summary string) string {
+	if summary == "" {
+		return "not detected"
+	}
+	return summary
 }
 
 // truncateToBudget removes lowest-scored chunks until estimated tokens fit.

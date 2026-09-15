@@ -37,8 +37,10 @@ type Router struct {
 	maxOutputTokens int
 }
 
-// CreateRouter creates a Router from config and a Searcher.
-func CreateRouter(cfg *config.Config, searcher index.Searcher) *Router {
+// CreateRouter creates a Router from config and a Searcher. stackPath is the
+// path to the persisted project stack file (see index.StackFilePath); pass an
+// empty string when unavailable.
+func CreateRouter(cfg *config.Config, searcher index.Searcher, stackPath string) *Router {
 	timeout, err := time.ParseDuration(cfg.LLM.ChatTimeout)
 	if err != nil {
 		timeout = 30 * time.Second
@@ -46,6 +48,7 @@ func CreateRouter(cfg *config.Config, searcher index.Searcher) *Router {
 	client := llm.CreateOllamaClient(cfg.LLM.ChatModel, cfg.LLM.OllamaURL, timeout, cfg.LLM.KeepAlive, memory.NumCtxForConfig(cfg))
 	loader := llm.CreatePromptLoader(cfg.LLM.PromptDir)
 	builder := index.CreateContextBuilder(searcher)
+	builder.SetStackPath(stackPath)
 	return &Router{
 		client:          client,
 		loader:          loader,
@@ -141,6 +144,7 @@ func (r *Router) RouteStream(ctx context.Context, query string, promptName strin
 func (r *Router) RouteAgent(ctx context.Context, query string) (*RouteResult, error) {
 	a := agent.CreateAgent(r.client, r.builder.Searcher(), r.maxFileSize, r.agentBudget)
 	a.SetMaxOutputTokens(r.maxOutputTokens)
+	a.SetStack(r.builder.StackSummary())
 	answer, err := a.Run(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("agent run: %w", err)

@@ -11,6 +11,7 @@ TeamMate is an open-source, local-first code companion that understands your pro
 - 100% local-first (no cloud dependency)
 - Privacy-focused (code never leaves your machine)
 - Multi-project ecosystem support (5-10 projects)
+- Multi-repository workspaces — collect and query across several repos (Phase 7.1)
 - Incremental updates (no full re-indexing)
 - Cross-platform (macOS, Linux, Windows)
 - Internet blocking mode for air-gapped environments
@@ -800,22 +801,22 @@ All changes live in `internal/docs/` (plus `tests/testdata/`). A generic line-ba
 
 > **Double-collect guard** (verified by `TestYamlNoDoubleCollect`): `.yaml`/`.yml` is claimed by `DockerfileCollector` (CI/compose) and `KubernetesCollector`. `KubernetesCollector` returns nil unless `kind:` present; `DockerfileCollector` returns nil unless CI/compose markers present. A single file yields chunks from only one.
 
-##### Track B — Stack Detection + Prompt Enrichment
+##### Track B — Stack Detection + Prompt Enrichment ✅ DONE
 
 Detect the project's stack at index time, persist it, and inject it into the LLM system prompt so `teammate query` answers are context-aware.
 
-- **`internal/stack/`** (new package) — `Detect(root string, fileCollector *index.FileCollector) *Stack`; pure, no I/O at query time. `Stack` holds `Languages`, `Frameworks`, `Configs`, `Infra`, `Dependencies`, `EnvVars`, and a human-readable `Summary`. Config files map to tech hints (go.mod → Go + gin/echo; package.json → JS/TS + react/next; requirements.txt/pyproject.toml → Python + django/fastapi; docker-compose.yml → orchestration; .github/workflows + .gitlab-ci → CI; Dockerfile → container; pom.xml/build.gradle → Java + spring; *.tf → terraform; *.yaml `kind:` → k8s).
-- **Persist at index time** — `index/stack.go`: detect in `ProjectIndexer.Index` and write `stack.json` under `IndexPath`. Add an `indexPath` field to `ProjectIndexer` (wired in `CreateIndexer`), since it doesn't receive the path today.
-- **Inject into system prompt** — `index/context.go`: add `Stack string` to `Context`; `BuildMessages` replaces a `{stack}` placeholder (alongside `{context}`/`{code}`). `ContextBuilder` gets a `stackPath`. Update `configs/prompts/*.md`.
-- **Approach selection** — use **Approach A** (LLM knowledge, injected into system prompt) for common techs; defer **Approach B** (download/index docs) since it conflicts with the offline/privacy principle. Document this decision in `teamMate.md`.
-- **Tests** — `internal/stack/stack_test.go` (Detect on fixture dirs), `internal/index/stack_test.go` (round-trip serialize/load, missing file → empty no error), `context_test.go` (placeholder replaced), prompt-template render check.
+- ✅ **`internal/stack/`** (new package) — `Detect(root string, excludeDirs []string) (*Stack, error)`; pure and local, no I/O at query time. `Stack` holds `Languages`, `Frameworks`, `Configs`, `Infra`, `Dependencies`, `EnvVars`, and a human-readable `Summary`. Framework detection is a table (`rules.go`) over dependencies parsed from manifests; languages come from `grammars.DetectLanguage`; infra from filenames/paths; env vars from `.env` files (values never captured).
+- ✅ **Persist at index time** — `index/stack.go` (`SaveStack`/`LoadStack`/`StackFilePath`); `ProjectIndexer.Index` runs detection in a `detectStack` phase (failures are warnings, never abort indexing) and writes `stack.json`.
+- ✅ **Inject into system prompt** — `index/context.go`: `Context.Stack` + `ContextBuilder.SetStackPath`/`StackSummary`; `BuildMessages` replaces `{stack}` (fallback `not detected`). `configs/prompts/{code_explain,bug_detect,refactor,test_gen}.md` gained a `## Project Stack` section; the agent includes the stack in its system prompt via `Agent.SetStack`.
+- ✅ **Approach selection** — **Approach A** (LLM knowledge via system prompt) implemented; **Approach B** (download/index docs) deferred as it conflicts with the offline/privacy principle.
+- ✅ **Tests** — `internal/stack/{rules,stack}_test.go` (dependency matching, false positives, Detect on temp-dir projects, exclusions), `internal/index/stack_test.go` (round-trip, missing/corrupt/oversized file), `context_test.go` (`{stack}` replaced + `not detected` fallback), `agent_test.go` (stack in system prompt).
 
-##### Open questions (decide before impl)
+##### Open questions (resolved)
 
-1. `.env` values — decision made: **omit values**, index key + comment only (privacy). Locked in.
-2. A.6 (Terraform/K8s/migrations) — include now, or defer as stretch? 
-3. Track B — confirm **Approach A only**, defer Approach B (offline/privacy).
-4. `ProjectIndexer` config surface — OK to add `indexPath` field, or prefer passing `*config.Config`?
+1. `.env` values — **omit values**, capture key names only (privacy). Implemented.
+2. A.6 (Terraform/K8s/migrations) — implemented (see Track A).
+3. Track B — **Approach A only**; Approach B deferred (offline/privacy).
+4. `ProjectIndexer` config surface — added an `indexPath` field (wired in `CreateIndexer`); `Indexer.StackPath()` exposes the stack file path.
 
 ##### Suggested commits
 
@@ -1069,12 +1070,81 @@ Goal: bound agent input so prefill stays in the "fine" range. Prefill scales lin
 - [ ] Build project discovery (scan directories for projects)
 - [ ] Implement cross-project dependency graph
 - [ ] Add ecosystem-wide search
+- [ ] **Multi-repository workspace** — register several repos, index all, search/query across them (see Phase 7.1)
 - [ ] Add library doc embedding (Go stdlib, Python docs, etc.)
 - [ ] **Run final eval suite**
 - [ ] Write documentation
 - [ ] Prepare GitHub release
 
 **Deliverable:** Query across multiple projects with library context; release-ready
+
+#### Phase 7.1: Multi-Repository Collections (new feature)
+
+**Goal:** Register several repositories as a **workspace**, index each one, and search/query/graph across all of them as a single knowledge base — while keeping code local and offline.
+
+**Why:** real work spans repos — microservices, a shared library + its consumers, a split monorepo, or a folder of related projects. Today TeamMate is single-project: one index under one project root, and only one process can hold it open at a time.
+
+**Two strategies (choose after prototyping):**
+- **A. Federated (recommended):** keep one independent index per repository and fan out queries, merging results with RRF across repos. Reuses the existing per-repo pipeline and indexes; no re-embedding; each repo stays portable. Cost: N index opens per query.
+- **B. Unified index:** a workspace-level index that re-embeds everything. Simpler query path, but re-indexes on every add/remove and duplicates storage/embeddings.
+
+Recommend **A** first; revisit B only with measured evidence.
+
+**Design:**
+
+1. **Workspace registry** — `~/.teammate/workspace.yaml` (or a repo-local `teammate.workspace`) lists repositories:
+   ```yaml
+   repositories:
+     - name: api
+       path: ~/work/api
+       tags: [service, go]
+     - name: shared-lib
+       path: ~/work/shared-lib
+       tags: [library, go]
+   ```
+   Each entry keeps its own `.teammate/index` (unchanged per-repo layout).
+
+2. **CLI:**
+   - `teammate workspace add <path> [--name <alias>] [--tag <t>]`
+   - `teammate workspace list` / `workspace remove <name>`
+   - `teammate index --all` (`workspace index`) — index every registered repo, **sequentially** (Bolt lock is per-repo; never parallelize the same repo)
+   - `teammate search "auth" --workspace` — federated search across repos
+   - `teammate query "..." --workspace` / `--repo <name>` — scope to all or one repo
+   - `teammate status --workspace` — per-repo + aggregate stats
+
+3. **Federated search** — new `internal/workspace/`:
+   - Holds the registry + one `index.Searcher` per repo.
+   - `SearchAll(ctx, query, topK)` embeds the query once, searches each repo's hybrid index, and merges via RRF; results are tagged with the source repo (`Result.Repo`).
+   - Per-repo `min_similarity`/`code_weight` respected; cross-repo ranking normalizes by RRF rank (not raw score) to avoid comparing incomparable cosine scores across indexes.
+
+4. **Cross-repository graph** — extend `internal/graph`:
+   - Detect internal module paths (e.g. `github.com/example/shared-lib`) against workspace `<name>`/module declarations.
+   - Edges: `repo A → imports → repo B` (repo-level), plus optional symbol-level links.
+   - Enables "which services use `shared-lib`?" and impact analysis across repos.
+
+5. **LLM + agent awareness** — `ContextBuilder` accepts a workspace: search fans out, context chunks are labeled with repo, and the `{stack}` summary aggregates per-repo stacks (`api: Go+gin | web: TS+next`). MCP tools gain an optional `repo` scope parameter.
+
+6. **Concurrency & locking** — reuse the copy-on-open/flock design (Week 10 Track C) per repo. A workspace query opens N read handles; if a repo is locked by a writer, fall back to its copy-on-open temp index or skip with a warning. Writers (`workspace index`) acquire one repo lock at a time.
+
+7. **Config** — `workspace:` section (registry path, default tags, `search_top_k_per_repo`, `merge` strategy). Empty by default → current single-project behavior unchanged.
+
+**Suggested tasks:**
+- [ ] `internal/workspace/` registry (load/save/add/remove/list) + tests
+- [ ] `teammate workspace` CLI subcommands
+- [ ] `teammate index --all` (sequential, per-repo locks)
+- [ ] Federated `SearchAll` (RRF merge across repos) + `Result.Repo` tagging
+- [ ] Cross-repo graph edges (module-path matching against workspace repos)
+- [ ] Workspace-aware `ContextBuilder` + aggregated `{stack}`
+- [ ] MCP `repo` scope parameter on relevant tools
+- [ ] Docs + workspace eval queries (cross-repo lookups)
+
+**Open questions:**
+- Registry location: global (`~/.teammate/workspace.yaml`) vs repo-local vs both?
+- Federated (A) vs unified (B) index — settle after a spike measuring N-repo query latency.
+- Cross-repo ranking: RRF-only, or add a repo-priority/tag weighting?
+- How to handle a repo indexed under a different TeamMate version (schema drift) — skip, warn, or re-index?
+
+**Deliverable:** `teammate workspace` indexes multiple repos and answers search/query/graph questions across all of them, with results labeled by source repository.
 
 #### Optional Enhancements
 - [ ] Git integration for MCP (get_git_status, get_changelog)
@@ -1716,7 +1786,7 @@ github.com/yozhni/teammate/
 - [ ] MCP tools delegate to ContextBuilder (no duplicate assembly logic)
 - [ ] Real tokenizer for accurate token budget calculations
 - [ ] Conversation history support (prior turns, summarization)
-- [ ] Stack detection + prompt enrichment
+- [x] Stack detection + prompt enrichment
 - [ ] Extend indexed file extensions (config files, infrastructure, dependencies)
 
 ### Phase 6 (Weeks 12-13) - VS Code Extension
@@ -1725,6 +1795,7 @@ github.com/yozhni/teammate/
 
 ### Phase 7 (Week 14) - Multi-Project + Release
 - [ ] Support 5+ projects simultaneously
+- [ ] Multi-repository workspace: register, index, and query across several repos (Phase 7.1)
 - [ ] Cross-project dependency tracking
 - [ ] Library documentation embedded
 - [ ] Final eval suite passing
@@ -1768,7 +1839,7 @@ github.com/yozhni/teammate/
 12. **Week 11:** LLM Polish (MCP refactor, real tokenizer, conversation history, fallback model)
 12b. **Week 11.6:** Flexible LLM Providers (local Ollama + hosted OpenAI-compatible models)
 13. **Week 12-13:** VS Code Extension
-14. **Week 14:** Multi-Project Ecosystem + Release
+14. **Week 14:** Multi-Project Ecosystem + Release (incl. multi-repository workspace — Phase 7.1)
 15. **Week 15:** Phase 8 MCP Server Polish (error handling, auth layer)
 16. **Week 16:** Phase 9 Test Coverage (`docs` 40.8% → 60%+, `graph` 54.4% → 70%+)
 

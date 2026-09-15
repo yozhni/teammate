@@ -481,3 +481,19 @@ func joined(msgs []types.Message) string {
 	}
 	return sb.String()
 }
+
+func TestAgent_SetStackInSystemPrompt(t *testing.T) {
+	a := CreateAgent(&mockLLMClient{}, createTestSearcher(t), 50*1024*1024, testBudget)
+	a.SetStack("Languages: Go | Frameworks: gin")
+
+	prompt := a.buildSystemPrompt()
+	if !strings.Contains(prompt, "Languages: Go") {
+		t.Errorf("system prompt missing stack summary:\n%s", prompt)
+	}
+
+	// Empty stack adds no section.
+	b := CreateAgent(&mockLLMClient{}, createTestSearcher(t), 50*1024*1024, testBudget)
+	if strings.Contains(b.buildSystemPrompt(), "Project stack:") {
+		t.Error("system prompt should not include a stack section when unset")
+	}
+}

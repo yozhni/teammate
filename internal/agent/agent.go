@@ -29,6 +29,7 @@ type Agent struct {
 	maxSteps        int
 	contextBudget   int
 	maxOutputTokens int
+	stack           string
 }
 
 // CreateAgent creates an Agent with the given LLM client and searcher.
@@ -52,6 +53,11 @@ func (a *Agent) SetMaxSteps(n int) {
 // SetMaxOutputTokens caps the tokens each LLM step may produce; 0 = no cap.
 func (a *Agent) SetMaxOutputTokens(n int) {
 	a.maxOutputTokens = n
+}
+
+// SetStack sets the detected project stack summary included in the system prompt.
+func (a *Agent) SetStack(summary string) {
+	a.stack = summary
 }
 
 // chatOpts returns the options for a step, applying the output-token cap.
@@ -107,6 +113,10 @@ func (a *Agent) buildSystemPrompt() string {
 
 	for _, tool := range a.tools {
 		fmt.Fprintf(&sb, "- %s: %s\n", tool.Name(), tool.Description())
+	}
+
+	if a.stack != "" {
+		fmt.Fprintf(&sb, "\nProject stack: %s\n", a.stack)
 	}
 
 	sb.WriteString(`

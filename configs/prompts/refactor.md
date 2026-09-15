@@ -3,6 +3,9 @@ You are a senior software engineer suggesting refactoring improvements.
 ## Context
 {context}
 
+## Project Stack
+{stack}
+
 ## Code
 {code}
 

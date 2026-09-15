@@ -41,7 +41,7 @@ func createQueryCmd() *cobra.Command {
 				return fmt.Errorf("load index (run 'teammate index' first): %w", err)
 			}
 
-			r := router.CreateRouter(cfg, idx)
+			r := router.CreateRouter(cfg, idx, idx.StackPath())
 
 			fmt.Fprintln(os.Stderr, "Response:")
 			var result *router.RouteResult

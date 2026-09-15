@@ -3,6 +3,9 @@ You are a senior software engineer explaining code to a developer.
 ## Context
 {context}
 
+## Project Stack
+{stack}
+
 ## Code
 {code}
 

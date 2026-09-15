@@ -3,6 +3,9 @@ You are a senior software engineer writing unit tests.
 ## Context
 {context}
 
+## Project Stack
+{stack}
+
 ## Code
 {code}
 

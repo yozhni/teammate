@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/yozhni/teammate/internal/graph"
+	"github.com/yozhni/teammate/internal/stack"
 )
 
 type mockSearcher struct {
@@ -246,6 +247,65 @@ func TestContextBuilder_BuildMessages_SearchError(t *testing.T) {
 	_, err := builder.BuildMessages(context.Background(), "query", 5, "{context}\n{code}")
 	if err == nil {
 		t.Fatal("expected error, got nil")
+	}
+}
+
+func TestContextBuilder_BuildMessages_Stack(t *testing.T) {
+	store, err := graph.CreateStore(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := store.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}()
+
+	searcher := &mockSearcher{results: nil, query: graph.CreateQuery(store)}
+	builder := CreateContextBuilder(searcher)
+
+	dir := t.TempDir()
+	if err := SaveStack(StackFilePath(dir), &stack.Stack{Summary: "Languages: Go | Frameworks: gin"}); err != nil {
+		t.Fatalf("SaveStack: %v", err)
+	}
+	builder.SetStackPath(StackFilePath(dir))
+
+	result, err := builder.BuildMessages(context.Background(), "q", 5, "## Stack\n{stack}\n## Code\n{code}")
+	if err != nil {
+		t.Fatalf("BuildMessages: %v", err)
+	}
+	if !strings.Contains(result.Messages[1].Content, "Languages: Go") {
+		t.Errorf("expected stack summary in message, got %q", result.Messages[1].Content)
+	}
+	if strings.Contains(result.Messages[1].Content, "{stack}") {
+		t.Error("placeholder {stack} was not replaced")
+	}
+	if result.Stack != "Languages: Go | Frameworks: gin" {
+		t.Errorf("Context.Stack = %q, want the loaded summary", result.Stack)
+	}
+}
+
+func TestContextBuilder_BuildMessages_StackMissing(t *testing.T) {
+	store, err := graph.CreateStore(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := store.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}()
+
+	searcher := &mockSearcher{results: nil, query: graph.CreateQuery(store)}
+	builder := CreateContextBuilder(searcher)
+	builder.SetStackPath(StackFilePath(t.TempDir()))
+
+	result, err := builder.BuildMessages(context.Background(), "q", 5, "## Stack\n{stack}\n## Code\n{code}")
+	if err != nil {
+		t.Fatalf("BuildMessages: %v", err)
+	}
+	if !strings.Contains(result.Messages[1].Content, "not detected") {
+		t.Errorf("expected 'not detected' fallback, got %q", result.Messages[1].Content)
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 
 	"github.com/yozhni/teammate/internal/graph"
 	"github.com/yozhni/teammate/internal/parser"
+	"github.com/yozhni/teammate/internal/stack"
 )
 
 // ProjectIndexer orchestrates the full indexing pipeline.
@@ -20,6 +21,7 @@ type ProjectIndexer struct {
 	backup        BackupService
 	collectDocs   bool
 	excludeDirs   []string
+	indexPath     string
 	filterFiles   func([]string) []string
 }
 
@@ -34,6 +36,7 @@ func CreateProjectIndexer(
 	backup BackupService,
 	collectDocs bool,
 	excludeDirs []string,
+	indexPath string,
 	filterFiles func([]string) []string,
 ) *ProjectIndexer {
 	return &ProjectIndexer{
@@ -46,6 +49,7 @@ func CreateProjectIndexer(
 		backup:        backup,
 		collectDocs:   collectDocs,
 		excludeDirs:   excludeDirs,
+		indexPath:     indexPath,
 		filterFiles:   filterFiles,
 	}
 }
@@ -62,7 +66,10 @@ func (pi *ProjectIndexer) Index(ctx context.Context, root string) (*IndexStats, 
 	}
 	logElapsed(start, "Backup complete.")
 
-	// Phase 2: Collect source files
+	// Phase 2: Detect project stack
+	pi.detectStack(root, stats, start)
+
+	// Phase 3: Collect source files
 	files, err := pi.fileCollector.CollectFiles(root)
 	if err != nil {
 		return nil, err
@@ -73,20 +80,20 @@ func (pi *ProjectIndexer) Index(ctx context.Context, root string) (*IndexStats, 
 	}
 	logElapsed(start, "Found %d source files.", len(files))
 
-	// Phase 3: Parse and build graph
+	// Phase 4: Parse and build graph
 	allTexts, allIDs, allMeta, parseErrors := pi.parseAndBuildGraph(ctx, files)
 	stats.Files = len(files) - len(parseErrors)
 	stats.Errors = append(stats.Errors, parseErrors...)
 	logElapsed(start, "Parsed %d files, %d code chunks.", stats.Files, len(allTexts))
 
-	// Phase 4: Embed and store code
+	// Phase 5: Embed and store code
 	codeErrors := pi.chunkEmbedder.EmbedAndStore(ctx, allTexts, allIDs, allMeta, start)
 	stats.Errors = append(stats.Errors, codeErrors...)
 	if len(allTexts) > 0 {
 		stats.Chunks = len(allTexts)
 	}
 
-	// Phase 5: Index documentation (optional)
+	// Phase 6: Index documentation (optional)
 	if pi.collectDocs {
 		docChunkCount, docErrors := pi.indexDocs(ctx, root, start)
 		stats.Errors = append(stats.Errors, docErrors...)
@@ -95,6 +102,24 @@ func (pi *ProjectIndexer) Index(ctx context.Context, root string) (*IndexStats, 
 
 	stats.Duration = time.Since(start)
 	return stats, nil
+}
+
+// detectStack detects the project's technology stack and persists it. Detection
+// failures are recorded as warnings and never abort indexing.
+func (pi *ProjectIndexer) detectStack(root string, stats *IndexStats, start time.Time) {
+	excludes := append(append([]string{}, pi.excludeDirs...), ".teammate")
+	st, err := stack.Detect(root, excludes)
+	if err != nil {
+		stats.Errors = append(stats.Errors, fmt.Sprintf("detect stack: %v", err))
+		return
+	}
+	if err := SaveStack(StackFilePath(pi.indexPath), st); err != nil {
+		stats.Errors = append(stats.Errors, fmt.Sprintf("save stack: %v", err))
+		return
+	}
+	if st.Summary != "" {
+		logElapsed(start, "Detected stack: %s", st.Summary)
+	}
 }
 
 // parseAndBuildGraph parses all source files and builds the code graph.

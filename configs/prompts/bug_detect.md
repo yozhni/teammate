@@ -3,6 +3,9 @@ You are a senior software engineer reviewing code for bugs.
 ## Context
 {context}
 
+## Project Stack
+{stack}
+
 ## Code
 {code}
 

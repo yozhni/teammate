@@ -85,7 +85,7 @@ func CreateIndexer(cfg *config.Config) (*Indexer, error) {
 
 	projectIdx := CreateProjectIndexer(
 		fileCollector, docCollector, p, graphBuilder, graphStore, chunkEmbedder,
-		backup, cfg.Indexing.CollectDocs, cfg.Indexing.ExcludeDirs,
+		backup, cfg.Indexing.CollectDocs, cfg.Indexing.ExcludeDirs, indexPath,
 		filterTestFiles(cfg),
 	)
 
@@ -209,6 +209,11 @@ func (idx *Indexer) Close() error {
 // GraphQuery returns the graph query interface for code relationship lookups.
 func (idx *Indexer) GraphQuery() *graph.Query {
 	return idx.graphQuery
+}
+
+// StackPath returns the path to the persisted project stack file.
+func (idx *Indexer) StackPath() string {
+	return StackFilePath(idx.indexPath)
 }
 
 // GraphBuilder returns the graph builder interface for constructing code relationships.
