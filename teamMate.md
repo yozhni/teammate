@@ -768,21 +768,13 @@ indexing:
   - Database indexes and query patterns (from migration files or ORM configs)
   - Error handling patterns and custom error types
   - Middleware chains and request/response patterns
-- [ ] **Fix concurrent indexing + multi-process access** — bleve/bolt doesn't support concurrent writes or multi-process access. See **Command Parallelism** section for full analysis.
-  - **Root cause:** Watcher's `time.AfterFunc` creates goroutines calling `IndexFile` without serialization; bleve panics on concurrent writes; multi-process access (watch + check) corrupts the bolt index
-  - **Part 1: Serialize IndexFile calls** — add `sync.Mutex` in `watcher.go` `Watch` method around handler calls to prevent concurrent goroutines from calling `IndexFile` simultaneously
-  - **Part 2: Content hashing** — compute SHA-256 of file content before re-indexing in `ProjectIndexer.IndexFile`; skip if hash matches last indexed hash (fixes no-op re-indexing on add-space-then-undo)
-  - **Part 3: Copy-on-open for reads** — when a reading command (`check`/`search`/`graph`/`status`) starts and the index is **locked** by another process (watch/index/restore), copy `.teammate/index/data/` directory to a temporary location (`.teammate/index_<cmd>_tmp/`); each command gets its own Bolt file handle via `bleve.Open(copyPath)` → **no lock conflict**. After command finishes (normal exit or error), delete entire temp directory via `defer os.RemoveAll(tmpDir)`. If index is **not locked**, read directly from live index without copying (avoids unnecessary I/O). `watch`/`index`/`restore` write to live index unchanged but see Part 4 for writer coordination.
-  - **Part 4: Writer coordination** — `watch`, `index`, `restore` all write to same Bolt file; add `.teammate/index.lock` file with `flock` exclusive lock. Before starting, check if lock exists; if yes, show message "index locked by another process (PID X) — run `teammate watch` to monitor changes or wait" and exit gracefully. On completion, release lock and remove lock file. This prevents `watch`+`index`+`restore` from simultaneous write conflicts.
-  - **Part 5: Panic recovery** — add `recover()` in `EmbedAndStore` to catch bleve panics; on panic, close+recreate bleve index and log error instead of crashing
-  - **Part 6: Temp file cleanup** — always delete temp copy after command exits via `defer os.RemoveAll(tmpDir)`; this runs on normal exit, errors, and process termination (except SIGKILL). Do not delete before command starts — command needs data during execution.
-  - Files: `internal/watcher/watcher.go`, `internal/index/project.go`, `internal/index/indexer.go`, `internal/index/chunkembedder.go`, `internal/index/copier.go`, `cmd/teammate/{check,search,graph,status,query}.go`, `cmd/teammate/{index,watch,restore}.go`
+- [x] **Track C: Concurrent indexing + multi-process access** — fixed: writer `flock` (`index`/`watch`/`restore`), copy-on-open reads (`search`/`query`/`check`/`graph`/`status`), serialized watcher handlers, content hashing, panic recovery, temp cleanup. See **Track C** below.
 
-#### Detailed Plan: Track A (Collection Gaps) + Track B (Stack Detection)
+#### Detailed Plan: Track A (Collection Gaps) + Track B (Stack Detection) + Track C (Concurrency)
 
 A shared line-based collector framework was introduced to reduce duplication. Tracks A and B are the concrete work items that build on it.
 
-##### Track A — Collection Gaps (makes `teammate index` collect richer context)
+##### Track A — Collection Gaps (makes `teammate index` collect richer context) ✅ DONE
 
 All changes live in `internal/docs/` (plus `tests/testdata/`). A generic line-based engine is the foundation:
 
@@ -811,6 +803,23 @@ Detect the project's stack at index time, persist it, and inject it into the LLM
 - ✅ **Approach selection** — **Approach A** (LLM knowledge via system prompt) implemented; **Approach B** (download/index docs) deferred as it conflicts with the offline/privacy principle.
 - ✅ **Tests** — `internal/stack/{rules,stack}_test.go` (dependency matching, false positives, Detect on temp-dir projects, exclusions), `internal/index/stack_test.go` (round-trip, missing/corrupt/oversized file), `context_test.go` (`{stack}` replaced + `not detected` fallback), `agent_test.go` (stack in system prompt).
 
+##### Track C — Concurrent Indexing + Multi-Process Access ✅ DONE
+
+**Problem:** bleve/bolt has no concurrent-write or multi-process support. `teammate watch` (long-running writer) plus `teammate check`/`search` (readers) corrupt the index, and the watcher's `time.AfterFunc` goroutines call `IndexFile` without serialization (bleve panics on concurrent writes).
+
+**Root cause:** watcher `time.AfterFunc` spawns goroutines that call `IndexFile` while unlocked; multiple processes opening one Bolt file conflict at the OS `flock` level.
+
+- [x] **Part 1 — Serialize `IndexFile` calls**: added a `handlerMu sync.Mutex` in `watcher.go` `Watch` so debounce goroutines never call the handler concurrently (`TestHandlerInvocationsSerialized`).
+- [x] **Part 2 — Content hashing**: `internal/index/hashcache.go` tracks SHA-256 per file (`content_hashes.json`, atomic write); `ProjectIndexer.IndexFile` skips unchanged files (`TestProjectIndexer_IndexFileSkipsUnchanged`).
+- [x] **Part 3 — Copy-on-open for reads**: `internal/index/readindex.go` `PrepareReadIndex` copies the index to a temp sibling when locked; wired into `search`/`query`/`check`/`graph`/`status` via `openReadIndexer` (`TestPrepareReadIndex_LockedCopies`). `serve` (long-running) is intentionally excluded.
+- [x] **Part 4 — Writer coordination**: `internal/index/lock.go` + platform `flock` (`lock_unix.go`/`lock_windows.go`); `index`/`watch`/`restore` acquire an exclusive `.teammate/index.lock` and fail with "index is locked by another process (held by PID X)" (`TestWriterLock_Exclusive`).
+- [x] **Part 5 — Panic recovery**: `ChunkEmbedder.EmbedAndStore` recovers from panics and recreates the BM25 index via `BleveIndex.Recover` (`TestChunkEmbedder_RecoversFromPanic`, `TestBleveIndex_Recover`).
+- [x] **Part 6 — Temp cleanup**: `PrepareReadIndex` returns a cleanup that removes the temp copy; all readers `defer cleanup()` (runs on normal exit, error, and handled signal).
+
+**Files:** `internal/watcher/watcher.go`, `internal/index/{project,chunkembedder,bm25,lock,lock_unix,lock_windows,hashcache,readindex}.go`, `cmd/teammate/{root,index,watch,restore,search,query,check,graph,status}.go`
+
+**Verified end-to-end:** with `watch` holding the lock, `search` succeeds via copy-on-open while `index` reports the lock holder and exits; the lock file is removed on watch shutdown.
+
 ##### Open questions (resolved)
 
 1. `.env` values — **omit values**, capture key names only (privacy). Implemented.
@@ -822,6 +831,7 @@ Detect the project's stack at index time, persist it, and inject it into the LLM
 
 - **PR-A:** `internal/docs/{env,dockerfile,terraform,k8s}.go` + `linecollector.go` + tests + testdata. (A.1–A.6)
 - **PR-B:** `internal/stack/` + `index/stack.go` + `context.go` + prompts + config. (B.1–B.6)
+- **PR-C:** concurrency fix (`watcher`, `index`, `cmd`) — see Track C.
 
 Each passes `make commit-check`.
 
@@ -1124,7 +1134,7 @@ Recommend **A** first; revisit B only with measured evidence.
 
 5. **LLM + agent awareness** — `ContextBuilder` accepts a workspace: search fans out, context chunks are labeled with repo, and the `{stack}` summary aggregates per-repo stacks (`api: Go+gin | web: TS+next`). MCP tools gain an optional `repo` scope parameter.
 
-6. **Concurrency & locking** — reuse the copy-on-open/flock design (Week 10 Track C) per repo. A workspace query opens N read handles; if a repo is locked by a writer, fall back to its copy-on-open temp index or skip with a warning. Writers (`workspace index`) acquire one repo lock at a time.
+6. **Concurrency & locking** — reuse the copy-on-open/flock design (**Track C**) per repo. A workspace query opens N read handles; if a repo is locked by a writer, fall back to its copy-on-open temp index or skip with a warning. Writers (`workspace index`) acquire one repo lock at a time.
 
 7. **Config** — `workspace:` section (registry path, default tags, `search_top_k_per_repo`, `merge` strategy). Empty by default → current single-project behavior unchanged.
 
@@ -1339,7 +1349,7 @@ teammate serve --transport http --port 8080
 
 ### Concurrency Rules
 
-**Only one writer at a time.** `index`, `watch`, and `restore` all write to the BM25 (bleve/bolt) index. Bleve uses bolt under the hood, which does NOT support concurrent writes within a process (panics) or across processes (file lock blocks/corrupts). This is the root cause of the known bug where `teammate watch` + `teammate check` corrupt the index.
+**Only one writer at a time.** `index`, `watch`, and `restore` all write to the BM25 (bleve/bolt) index. Bleve uses bolt under the hood, which does NOT support concurrent writes within a process (panics) or across processes (file lock blocks/corrupts). This was the root cause of the bug where `teammate watch` + `teammate check` corrupted the index — now fixed by **Track C** (writer `flock` + reader copy-on-open).
 
 | Scenario | Safe? | Why |
 |----------|:-----:|-----|
@@ -1366,16 +1376,15 @@ Each `teammate` invocation opens its own bleve handle. Bolt (bleve's storage eng
 - **Different processes, concurrent writes:** second process blocks on `flock`, or fails with "timeout" error
 - **Different processes, read + write:** reader may see inconsistent state mid-write
 
-This is why `teammate watch` (long-running) + `teammate check` (one-shot) corrupt the index — they are separate OS processes both writing to the same bolt file.
+Previously, `teammate watch` (long-running) + `teammate check` (one-shot) corrupted the index — separate OS processes both touching the same bolt file. This is now fixed by **Track C**.
 
-### Planned Fix (Week 10, documented in §770-776)
+### Fix (Track C) — implemented
 
-The concurrent indexing fix addresses these issues:
+The concurrent indexing fix (**Track C**) is implemented: serialized `IndexFile` calls (watcher mutex), content hashing (skip unchanged files), copy-on-open readers (readers copy the index aside when a writer holds the lock), `flock` writer coordination (`index`/`watch`/`restore` acquire `.teammate/index.lock`), panic recovery, and temp cleanup. See the **Track C** section under Week 10 for details.
 
-1. **Part 1: `sync.Mutex` in watcher** — serializes `IndexFile` calls within the same process (prevents goroutine races from `time.AfterFunc`)
-2. **Part 2: Content hashing** — SHA-256 of file content before re-indexing; skip if unchanged (prevents no-op writes that trigger bleve corruption)
-3. **Part 3: `flock` for multi-process** — acquire exclusive file lock when `teammate watch` starts; `check`/`search` check lock before opening index; report "index locked by another process" and exit gracefully
-4. **Part 4: Panic recovery in `EmbedAndStore`** — catch bleve panics, close+recreate index, log error instead of crashing
+Practical effect:
+- `watch` + `search`/`check`/`graph`/`status`/`query` — **safe** (reader copy-on-open).
+- `index`/`watch`/`restore` while another writer is active — **fails fast** with "index is locked by another process (held by PID X)".
 
 ### Safe Parallel Patterns for Users
 
@@ -1392,17 +1401,18 @@ teammate search "auth" ~/project-b        # reads project-b index — no conflic
 teammate backups &
 teammate search "handler"
 
-# ❌ DO NOT: watch + check on same project
-teammate watch &                           # writing bleve
-teammate check                             # also writes bleve → corruption
+# ✅ watch + check/search on the same project (Track C: reader copy-on-open)
+teammate watch &                           # holds the writer lock
+teammate check                             # copies the index aside, reads safely
+teammate search "auth"                     # same — no conflict
 
-# ❌ DO NOT: two index commands on same project
+# ❌ DO NOT: two writers on same project (fails fast with a clear message)
 teammate index . &
-teammate index .                           # bolt lock conflict
+teammate index .                           # second exits: "index is locked by another process (held by PID X)"
 
 # ❌ DO NOT: index while serve is running on same project
 teammate serve --transport http &          # holds bleve open
-teammate index .                           # writes bleve → conflict
+teammate index .                           # exits: index locked
 ```
 
 ---

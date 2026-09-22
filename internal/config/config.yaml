@@ -94,9 +94,10 @@ llm:
 
 indexing:
   # Directories to exclude from indexing.
-  # These are skipped during file discovery.
+  # These are skipped during file discovery (and by `teammate watch`).
   exclude:
     - ".git"
+    - ".teammate"
     - "vendor"
     - "node_modules"
     - "testdata"

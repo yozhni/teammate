@@ -3,11 +3,17 @@ package index
 import (
 	"context"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/yozhni/teammate/internal/docs"
 	"github.com/yozhni/teammate/internal/llm"
 )
+
+// RecoverableIndex can recreate its underlying storage after a failure.
+type RecoverableIndex interface {
+	Recover() error
+}
 
 // ChunkEmbedder handles embedding and storing chunks in vector + BM25 stores.
 type ChunkEmbedder struct {
@@ -42,12 +48,19 @@ func CreateChunkEmbedder(client llm.OllamaClient, vector VectorStore, bm25 BM25S
 }
 
 // EmbedAndStore embeds texts and stores them in vector + BM25.
-func (ce *ChunkEmbedder) EmbedAndStore(ctx context.Context, texts, ids []string, meta []map[string]string, start time.Time) []string {
+// It recovers from panics (e.g. a Bleve write panic) so a single bad batch
+// cannot crash the process; on panic the BM25 index is recreated.
+func (ce *ChunkEmbedder) EmbedAndStore(ctx context.Context, texts, ids []string, meta []map[string]string, start time.Time) (errs []string) {
+	defer func() {
+		if r := recover(); r != nil {
+			errs = append(errs, fmt.Sprintf("panic during embed/store: %v", r))
+			ce.recoverIndex()
+		}
+	}()
+
 	if len(texts) == 0 {
 		return nil
 	}
-
-	var errors []string
 
 	logElapsed(start, "Embedding %d chunks (%d per batch)...", len(texts), ce.embedBatchSize)
 	allEmbeddings, err := embedWithProgress(ctx, ce.client, texts, ce.embedBatchSize, "Embedded", start)
@@ -62,12 +75,23 @@ func (ce *ChunkEmbedder) EmbedAndStore(ctx context.Context, texts, ids []string,
 
 	for i, id := range ids {
 		if err := ce.bm25.Add(ctx, id, texts[i], meta[i]); err != nil {
-			errors = append(errors, fmt.Sprintf("bm25 add %s: %v", id, err))
+			errs = append(errs, fmt.Sprintf("bm25 add %s: %v", id, err))
 		}
 	}
 
 	logElapsed(start, "Index complete.")
-	return errors
+	return errs
+}
+
+// recoverIndex attempts to recreate the BM25 index after a panic.
+func (ce *ChunkEmbedder) recoverIndex() {
+	r, ok := ce.bm25.(RecoverableIndex)
+	if !ok {
+		return
+	}
+	if err := r.Recover(); err != nil {
+		fmt.Fprintf(os.Stderr, "Warning: bm25 recovery failed: %v\n", err)
+	}
 }
 
 // PrepareDocChunks converts doc chunks into parallel slices of texts, IDs, and metadata.

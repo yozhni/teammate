@@ -29,10 +29,11 @@ func createCheckCmd() *cobra.Command {
 				root = args[0]
 			}
 
-			idx, err := loadSearchIndexer(root)
+			idx, cleanup, err := loadSearchIndexer(root)
 			if err != nil {
 				return err
 			}
+			defer cleanup()
 			defer index.CloseIndex(idx)
 
 			if err := idx.Load(); err != nil {

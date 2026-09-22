@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/spf13/cobra"
+	"github.com/yozhni/teammate/internal/config"
 	"github.com/yozhni/teammate/internal/index"
 )
 
@@ -24,10 +25,11 @@ func createSearchCmd() *cobra.Command {
 				root = args[1]
 			}
 
-			idx, err := loadSearchIndexer(root)
+			idx, cleanup, err := loadSearchIndexer(root)
 			if err != nil {
 				return err
 			}
+			defer cleanup()
 			defer index.CloseIndex(idx)
 
 			if err := idx.Load(); err != nil {
@@ -43,23 +45,37 @@ func createSearchCmd() *cobra.Command {
 	return cmd
 }
 
-func loadSearchIndexer(root string) (*index.Indexer, error) {
+func loadSearchIndexer(root string) (*index.Indexer, func(), error) {
 	cfg, err := loadConfig()
 	if err != nil {
-		return nil, fmt.Errorf("load config: %w", err)
+		return nil, nil, fmt.Errorf("load config: %w", err)
 	}
 
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
-		return nil, fmt.Errorf("resolve path: %w", err)
+		return nil, nil, fmt.Errorf("resolve path: %w", err)
 	}
 	cfg.Indexing.IndexPath = filepath.Join(absRoot, cfg.Indexing.IndexPath)
 
+	return openReadIndexer(cfg)
+}
+
+// openReadIndexer opens the index for reading, copying it aside when a writer
+// holds the lock (copy-on-open). The returned cleanup must be deferred by the
+// caller and runs before the indexer is closed.
+func openReadIndexer(cfg *config.Config) (*index.Indexer, func(), error) {
+	readPath, cleanup, err := index.PrepareReadIndex(cfg.Indexing.IndexPath)
+	if err != nil {
+		return nil, nil, fmt.Errorf("prepare index for read: %w", err)
+	}
+	cfg.Indexing.IndexPath = readPath
+
 	idx, err := index.CreateIndexer(cfg)
 	if err != nil {
-		return nil, fmt.Errorf("create indexer: %w", err)
+		cleanup()
+		return nil, nil, fmt.Errorf("create indexer: %w", err)
 	}
-	return idx, nil
+	return idx, cleanup, nil
 }
 
 func runSearch(ctx context.Context, idx *index.Indexer, query string, topK int) error {

@@ -3,6 +3,7 @@ package index
 import (
 	"context"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/yozhni/teammate/internal/graph"
@@ -22,6 +23,7 @@ type ProjectIndexer struct {
 	collectDocs   bool
 	excludeDirs   []string
 	indexPath     string
+	hashes        *contentHashCache
 	filterFiles   func([]string) []string
 }
 
@@ -50,6 +52,7 @@ func CreateProjectIndexer(
 		collectDocs:   collectDocs,
 		excludeDirs:   excludeDirs,
 		indexPath:     indexPath,
+		hashes:        loadContentHashCache(indexPath),
 		filterFiles:   filterFiles,
 	}
 }
@@ -98,6 +101,11 @@ func (pi *ProjectIndexer) Index(ctx context.Context, root string) (*IndexStats, 
 		docChunkCount, docErrors := pi.indexDocs(ctx, root, start)
 		stats.Errors = append(stats.Errors, docErrors...)
 		stats.Chunks += docChunkCount
+	}
+
+	// Persist content hashes so unchanged files can be skipped on re-index.
+	if err := pi.hashes.save(); err != nil {
+		stats.Errors = append(stats.Errors, fmt.Sprintf("save content hashes: %v", err))
 	}
 
 	stats.Duration = time.Since(start)
@@ -151,6 +159,8 @@ func (pi *ProjectIndexer) indexFile(path string, texts *[]string, ids *[]string,
 		return err
 	}
 
+	pi.hashes.set(path, src)
+
 	chunks := parser.ExtractChunks(tree, src, lang)
 	refs := parser.ExtractReferences(tree, src, lang, path)
 
@@ -199,7 +209,13 @@ func generateChunkID(path string, index int) string {
 }
 
 // IndexFile re-indexes a single file: clears old chunks, then re-indexes.
+// If the file's content is unchanged since the last index, it is skipped.
 func (pi *ProjectIndexer) IndexFile(ctx context.Context, path string) error {
+	content, ok := readForHash(path)
+	if ok && pi.hashes.unchanged(path, content) {
+		return nil
+	}
+
 	// Clear old data from all stores
 	if err := pi.chunkEmbedder.RemoveByFilePath(ctx, path); err != nil {
 		return fmt.Errorf("clear chunks for %s: %w", path, err)
@@ -221,7 +237,25 @@ func (pi *ProjectIndexer) IndexFile(ctx context.Context, path string) error {
 		}
 	}
 
+	if err := pi.hashes.save(); err != nil {
+		return fmt.Errorf("save content hashes: %w", err)
+	}
+
 	return nil
+}
+
+// readForHash reads a file for content hashing, skipping files that are too
+// large. The second return value reports whether the file was read.
+func readForHash(path string) ([]byte, bool) {
+	info, err := os.Stat(path)
+	if err != nil || info.Size() > maxHashFileSize {
+		return nil, false
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return nil, false
+	}
+	return content, true
 }
 
 // formatLine formats a line number as a string.

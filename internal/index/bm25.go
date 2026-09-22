@@ -182,6 +182,22 @@ func (b *BleveIndex) Close() error {
 	return b.index.Close()
 }
 
+// Recover closes and reopens the underlying Bleve index. Used after a panic
+// (e.g. a concurrent write) to restore a usable handle.
+func (b *BleveIndex) Recover() error {
+	if b.index != nil {
+		_ = b.index.Close() //nolint:errcheck // best-effort close before reopening
+	}
+	mapping := bleve.NewIndexMapping()
+	mapping.DefaultAnalyzer = "en"
+	index, err := openOrCreateBleveIndex(b.path, mapping)
+	if err != nil {
+		return err
+	}
+	b.index = index
+	return nil
+}
+
 // Load opens an existing Bleve index from disk.
 func (b *BleveIndex) Load(path string) error {
 	if _, err := os.Stat(path); os.IsNotExist(err) {

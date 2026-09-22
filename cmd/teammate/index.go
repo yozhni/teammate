@@ -79,6 +79,12 @@ func createIndexCmd() *cobra.Command {
 				return err
 			}
 
+			lock, err := index.AcquireWriterLock(cfg.Indexing.IndexPath)
+			if err != nil {
+				return fmt.Errorf("acquire index lock: %w", err)
+			}
+			defer releaseWriterLock(lock)
+
 			idx, err := index.CreateIndexer(cfg)
 			if err != nil {
 				return fmt.Errorf("create indexer: %w", err)

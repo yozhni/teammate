@@ -2,6 +2,7 @@ package index
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -185,3 +186,35 @@ func (m *mockBM25Store) Query(ctx context.Context, query string, topK int) ([]Re
 func (m *mockBM25Store) Save(path string) error { return nil }
 func (m *mockBM25Store) Load(path string) error { return nil }
 func (m *mockBM25Store) Close() error           { return nil }
+
+// panicBM25Store panics on Add to exercise EmbedAndStore's recovery path.
+type panicBM25Store struct {
+	mockBM25Store
+	recovered int
+}
+
+func (m *panicBM25Store) Add(ctx context.Context, id, text string, meta map[string]string) error {
+	panic("simulated bleve write panic")
+}
+
+func (m *panicBM25Store) Recover() error {
+	m.recovered++
+	return nil
+}
+
+func TestChunkEmbedder_RecoversFromPanic(t *testing.T) {
+	mb := &panicBM25Store{}
+	ce := CreateChunkEmbedder(&mockOllamaClient{}, &mockVectorStore{}, mb, 32)
+
+	errs := ce.EmbedAndStore(context.Background(), []string{"x"}, []string{"id"}, []map[string]string{{}}, time.Now())
+
+	if len(errs) == 0 {
+		t.Fatal("expected an error from the panic, got none")
+	}
+	if !strings.Contains(errs[0], "panic") {
+		t.Errorf("error = %q, want it to mention panic", errs[0])
+	}
+	if mb.recovered != 1 {
+		t.Errorf("Recover called %d times, want 1", mb.recovered)
+	}
+}

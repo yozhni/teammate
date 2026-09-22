@@ -176,3 +176,31 @@ func TestBleveIndex_CorruptIndexRecovery(t *testing.T) {
 		t.Errorf("expected at least 1 result after recovery, got %d", len(results))
 	}
 }
+
+func TestBleveIndex_Recover(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "bm25")
+
+	idx, err := CreateBleveIndex(path)
+	if err != nil {
+		t.Fatalf("CreateBleveIndex: %v", err)
+	}
+	defer idx.Close() //nolint:errcheck
+
+	ctx := context.Background()
+	if err := idx.Add(ctx, "1", "hello world", map[string]string{KeyFilePath: "a.go"}); err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+
+	if err := idx.Recover(); err != nil {
+		t.Fatalf("Recover: %v", err)
+	}
+
+	res, err := idx.Query(ctx, "hello", 5)
+	if err != nil {
+		t.Fatalf("Query after Recover: %v", err)
+	}
+	if len(res) != 1 {
+		t.Errorf("got %d results after Recover, want 1", len(res))
+	}
+}

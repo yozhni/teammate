@@ -37,8 +37,12 @@ func CreateContextBuilder(searcher Searcher) *ContextBuilder {
 }
 
 // SetStackPath loads the detected project stack from the given file path.
-// Missing or unreadable stacks are ignored (the {stack} placeholder renders empty).
+// An empty path is ignored, and missing or unreadable stacks leave the
+// {stack} placeholder rendering empty.
 func (cb *ContextBuilder) SetStackPath(path string) {
+	if path == "" {
+		return
+	}
 	cb.stackSummary = loadStackSummary(filepath.Dir(path))
 }
 

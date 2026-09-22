@@ -73,10 +73,11 @@ func indexExists(indexPath string) bool {
 }
 
 func printIndexStatus(cfg *config.Config) error {
-	idx, err := index.CreateIndexer(cfg)
+	idx, cleanup, err := openReadIndexer(cfg)
 	if err != nil {
 		return fmt.Errorf("create indexer: %w", err)
 	}
+	defer cleanup()
 	defer index.CloseIndex(idx)
 
 	if err := idx.Load(); err != nil {

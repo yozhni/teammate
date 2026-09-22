@@ -45,6 +45,18 @@ func runWatch(cmd *cobra.Command, args []string, debounce time.Duration) error {
 		return fmt.Errorf("load config: %w", err)
 	}
 
+	absRoot, err := filepath.Abs(cleanPath)
+	if err != nil {
+		return fmt.Errorf("resolve path: %w", err)
+	}
+	cfg.Indexing.IndexPath = filepath.Join(absRoot, cfg.Indexing.IndexPath)
+
+	lock, err := index.AcquireWriterLock(cfg.Indexing.IndexPath)
+	if err != nil {
+		return fmt.Errorf("acquire index lock: %w", err)
+	}
+	defer releaseWriterLock(lock)
+
 	idx, err := index.CreateIndexer(cfg)
 	if err != nil {
 		return fmt.Errorf("create indexer: %w", err)
@@ -54,11 +66,6 @@ func runWatch(cmd *cobra.Command, args []string, debounce time.Duration) error {
 			fmt.Fprintf(os.Stderr, "Warning: close indexer: %v\n", closeErr)
 		}
 	}()
-
-	absRoot, err := filepath.Abs(cleanPath)
-	if err != nil {
-		return fmt.Errorf("resolve path: %w", err)
-	}
 
 	fmt.Fprintf(os.Stderr, "Watching %s (debounce: %s)...\n", absRoot, debounce)
 

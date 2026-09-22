@@ -67,6 +67,8 @@ func addSubdirectories(w *fsnotify.Watcher, root string, collector *index.FileCo
 }
 
 // Watch starts the file watching loop and invokes handler for each debounced change.
+// Handler invocations are serialized so a slow handler (e.g. re-indexing) never
+// runs concurrently with another.
 func (w *Watcher) Watch(ctx context.Context, handler func(path string)) (retErr error) {
 	defer func() {
 		retErr = errors.Join(retErr, w.watcher.Close())
@@ -74,6 +76,7 @@ func (w *Watcher) Watch(ctx context.Context, handler func(path string)) (retErr 
 
 	var (
 		mu        sync.Mutex
+		handlerMu sync.Mutex
 		pending   = make(map[string]*time.Timer)
 		lastEvent = make(map[string]time.Time)
 	)
@@ -91,7 +94,7 @@ func (w *Watcher) Watch(ctx context.Context, handler func(path string)) (retErr 
 			if !isRelevantEvent(event) || !w.shouldHandle(event.Name) {
 				continue
 			}
-			w.debouncedHandle(event.Name, handler, pending, lastEvent, &mu)
+			w.debouncedHandle(event.Name, handler, &handlerMu, pending, lastEvent, &mu)
 
 		case watchErr, ok := <-w.watcher.Errors:
 			if !ok {
@@ -111,7 +114,7 @@ func (w *Watcher) cancelPending(pending map[string]*time.Timer, lastEvent map[st
 	mu.Unlock()
 }
 
-func (w *Watcher) debouncedHandle(path string, handler func(string), pending map[string]*time.Timer, lastEvent map[string]time.Time, mu *sync.Mutex) {
+func (w *Watcher) debouncedHandle(path string, handler func(string), handlerMu *sync.Mutex, pending map[string]*time.Timer, lastEvent map[string]time.Time, mu *sync.Mutex) {
 	mu.Lock()
 	if t, exists := pending[path]; exists {
 		t.Stop()
@@ -123,6 +126,8 @@ func (w *Watcher) debouncedHandle(path string, handler func(string), pending map
 		eventTime := lastEvent[path]
 		mu.Unlock()
 		if time.Since(eventTime) >= w.debounce {
+			handlerMu.Lock()
+			defer handlerMu.Unlock()
 			handler(path)
 		}
 	})

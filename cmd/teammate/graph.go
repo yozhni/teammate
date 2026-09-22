@@ -33,10 +33,11 @@ func createGraphCmd() *cobra.Command {
 				root = args[1]
 			}
 
-			idx, err := loadGraphIndexer(root)
+			idx, cleanup, err := loadGraphIndexer(root)
 			if err != nil {
 				return err
 			}
+			defer cleanup()
 			defer index.CloseIndex(idx)
 
 			if err := idx.Load(); err != nil {
@@ -54,23 +55,19 @@ func createGraphCmd() *cobra.Command {
 	return cmd
 }
 
-func loadGraphIndexer(root string) (*index.Indexer, error) {
+func loadGraphIndexer(root string) (*index.Indexer, func(), error) {
 	cfg, err := loadConfig()
 	if err != nil {
-		return nil, fmt.Errorf("load config: %w", err)
+		return nil, nil, fmt.Errorf("load config: %w", err)
 	}
 
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
-		return nil, fmt.Errorf("resolve path: %w", err)
+		return nil, nil, fmt.Errorf("resolve path: %w", err)
 	}
 	cfg.Indexing.IndexPath = filepath.Join(absRoot, cfg.Indexing.IndexPath)
 
-	idx, err := index.CreateIndexer(cfg)
-	if err != nil {
-		return nil, fmt.Errorf("create indexer: %w", err)
-	}
-	return idx, nil
+	return openReadIndexer(cfg)
 }
 
 func queryGraph(gq graphQuerier, name string, showCallers, showCallees, showImpls bool) error {

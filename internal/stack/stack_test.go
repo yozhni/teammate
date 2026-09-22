@@ -159,3 +159,18 @@ func TestDetect_ExcludesDirectories(t *testing.T) {
 		t.Errorf("languages = %v, want JavaScript when node_modules not excluded", s.Languages)
 	}
 }
+
+func TestReadCapped_RejectsLargeFile(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "big.txt", "this content is longer than the limit")
+
+	if _, ok := readCappedWithLimit(filepath.Join(dir, "big.txt"), 5); ok {
+		t.Error("readCappedWithLimit should reject a file larger than the limit")
+	}
+	if _, ok := readCappedWithLimit(filepath.Join(dir, "big.txt"), 1024); !ok {
+		t.Error("readCappedWithLimit should accept a file within the limit")
+	}
+	if _, ok := readCappedWithLimit(filepath.Join(dir, "missing.txt"), 1024); ok {
+		t.Error("readCappedWithLimit should reject a missing file")
+	}
+}

@@ -31,10 +31,11 @@ func createQueryCmd() *cobra.Command {
 				return fmt.Errorf("load config: %w", err)
 			}
 
-			idx, err := loadSearchIndexer(root)
+			idx, cleanup, err := loadSearchIndexer(root)
 			if err != nil {
 				return err
 			}
+			defer cleanup()
 			defer index.CloseIndex(idx)
 
 			if err := idx.Load(); err != nil {

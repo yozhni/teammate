@@ -264,3 +264,60 @@ func TestSupportedExtensions(t *testing.T) {
 	}
 	mu.Unlock()
 }
+
+func TestHandlerInvocationsSerialized(t *testing.T) {
+	dir := t.TempDir()
+
+	w, err := CreateWatcher(dir, 20*time.Millisecond, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.watcher.Close() //nolint:errcheck
+
+	var (
+		mu          sync.Mutex
+		inFlight    int
+		maxInFlight int
+		calls       int
+	)
+	handler := func(_ string) {
+		mu.Lock()
+		inFlight++
+		if inFlight > maxInFlight {
+			maxInFlight = inFlight
+		}
+		calls++
+		mu.Unlock()
+
+		time.Sleep(80 * time.Millisecond)
+
+		mu.Lock()
+		inFlight--
+		mu.Unlock()
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	go func() { w.Watch(ctx, handler) }() //nolint:errcheck // fire-and-forget goroutine
+	time.Sleep(50 * time.Millisecond)
+
+	// Distinct files trigger independent debounce timers, which would call the
+	// handler concurrently without serialization.
+	for _, name := range []string{"a.go", "b.go", "c.go"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("package main"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+	time.Sleep(600 * time.Millisecond)
+
+	mu.Lock()
+	defer mu.Unlock()
+	if calls == 0 {
+		t.Fatal("handler was never called")
+	}
+	if maxInFlight > 1 {
+		t.Errorf("handler ran concurrently: max in-flight = %d", maxInFlight)
+	}
+}

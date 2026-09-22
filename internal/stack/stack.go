@@ -17,6 +17,29 @@ import (
 // is provided.
 var defaultExcludeDirs = []string{".git", "node_modules", "vendor", ".teammate", "testdata"}
 
+// maxDetectFileSize caps the size of files read during stack detection.
+// Files larger than this are skipped to avoid memory exhaustion.
+const maxDetectFileSize = 50 << 20 // 50MB
+
+// readCapped reads a file only if it is within maxDetectFileSize.
+// The second return value reports whether the file was read.
+func readCapped(path string) ([]byte, bool) {
+	return readCappedWithLimit(path, maxDetectFileSize)
+}
+
+// readCappedWithLimit reads a file only if it is within limit bytes.
+func readCappedWithLimit(path string, limit int64) ([]byte, bool) {
+	info, err := os.Stat(path)
+	if err != nil || info.Size() > limit {
+		return nil, false
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return nil, false
+	}
+	return content, true
+}
+
 // Stack describes the detected technology stack of a project.
 type Stack struct {
 	Languages    []string          `json:"languages,omitempty"`
@@ -201,8 +224,8 @@ func isEnvFile(base string) bool { return envFileNames[base] }
 
 // collectDeps parses a dependency manifest and records its dependencies.
 func (d *detector) collectDeps(path, base string) {
-	content, err := os.ReadFile(path)
-	if err != nil {
+	content, ok := readCapped(path)
+	if !ok {
 		return
 	}
 	rel, err := filepath.Rel(d.root, path)
@@ -237,8 +260,8 @@ func isProjectLevelChunk(chunk docs.DocChunk) bool {
 
 // collectEnv parses an environment file and records its variable names.
 func (d *detector) collectEnv(path, base string) {
-	content, err := os.ReadFile(path)
-	if err != nil {
+	content, ok := readCapped(path)
+	if !ok {
 		return
 	}
 	rel, err := filepath.Rel(d.root, path)

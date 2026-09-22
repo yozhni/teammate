@@ -23,6 +23,12 @@ func createRestoreCmd() *cobra.Command {
 				return err
 			}
 
+			lock, err := index.AcquireWriterLock(cfg.Indexing.IndexPath)
+			if err != nil {
+				return fmt.Errorf("acquire index lock: %w", err)
+			}
+			defer releaseWriterLock(lock)
+
 			bm := index.CreateBackupManager(cfg.Indexing.IndexPath, cfg.Indexing.BackupPath, cfg.Indexing.MaxBackups, cfg.Indexing.BackupVersion, cfg.Parser.MaxFileSize)
 
 			backupDir, err := resolveBackupDir(bm, args)

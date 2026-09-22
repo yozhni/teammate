@@ -6,6 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/yozhni/teammate/internal/config"
+	"github.com/yozhni/teammate/internal/index"
 )
 
 var cfgFile string
@@ -50,4 +51,11 @@ func loadConfig() (*config.Config, error) {
 	}
 
 	return config.Load(path)
+}
+
+// releaseWriterLock releases an index writer lock, warning on error.
+func releaseWriterLock(lock *index.WriterLock) {
+	if err := lock.Release(); err != nil {
+		fmt.Fprintf(os.Stderr, "Warning: release index lock: %v\n", err)
+	}
 }
