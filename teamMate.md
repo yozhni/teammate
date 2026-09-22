@@ -37,7 +37,7 @@ TeamMate is an open-source, local-first code companion that understands your pro
 | Phase 3.5: Eval Suite | ✅ Complete | 9 test functions, shared indexers, minSimilarity threshold, verified assertions |
 | Phase 3.6: MCP Server Core | ✅ Complete | HTTP transport, session management, MCP protocol compatibility, 25 eval queries |
 | Phase 4: Docs Collection | ✅ Complete | 7 collectors, `collect_docs: true`, doc chunks indexed alongside code |
-| Phase 5: LLM | 🟡 Weeks 8-9 done | Router, ContextBuilder, `teammate query`, agent, staleness detection, eval suite |
+| Phase 5: LLM | 🟡 Weeks 8-9 + 11.6 done | Router, ContextBuilder, `teammate query`, agent, staleness detection, eval suite, flexible LLM providers (local Ollama / hosted OpenAI-compatible) |
 | Phase 6: VS Code | 🔲 Not started | |
 | Phase 7: Multi-Project | 🔲 Not started | |
 | Phase 8: MCP Server Polish | 🔲 Not started | Comprehensive error handling, auth layer (API key) |
@@ -1217,12 +1217,31 @@ All values are optional — an empty file or no file at all works out of the box
 # All values have sensible defaults — edit as needed.
 
 llm:
+  # LLM provider for chat and (unless overridden by embed below) embeddings.
+  # "ollama" (local, default) | "google" | "opencode" | "openai" | "openai_compat"
+  provider: "ollama"
+
+  # Override the provider endpoint. For "ollama" defaults to ollama_url;
+  # for hosted presets defaults to the preset URL. Required for "openai_compat".
+  # base_url: "https://api.openai.com/v1"
+
+  # API key for hosted providers. Prefer env vars: TEAMMATE_API_KEY, then the
+  # provider standard (GEMINI_API_KEY/GOOGLE_API_KEY, OPENCODE_API_KEY,
+  # OPENAI_API_KEY). Never logged or committed.
+  # api_key: ""
+
+  # Hybrid embedding override. Unset keeps embeddings on local Ollama even when
+  # chat is hosted. Switching embedding provider requires re-indexing.
+  # embed:
+  #   provider: "google"
+  #   model: "text-embedding-004"
+
   # Ollama embedding model name.
   # Downloaded automatically on first run (~146MB).
   # List available models: ollama list
   model: "hf.co/awhiteside/CodeRankEmbed-Q8_0-GGUF:Q8_0"
 
-  # Ollama chat model name.
+  # Chat model name. For hosted providers use the provider's model id.
   # Default: "qwen2.5-coder:7b"
   # For machines with <8GB RAM, use: "qwen2.5-coder:1.5b"
   chat_model: "qwen2.5-coder:7b"

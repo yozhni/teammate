@@ -73,3 +73,52 @@ func TestLoad_NumCtxOverride(t *testing.T) {
 		t.Errorf("expected num_ctx 4096, got %d", cfg.LLM.NumCtx)
 	}
 }
+
+// TestDefaultConfig_Provider verifies the embedded default provider is local Ollama.
+func TestDefaultConfig_Provider(t *testing.T) {
+	cfg := DefaultConfig()
+	if cfg.LLM.Provider != "ollama" {
+		t.Errorf("expected provider ollama, got %q", cfg.LLM.Provider)
+	}
+}
+
+// TestLoad_ProviderAndEmbed verifies hosted-provider and hybrid-embedding
+// settings merge from a user config file.
+func TestLoad_ProviderAndEmbed(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	content := "llm:\n" +
+		"  provider: \"google\"\n" +
+		"  base_url: \"https://example.test/v1\"\n" +
+		"  api_key: \"secret\"\n" +
+		"  embed:\n" +
+		"    provider: \"ollama\"\n" +
+		"    model: \"code-embed\"\n"
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.LLM.Provider != "google" {
+		t.Errorf("provider = %q, want google", cfg.LLM.Provider)
+	}
+	if cfg.LLM.BaseURL != "https://example.test/v1" {
+		t.Errorf("base_url = %q, want https://example.test/v1", cfg.LLM.BaseURL)
+	}
+	if cfg.LLM.APIKey != "secret" {
+		t.Errorf("api_key = %q, want secret", cfg.LLM.APIKey)
+	}
+	if cfg.LLM.Embed.Provider != "ollama" {
+		t.Errorf("embed.provider = %q, want ollama", cfg.LLM.Embed.Provider)
+	}
+	if cfg.LLM.Embed.Model != "code-embed" {
+		t.Errorf("embed.model = %q, want code-embed", cfg.LLM.Embed.Model)
+	}
+	// Unset embed fields fall back to defaults (empty).
+	if cfg.LLM.Embed.BaseURL != "" || cfg.LLM.Embed.APIKey != "" {
+		t.Errorf("expected empty embed base_url/api_key, got %q/%q", cfg.LLM.Embed.BaseURL, cfg.LLM.Embed.APIKey)
+	}
+}

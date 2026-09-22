@@ -40,6 +40,9 @@ type openAICompatClient struct {
 	streamClient *http.Client // no total deadline for streaming
 }
 
+// Compile-time assertion that the client satisfies the inference contract.
+var _ LLMClient = (*openAICompatClient)(nil)
+
 type oaMessage struct {
 	Role    string `json:"role"`
 	Content string `json:"content"`
