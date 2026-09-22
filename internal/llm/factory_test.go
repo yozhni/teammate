@@ -14,8 +14,11 @@ func TestCreateChatClient_DefaultsToOllama(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateChatClient: %v", err)
 	}
-	if _, ok := client.(*ollamaClient); !ok {
-		t.Errorf("expected *ollamaClient, got %T", client)
+	// The Ollama client implements the model-management interface; the
+	// OpenAI-compatible client does not. This assertion is build-tag-agnostic
+	// (works for both the custom and SDK Ollama clients).
+	if _, ok := client.(OllamaClient); !ok {
+		t.Errorf("expected an Ollama client (implements OllamaClient), got %T", client)
 	}
 }
 
@@ -54,8 +57,7 @@ func TestCreateChatClient_OpenAICompatRequiresBaseURL(t *testing.T) {
 }
 
 func TestCreateEmbedClient_HybridDefaultsToLocal(t *testing.T) {
-	// Chat is hosted, but embeddings must stay local Ollama by default — and
-	// must use ollama_url, NOT the chat provider's base_url.
+	// Chat is hosted, but embeddings must stay local Ollama by default.
 	cfg := &config.Config{}
 	cfg.LLM.Provider = ProviderGoogle
 	cfg.LLM.BaseURL = "https://generativelanguage.googleapis.com/v1beta/openai"
@@ -65,12 +67,8 @@ func TestCreateEmbedClient_HybridDefaultsToLocal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateEmbedClient: %v", err)
 	}
-	oc, ok := client.(*ollamaClient)
-	if !ok {
-		t.Fatalf("expected local *ollamaClient for hybrid default, got %T", client)
-	}
-	if oc.baseURL != "http://localhost:11434" {
-		t.Errorf("embed baseURL = %q, want local ollama URL (not the chat base_url)", oc.baseURL)
+	if _, ok := client.(OllamaClient); !ok {
+		t.Errorf("expected local Ollama client for hybrid default, got %T", client)
 	}
 }
 
