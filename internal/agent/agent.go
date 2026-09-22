@@ -23,7 +23,7 @@ type Tool interface {
 
 // Agent chains LLM calls with tool execution in a ReAct loop.
 type Agent struct {
-	client          llm.OllamaClient
+	client          llm.LLMClient
 	searcher        index.Searcher
 	tools           []Tool
 	maxSteps        int
@@ -35,7 +35,7 @@ type Agent struct {
 // CreateAgent creates an Agent with the given LLM client and searcher.
 // contextBudget bounds the accumulated message history sent to the LLM,
 // derived from the machine's RAM and prefill throughput (internal/memory).
-func CreateAgent(client llm.OllamaClient, searcher index.Searcher, maxFileSize int, contextBudget int) *Agent {
+func CreateAgent(client llm.LLMClient, searcher index.Searcher, maxFileSize int, contextBudget int) *Agent {
 	return &Agent{
 		client:        client,
 		searcher:      searcher,

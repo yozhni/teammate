@@ -20,51 +20,11 @@ func createQueryCmd() *cobra.Command {
 		Long:  "Query your indexed codebase using natural language. Requires a running Ollama instance.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			question := args[0]
 			root := "."
 			if len(args) > 1 {
 				root = args[1]
 			}
-
-			cfg, err := loadConfig()
-			if err != nil {
-				return fmt.Errorf("load config: %w", err)
-			}
-
-			idx, cleanup, err := loadSearchIndexer(root)
-			if err != nil {
-				return err
-			}
-			defer cleanup()
-			defer index.CloseIndex(idx)
-
-			if err := idx.Load(); err != nil {
-				return fmt.Errorf("load index (run 'teammate index' first): %w", err)
-			}
-
-			r := router.CreateRouter(cfg, idx, idx.StackPath())
-
-			fmt.Fprintln(os.Stderr, "Response:")
-			var result *router.RouteResult
-			if useAgent {
-				result, err = r.RouteAgent(cmd.Context(), question)
-			} else {
-				result, err = r.RouteStream(cmd.Context(), question, prompt, func(s string) bool {
-					fmt.Print(s)
-					return true
-				})
-			}
-			if err != nil {
-				return fmt.Errorf("query failed: %w", err)
-			}
-
-			fmt.Println()
-
-			if result.TokensUsed > 0 {
-				fmt.Fprintf(os.Stderr, "\nTokens used: %d\n", result.TokensUsed)
-			}
-
-			return nil
+			return runQuery(cmd, root, args[0], prompt, useAgent)
 		},
 	}
 
@@ -73,4 +33,51 @@ func createQueryCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&useAgent, "agent", false, "use multi-step agent instead of single-turn")
 
 	return cmd
+}
+
+// runQuery executes a single query or agent run and prints the answer.
+func runQuery(cmd *cobra.Command, root, question, prompt string, useAgent bool) error {
+	cfg, err := loadConfig()
+	if err != nil {
+		return fmt.Errorf("load config: %w", err)
+	}
+
+	idx, cleanup, err := loadSearchIndexer(root)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	defer index.CloseIndex(idx)
+
+	if err := idx.Load(); err != nil {
+		return fmt.Errorf("load index (run 'teammate index' first): %w", err)
+	}
+
+	r, err := router.CreateRouter(cfg, idx, idx.StackPath())
+	if err != nil {
+		return fmt.Errorf("create router: %w", err)
+	}
+
+	fmt.Fprintln(os.Stderr, "Response:")
+	result, err := routeQuery(cmd, r, question, prompt, useAgent)
+	if err != nil {
+		return fmt.Errorf("query failed: %w", err)
+	}
+
+	fmt.Println()
+	if result.TokensUsed > 0 {
+		fmt.Fprintf(os.Stderr, "\nTokens used: %d\n", result.TokensUsed)
+	}
+	return nil
+}
+
+// routeQuery dispatches to the agent or single-turn streaming path.
+func routeQuery(cmd *cobra.Command, r *router.Router, question, prompt string, useAgent bool) (*router.RouteResult, error) {
+	if useAgent {
+		return r.RouteAgent(cmd.Context(), question)
+	}
+	return r.RouteStream(cmd.Context(), question, prompt, func(s string) bool {
+		fmt.Print(s)
+		return true
+	})
 }

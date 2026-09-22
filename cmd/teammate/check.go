@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/yozhni/teammate/internal/config"
@@ -75,7 +74,11 @@ func enhanceReportWithLLM(ctx context.Context, cfg *config.Config, analyzer *ind
 	if cfg.LLM.ChatModel == "" {
 		return
 	}
-	caller := createLLMCaller(cfg)
+	caller, err := createLLMCaller(cfg)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Warning: doc consistency check skipped: %v\n", err)
+		return
+	}
 	docInconsistencies, docErr := analyzer.CheckDocConsistency(ctx, caller)
 	if docErr != nil {
 		fmt.Fprintf(os.Stderr, "Warning: doc consistency check failed: %v\n", docErr)
@@ -85,17 +88,16 @@ func enhanceReportWithLLM(ctx context.Context, cfg *config.Config, analyzer *ind
 	report.Summary = analyzer.BuildSummary(report)
 }
 
-func createLLMCaller(cfg *config.Config) index.LLMCaller {
-	timeout, err := time.ParseDuration(cfg.LLM.ChatTimeout)
+func createLLMCaller(cfg *config.Config) (index.LLMCaller, error) {
+	client, err := llm.CreateChatClient(cfg, memory.NumCtxForConfig(cfg))
 	if err != nil {
-		timeout = 30 * time.Second
+		return nil, fmt.Errorf("create chat client: %w", err)
 	}
-	client := llm.CreateOllamaClient(cfg.LLM.ChatModel, cfg.LLM.OllamaURL, timeout, cfg.LLM.KeepAlive, memory.NumCtxForConfig(cfg))
-	return &llmCallerAdapter{client: client}
+	return &llmCallerAdapter{client: client}, nil
 }
 
 type llmCallerAdapter struct {
-	client llm.OllamaClient
+	client llm.LLMClient
 }
 
 func (a *llmCallerAdapter) Chat(ctx context.Context, messages []types.Message) (string, error) {

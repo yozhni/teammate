@@ -17,7 +17,7 @@ type RecoverableIndex interface {
 
 // ChunkEmbedder handles embedding and storing chunks in vector + BM25 stores.
 type ChunkEmbedder struct {
-	client         llm.OllamaClient
+	client         llm.LLMClient
 	vector         VectorStore
 	bm25           BM25Store
 	embedBatchSize int
@@ -35,7 +35,7 @@ func (ce *ChunkEmbedder) RemoveByFilePath(ctx context.Context, filePath string) 
 }
 
 // CreateChunkEmbedder creates a ChunkEmbedder with the given dependencies.
-func CreateChunkEmbedder(client llm.OllamaClient, vector VectorStore, bm25 BM25Store, batchSize int) *ChunkEmbedder {
+func CreateChunkEmbedder(client llm.LLMClient, vector VectorStore, bm25 BM25Store, batchSize int) *ChunkEmbedder {
 	if batchSize <= 0 {
 		batchSize = 32
 	}

@@ -2,12 +2,43 @@
 # All values have sensible defaults — edit as needed.
 
 llm:
+  # LLM provider for chat and (unless overridden by `embed:` below) embeddings.
+  #   "ollama"        — local, default
+  #   "google"        — Google (OpenAI-compatible endpoint)
+  #   "opencode"      — opencode.ai
+  #   "openai"        — OpenAI
+  #   "openai_compat" — any OpenAI-compatible endpoint (set base_url)
+  # Hosted providers require an API key (see api_key).
+  # Default: "ollama"
+  provider: "ollama"
+
+  # Override the provider's endpoint.
+  # For "ollama" it defaults to ollama_url below; for hosted presets it defaults
+  # to the preset URL. Required for "openai_compat".
+  # base_url: "https://api.openai.com/v1"
+
+  # API key for hosted providers. Prefer environment variables instead of
+  # writing the key here: TEAMMATE_API_KEY, then the provider standard
+  # (GEMINI_API_KEY/GOOGLE_API_KEY, OPENCODE_API_KEY, OPENAI_API_KEY).
+  # Never logged or committed.
+  # api_key: ""
+
+  # Embedding provider override (hybrid). Left unset, embeddings stay on local
+  # Ollama even when chat is hosted — preserving code-search quality/privacy.
+  # Switching embedding provider requires re-indexing.
+  # embed:
+  #   provider: "google"
+  #   model: "text-embedding-004"
+  #   base_url: ""
+  #   api_key: ""
+
   # Ollama embedding model name.
   # This model is downloaded automatically on first run (~146MB).
   # List available models: ollama list
   model: "hf.co/awhiteside/CodeRankEmbed-Q8_0-GGUF:Q8_0"
 
-  # Ollama chat model name.
+  # Chat model name. For hosted providers use the provider's model id
+  # (e.g. "gemini-2.0-flash", "gpt-4o-mini").
   # Default: "qwen2.5-coder:7b"
   # For machines with <8GB RAM, use: "qwen2.5-coder:1.5b"
   chat_model: "qwen2.5-coder:7b"

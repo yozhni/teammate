@@ -496,6 +496,44 @@ For production deployments with per-user certificates, mTLS support is planned.
 
 ## LLM Configuration
 
+### Providers (local or hosted)
+
+TeamMate defaults to a **local Ollama** model. You can switch chat to a hosted
+**OpenAI-compatible** provider (Google, opencode.ai, OpenAI, Groq, OpenRouter,
+DeepSeek, ...) with one config change.
+
+```yaml
+llm:
+  provider: "ollama"        # ollama (default) | google | opencode | openai | openai_compat
+  # base_url: "..."         # override the endpoint (required for openai_compat)
+  # api_key: "..."          # avoid committing secrets; prefer env vars
+  chat_model: "qwen2.5-coder:7b"
+```
+
+| `provider` | Endpoint (default) | Key env var |
+|------------|--------------------|-------------|
+| `ollama` (default) | `http://localhost:11434` | — |
+| `google` | Google OpenAI-compat endpoint | `GEMINI_API_KEY` / `GOOGLE_API_KEY` |
+| `opencode` | `https://opencode.ai/v1` | `OPENCODE_API_KEY` |
+| `openai` | `https://api.openai.com/v1` | `OPENAI_API_KEY` |
+| `openai_compat` | your `base_url` | `TEAMMATE_API_KEY` or `api_key` |
+
+**API key lookup (in order):** `llm.api_key` → `TEAMMATE_API_KEY` → the
+provider-standard env var. Keys are never logged or committed.
+
+**Embeddings stay local (hybrid) by default** — so code search keeps using the
+code-specialized CodeRankEmbed model while chat can be hosted. To also host
+embeddings (requires re-indexing), set `llm.embed`:
+
+```yaml
+llm:
+  provider: "google"
+  chat_model: "gemini-2.0-flash"
+  embed:
+    provider: "google"
+    model: "text-embedding-004"
+```
+
 ### Build Options
 
 TeamMate supports two Ollama client implementations:

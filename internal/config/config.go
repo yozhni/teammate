@@ -99,8 +99,45 @@ type RankingConfig struct {
 	MinSimilarity float64 `yaml:"min_similarity"`
 }
 
+// EmbedConfig overrides the embedding backend for hybrid setups.
+// An empty Provider leaves embeddings on local Ollama (the default), even when
+// chat uses a hosted provider.
+type EmbedConfig struct {
+	// Provider overrides the embedding provider ("ollama" default, or a hosted
+	// OpenAI-compatible provider). Switching embedding provider requires re-indexing.
+	Provider string `yaml:"provider"`
+
+	// BaseURL overrides the embedding endpoint.
+	BaseURL string `yaml:"base_url"`
+
+	// APIKey overrides the embedding provider key.
+	APIKey string `yaml:"api_key"`
+
+	// Model overrides the embedding model name.
+	Model string `yaml:"model"`
+}
+
 // LLMConfig holds Ollama connection settings.
 type LLMConfig struct {
+	// Provider selects the LLM backend for chat and (unless overridden by Embed):
+	// "ollama" (default, local), or a hosted OpenAI-compatible provider:
+	// "google", "opencode", "openai", or "openai_compat".
+	Provider string `yaml:"provider"`
+
+	// BaseURL overrides the provider's endpoint.
+	// For "ollama" it defaults to OllamaURL; for hosted providers it defaults to
+	// the provider preset. Required for "openai_compat".
+	BaseURL string `yaml:"base_url"`
+
+	// APIKey authenticates hosted providers. Prefer environment variables:
+	// TEAMMATE_API_KEY, then the provider standard (GEMINI_API_KEY/GOOGLE_API_KEY,
+	// OPENCODE_API_KEY, OPENAI_API_KEY). Never logged or committed.
+	APIKey string `yaml:"api_key"`
+
+	// Embed overrides the embedding provider, enabling hybrid setups where chat
+	// is hosted but embeddings stay on local Ollama (the default when unset).
+	Embed EmbedConfig `yaml:"embed"`
+
 	// Model is the Ollama embedding model name.
 	// Downloaded automatically on first use.
 	Model string `yaml:"model"`

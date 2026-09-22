@@ -57,13 +57,20 @@ type ModelInfo struct {
 	ModifiedAt time.Time
 }
 
-// OllamaClient defines the interface for all Ollama operations.
-type OllamaClient interface {
+// LLMClient is the provider-agnostic inference contract implemented by every
+// LLM backend (local Ollama, OpenAI-compatible hosts, ...).
+type LLMClient interface {
 	// Inference
 	Chat(ctx context.Context, messages []types.Message, opts *ChatOptions) (*ChatResponse, error)
 	ChatStream(ctx context.Context, messages []types.Message, opts *ChatOptions, onChunk func(ChatResponse) bool) error
 	Generate(ctx context.Context, prompt string, opts *GenerateOptions) (*GenerateResponse, error)
 	Embed(ctx context.Context, texts []string) ([][]float32, error)
+}
+
+// OllamaClient defines the interface for all Ollama operations: the shared
+// inference contract plus Ollama-only model management.
+type OllamaClient interface {
+	LLMClient
 
 	// Model management
 	Pull(ctx context.Context, model string) error

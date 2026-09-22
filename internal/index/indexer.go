@@ -16,7 +16,7 @@ import (
 // Indexer orchestrates project-wide code indexing, embedding, and hybrid search.
 type Indexer struct {
 	config         *config.Config
-	client         llm.OllamaClient
+	client         llm.LLMClient
 	vector         VectorStore
 	bm25           BM25Store
 	cache          *parser.TreeCache
@@ -47,11 +47,10 @@ func CreateIndexer(cfg *config.Config) (*Indexer, error) {
 		return nil, fmt.Errorf("create bm25 index: %w", err)
 	}
 
-	timeout, err := time.ParseDuration(cfg.LLM.EmbedTimeout)
-	if err != nil || timeout == 0 {
-		timeout = 5 * time.Minute
+	client, err := llm.CreateEmbedClient(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("create embed client: %w", err)
 	}
-	client := llm.CreateOllamaClient(cfg.LLM.Model, cfg.LLM.OllamaURL, timeout, "", 0)
 	parserCfg := &parser.Config{
 		MaxFileSize:     cfg.Parser.MaxFileSize,
 		MaxCacheEntries: cfg.Parser.MaxCacheEntries,
@@ -237,7 +236,7 @@ func logElapsed(start time.Time, format string, args ...interface{}) {
 	fmt.Fprintf(os.Stderr, prefix+format+"\n", args...)
 }
 
-func embedWithProgress(ctx context.Context, client llm.OllamaClient, texts []string, batchSize int, label string, start time.Time) ([][]float32, error) {
+func embedWithProgress(ctx context.Context, client llm.LLMClient, texts []string, batchSize int, label string, start time.Time) ([][]float32, error) {
 	var allEmbeddings [][]float32
 	totalBatches := (len(texts) + batchSize - 1) / batchSize
 	for i := 0; i < len(texts); i += batchSize {

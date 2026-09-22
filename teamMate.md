@@ -994,9 +994,11 @@ Goal: bound agent input so prefill stays in the "fine" range. Prefill scales lin
 - One commit per fix track (keep_alive; agent budget) — not mixed
 - Before commit: `make commit-check` (vet, build, golangci-lint, tests, bench)
 
-#### Week 11.6: Flexible LLM Providers (local Ollama + hosted models)
+#### Week 11.6: Flexible LLM Providers (local Ollama + hosted models) ✅ DONE
 
 **Goal:** Let `teammate query` / `teammate check` use either a **local LLM** (Ollama at `localhost:11434`) or an **online hosted model** (OpenAI-compatible endpoint), selected via config — no code change to switch.
+
+**Implemented:** `llm.LLMClient` interface split (`ollama.go`); `openAICompatClient` (`openai_compat.go`) for chat/stream/embed; `factory.go` with `CreateChatClient`/`CreateEmbedClient` and provider presets; config `llm.provider`/`base_url`/`api_key`/`embed`; wired into indexer (embed), router + check (chat). Verified end-to-end: hosted mock chat streaming + local Ollama embeddings (hybrid).
 
 **Current state:** `llm.OllamaClient` (`internal/llm/ollama.go:61`) is a single interface mixing inference (`Chat`/`ChatStream`/`Generate`/`Embed`) with Ollama-only model management (`Pull`/`List`/`Show`/`Delete`). The model-management methods are **not used** in production code (confirmed: only testdata). `CreateOllamaClient(...)` is called directly in 3 places: `internal/index/indexer.go:54` (embed), `internal/router/router.go:46` (chat), `cmd/teammate/check.go:92` (chat).
 
@@ -1043,12 +1045,34 @@ Goal: bound agent input so prefill stays in the "fine" range. Prefill scales lin
 
 7. **Security** — `api_key` must never be logged or committed. Support env var override (`TEAMMATE_API_KEY` / provider standard, e.g. `OPENAI_API_KEY`) and add a `.gitignore` note / config example.
 
-**Deliverable:** `teammate` works against local Ollama or an online hosted model by changing one config value; embeddings either hosted or hybrid, per decision.
+**Deliverable:** `teammate` works against local Ollama or an online hosted model by changing one config value; embeddings hybrid by default.
 
-**Open questions:**
-- Which hosted providers? (OpenAI-compatible covers most; do we also need Anthropic/Gemini native APIs, or is OpenAI-compat sufficient for now?)
-- Embeddings: force-local (hybrid) or also remote (option A)?
-- API key handling: config file vs env var only; how to surface a missing/invalid key error clearly.
+**Implementation steps:**
+
+1. **Interface split** (`internal/llm/ollama.go`) — extract provider-agnostic `LLMClient` (Chat/ChatStream/Generate/Embed); `OllamaClient` = `LLMClient` + model management. Change inference-only call sites (`ChunkEmbedder`, `Indexer`, `Agent`, `CreateAgent`) to `LLMClient`.
+2. **OpenAI-compatible client** (`internal/llm/openai_compat.go`, no build tag) — `POST /v1/chat/completions` (stream + non-stream), `POST /v1/embeddings`, `Authorization: Bearer <key>`; map `finish_reason`→DoneReason, `usage.completion_tokens`→EvalCount; tolerant SSE parser; idle read deadline + response size caps mirroring `ollama_custom.go`.
+3. **Config** (`internal/config/config.go` + `config.yaml`) — `llm.provider` (default `ollama`), `llm.base_url`, `llm.api_key`, and optional `llm.embed{provider,base_url,api_key,model}`; provider presets + resolution helpers; env-var key lookup.
+4. **Factory** (`internal/llm/factory.go`) — `CreateChatClient(cfg, numCtx)` and `CreateEmbedClient(cfg)`; `ollama`→`CreateOllamaClient`, presets→OpenAI-compat preset; preserves `-tags ollama_sdk` parity.
+5. **Wiring** — `indexer.go:54`→`CreateEmbedClient`; `router.go:46` & `check.go:92`→`CreateChatClient`; handle errors.
+6. **Tests** — httptest server for the compat client (chat/stream/embed/auth/errors), factory presets + hybrid resolution, config defaults; existing Ollama tests unchanged.
+7. **Docs** — README + `config.yaml` comments (providers, hybrid, key security).
+
+**Decisions (finalized):**
+- **Default provider:** `ollama` (local).
+- **Hosted providers:** all go through one OpenAI-compatible client. Named presets: `google` (Google's OpenAI-compat endpoint), `opencode` (`https://opencode.ai`), `openai`, plus generic `openai_compat` (user supplies `base_url`). Native Anthropic/Gemini-specific APIs deferred.
+- **Embeddings: hybrid** — chat may be hosted while embeddings stay local Ollama (preserves CodeRankEmbed code-search quality + privacy). Optional hosted override via `llm.embed`.
+- **API key resolution (priority):** `llm.api_key` (config) → `TEAMMATE_API_KEY` (generic env) → provider-standard env (`GEMINI_API_KEY`/`GOOGLE_API_KEY`, `OPENCODE_API_KEY`, `OPENAI_API_KEY`). Never logged, never committed.
+- **Note:** switching embedding provider requires re-indexing (vectors are model-specific).
+
+**Provider presets:**
+
+| `provider` | `base_url` (preset) | key env var |
+|---|---|---|
+| `ollama` (default) | `http://localhost:11434` | — |
+| `google` | `https://generativelanguage.googleapis.com/v1beta/openai/` | `GEMINI_API_KEY` / `GOOGLE_API_KEY` |
+| `opencode` | `https://opencode.ai` | `OPENCODE_API_KEY` |
+| `openai` | `https://api.openai.com/v1` | `OPENAI_API_KEY` |
+| `openai_compat` | user `base_url` | `TEAMMATE_API_KEY` or `api_key` |
 
 ---
 

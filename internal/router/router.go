@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/yozhni/teammate/internal/agent"
 	"github.com/yozhni/teammate/internal/config"
@@ -28,7 +27,7 @@ type RouteResult struct {
 
 // Router routes user queries through context assembly and LLM inference.
 type Router struct {
-	client          llm.OllamaClient
+	client          llm.LLMClient
 	loader          *llm.PromptLoader
 	builder         *index.ContextBuilder
 	model           string
@@ -40,12 +39,11 @@ type Router struct {
 // CreateRouter creates a Router from config and a Searcher. stackPath is the
 // path to the persisted project stack file (see index.StackFilePath); pass an
 // empty string when unavailable.
-func CreateRouter(cfg *config.Config, searcher index.Searcher, stackPath string) *Router {
-	timeout, err := time.ParseDuration(cfg.LLM.ChatTimeout)
+func CreateRouter(cfg *config.Config, searcher index.Searcher, stackPath string) (*Router, error) {
+	client, err := llm.CreateChatClient(cfg, memory.NumCtxForConfig(cfg))
 	if err != nil {
-		timeout = 30 * time.Second
+		return nil, fmt.Errorf("create chat client: %w", err)
 	}
-	client := llm.CreateOllamaClient(cfg.LLM.ChatModel, cfg.LLM.OllamaURL, timeout, cfg.LLM.KeepAlive, memory.NumCtxForConfig(cfg))
 	loader := llm.CreatePromptLoader(cfg.LLM.PromptDir)
 	builder := index.CreateContextBuilder(searcher)
 	builder.SetStackPath(stackPath)
@@ -57,7 +55,7 @@ func CreateRouter(cfg *config.Config, searcher index.Searcher, stackPath string)
 		maxFileSize:     cfg.Parser.MaxFileSize,
 		agentBudget:     deriveAgentBudget(cfg),
 		maxOutputTokens: cfg.LLM.MaxOutputTokens,
-	}
+	}, nil
 }
 
 // chatOpts returns the options for a chat request, applying the configured
