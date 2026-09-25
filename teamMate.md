@@ -863,13 +863,42 @@ Each passes `make commit-check`.
 
 **Deliverable:** LLM responses aware of project stack; context includes technology-specific patterns and idioms
 
-#### Week 11: Polish & Hardening
-- [ ] MCP tools refactor: delegate to ContextBuilder instead of reimplementing assembly
-- [ ] Real tokenizer: replace `len(text)/4` with tiktoken or similar for accurate budget calculations
-- [ ] Conversation history: maintain prior turns, manage token budgets for history, support summarization of older turns
-- [ ] Fallback model: if primary model fails or RAM is low, retry with `qwen2.5-coder:1.5b`
+#### Week 11: LLM Polish & Hardening
 
-**Deliverable:** Production-quality LLM integration with accurate tokenization, conversation support, and graceful model fallback
+**Goal:** production-quality LLM integration — accurate token budgets, conversation support, graceful fallback, and a single context-assembly path.
+
+**Finalized decisions:**
+- **Tokenizer:** code-aware **heuristic** behind a `Tokenizer` interface (no new dependencies; real BPE swappable later). Replaces `len/4` at context truncation + agent budget.
+- **MCP:** delegate to shared `index` assembly helpers; remove inline duplication.
+- **Sessions:** project-local `.teammate/sessions/<name>.json`; `--session <name>` + `--refresh`; `max_history_turns` ~20; summarization **off** by default; optional `session_ttl` (default: no expiry).
+- **Fallback:** **opt-in** nested `llm.fallback{}`; empty/absent (`fallback.model == ""`) → no fallback, the primary error is shown. Trigger: **on-error + proactive low-RAM**, applied only before any output streams.
+
+**Workstream 1 — MCP tools delegate to shared assembly**
+- `internal/mcp/tools_search.go:31-42` (`handleSearch`) re-implements `index.FormatSearchResults` (`internal/index/format.go:11`) — replace the inline loop with the shared helper.
+- Add `ContextBuilder.BuildForTool(ctx, query, topK) (string, error)` (`internal/index/context.go`) returning search+graph text so MCP handlers (`search`, `find_definition`, `find_references`) become thin wrappers.
+- Files: `internal/mcp/{tools_search,tools_graph}.go`, `internal/index/{context,format}.go`. Tests: MCP output == shared formatter.
+
+**Workstream 2 — Tokenizer (foundation)**
+- New `internal/tokenize`: `type Tokenizer interface { Count(string) int }` + a code-aware `Heuristic` implementation; `index.EstimateTokens` delegates to a default tokenizer (callers unchanged).
+- Wire into `truncateToBudget` (`context.go`) and the agent history budget (`agent.go:213`).
+- Tests: table-driven `Count` (code/prose/unicode/empty). Re-verify truncation + eval thresholds (changed counts shift trim points).
+
+**Workstream 3 — Conversation history**
+- New `internal/conv`: `History` store (JSON persistence, path validation + size cap) + trim/summarize helpers.
+- Router `Route`/`RouteStream` accept prior history and prepend it after the system prompt.
+- CLI: `teammate query --session <name>` persists to `.teammate/sessions/<name>.json`; `--refresh` clears. Config: `max_history_turns` (~20), `summarize_history` (default false), `session_ttl` (default none).
+- Budget: keep system + most-recent turns within the tokenizer budget; drop/summarize oldest. Unify with the agent's `trimHistory`.
+- Tests: persistence round-trip, budget drops oldest, missing/corrupt → empty, `--refresh`.
+
+**Workstream 4 — Fallback model (opt-in)**
+- New `internal/llm/fallback.go`: `fallbackClient` (implements `LLMClient`) wrapping primary + fallback; on error **before the first chunk** retry with the fallback; mid-stream failures propagate.
+- Config: optional `llm.fallback{provider,model,base_url,api_key}`; empty `model` → disabled (no fallback).
+- Factory wires the wrapper when `fallback.model != ""`; proactive low-RAM via `internal/memory` (use the existing fit/`EffectiveNumCtx` check).
+- Tests: primary error → fallback used; partial stream → no retry; disabled → primary error surfaced; low-RAM → fallback selected.
+
+**Order:** 1 (MCP, small) → 2 (tokenizer) → 4 (fallback) → 3 (sessions, largest). Each passes `make commit-check`.
+
+**Deliverable:** accurate token budgets, opt-in conversations and model fallback, and one context-assembly path shared by the router and MCP.
 
 #### Week 11.5: LLM Latency — Warm Start & Prefill Bottleneck ✅ INVESTIGATION COMPLETE, PLAN APPROVED
 
