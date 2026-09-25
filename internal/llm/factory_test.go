@@ -123,3 +123,31 @@ func TestParseTimeout(t *testing.T) {
 		t.Errorf("2s = %v, want 2", got)
 	}
 }
+
+func TestFactory_FallbackDisabledByDefault(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.LLM.OllamaURL = "http://localhost:11434"
+
+	client, err := CreateChatClient(cfg, 0)
+	if err != nil {
+		t.Fatalf("CreateChatClient: %v", err)
+	}
+	if _, ok := client.(*fallbackClient); ok {
+		t.Error("no fallback wrapper expected when fallback.model is empty")
+	}
+}
+
+func TestFactory_FallbackWrappedWhenConfigured(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.LLM.OllamaURL = "http://localhost:11434"
+	cfg.LLM.MemoryMB = 32000 // ensure the primary "fits" so the wrapper (not proactive) is used
+	cfg.LLM.Fallback = config.FallbackConfig{Model: "qwen2.5-coder:1.5b"}
+
+	client, err := CreateChatClient(cfg, 0)
+	if err != nil {
+		t.Fatalf("CreateChatClient: %v", err)
+	}
+	if _, ok := client.(*fallbackClient); !ok {
+		t.Errorf("expected *fallbackClient when fallback.model is set, got %T", client)
+	}
+}

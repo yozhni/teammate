@@ -14,6 +14,7 @@ import (
 	"github.com/yozhni/teammate/internal/index"
 	"github.com/yozhni/teammate/internal/llm"
 	"github.com/yozhni/teammate/internal/memory"
+	"github.com/yozhni/teammate/internal/types"
 )
 
 const defaultTopK = 8
@@ -34,6 +35,7 @@ type Router struct {
 	maxFileSize     int
 	agentBudget     int
 	maxOutputTokens int
+	history         []types.Message
 }
 
 // CreateRouter creates a Router from config and a Searcher. stackPath is the
@@ -84,6 +86,24 @@ func deriveAgentBudget(cfg *config.Config) int {
 	return budget
 }
 
+// SetHistory sets prior conversation turns inserted after the system prompt.
+func (r *Router) SetHistory(history []types.Message) {
+	r.history = history
+}
+
+// withHistory inserts prior turns between the system message and the final
+// user message (the current query).
+func withHistory(messages []types.Message, history []types.Message) []types.Message {
+	if len(history) == 0 || len(messages) < 2 {
+		return messages
+	}
+	out := make([]types.Message, 0, len(messages)+len(history))
+	out = append(out, messages[0])
+	out = append(out, history...)
+	out = append(out, messages[1:]...)
+	return out
+}
+
 // Route processes a user query through context assembly and LLM.
 func (r *Router) Route(ctx context.Context, query string, promptName string) (*RouteResult, error) {
 	template, err := r.loader.Load(promptName)
@@ -95,6 +115,7 @@ func (r *Router) Route(ctx context.Context, query string, promptName string) (*R
 	if err != nil {
 		return nil, fmt.Errorf("build context: %w", err)
 	}
+	ctxResult.Messages = withHistory(ctxResult.Messages, r.history)
 
 	resp, err := r.client.Chat(ctx, ctxResult.Messages, r.chatOpts())
 	if err != nil {
@@ -121,6 +142,7 @@ func (r *Router) RouteStream(ctx context.Context, query string, promptName strin
 	if err != nil {
 		return nil, fmt.Errorf("build context: %w", err)
 	}
+	ctxResult.Messages = withHistory(ctxResult.Messages, r.history)
 
 	var fullResponse strings.Builder
 	err = r.client.ChatStream(ctx, ctxResult.Messages, r.chatOpts(), func(resp llm.ChatResponse) bool {

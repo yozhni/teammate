@@ -79,8 +79,13 @@ func runWatch(cmd *cobra.Command, args []string, debounce time.Duration) error {
 		fmt.Fprintf(os.Stderr, "Re-indexing %s...\n", path)
 		if err := idx.IndexFile(cmd.Context(), path); err != nil {
 			fmt.Fprintf(os.Stderr, "Error re-indexing %s: %v\n", path, err)
-		} else {
-			fmt.Fprintf(os.Stderr, "Re-indexed %s\n", path)
+			return
 		}
+		// Persist so other processes (search/query/graph) see the change.
+		if err := idx.Save(); err != nil {
+			fmt.Fprintf(os.Stderr, "Error saving index after %s: %v\n", path, err)
+			return
+		}
+		fmt.Fprintf(os.Stderr, "Re-indexed %s\n", path)
 	})
 }

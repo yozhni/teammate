@@ -149,7 +149,7 @@ func TestEstimateTokens(t *testing.T) {
 	}{
 		{"empty", "", 0, 0},
 		{"short", "hello", 1, 2},
-		{"code", "func Login(user string) bool {", 5, 10},
+		{"code", "func Login(user string) bool {", 12, 16},
 	}
 
 	for _, tt := range tests {

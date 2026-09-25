@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/yozhni/teammate/internal/graph"
+	"github.com/yozhni/teammate/internal/tokenize"
 )
 
 // MaxContextTokens is the maximum token budget for assembled context.
@@ -182,9 +183,11 @@ func truncateToBudget(chunks []Result, graph string, maxTokens int) []Result {
 	return chunks
 }
 
-// EstimateTokens is a rough estimate: ~4 chars per token for English code.
+// EstimateTokens returns the estimated token count for text using the default
+// code-aware tokenizer (see internal/tokenize). Callers rely on this being a
+// safe (mild over-)estimate so prompts stay within the model's context window.
 func EstimateTokens(text string) int {
-	return len(text) / 4
+	return tokenize.Default.Count(text)
 }
 
 // estimateTokens is kept for backward compatibility with internal callers.

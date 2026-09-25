@@ -259,6 +259,35 @@ teammate query "write tests for the user service" --prompt test_gen
 | `refactor` | `configs/prompts/refactor.md` | Suggest refactoring improvements |
 | `test_gen` | `configs/prompts/test_gen.md` | Generate unit tests |
 
+### Conversation sessions
+
+`teammate query` is single-shot by default. Pass `--session <name>` to persist
+prior turns (stored under `.teammate/sessions/<name>.json`) so follow-up
+questions keep context; `--refresh` starts a fresh conversation.
+
+```bash
+teammate query "where is the auth logic?" --session work
+teammate query "and how does it validate tokens?" --session work
+teammate query "start over" --session work --refresh
+```
+
+The number of retained turns is capped by `llm.max_history_turns` (default 20);
+older turns are dropped. (Summarization of older turns is planned.)
+
+### Fallback model (optional)
+
+If the primary chat model fails (not pulled, out of memory, timeout), TeamMate
+can retry with a fallback — and uses it proactively when the primary does not
+fit in RAM. Leave it unset to disable (errors are reported directly).
+
+```yaml
+llm:
+  chat_model: "qwen2.5-coder:7b"
+  fallback:
+    model: "qwen2.5-coder:1.5b"   # same provider as above
+    # provider/base_url/api_key for a different provider
+```
+
 ### Start the MCP server
 
 ```bash

@@ -13,6 +13,7 @@ func TestBleveIndex_AddAndQuery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateBleveIndex() error: %v", err)
 	}
+	defer idx.Close() //nolint:errcheck // must close before TempDir cleanup
 
 	docs := []struct {
 		id   string
@@ -57,6 +58,7 @@ func TestBleveIndex_EmptyQuery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateBleveIndex() error: %v", err)
 	}
+	defer idx.Close() //nolint:errcheck // must close before TempDir cleanup
 
 	results, err := idx.Query(context.Background(), "anything", 5)
 	if err != nil {

@@ -117,6 +117,22 @@ type EmbedConfig struct {
 	Model string `yaml:"model"`
 }
 
+// FallbackConfig configures an optional backup chat model.
+// When Model is empty the fallback is disabled.
+type FallbackConfig struct {
+	// Provider overrides the fallback provider; defaults to llm.provider.
+	Provider string `yaml:"provider"`
+
+	// Model is the fallback chat model. Required to enable the fallback.
+	Model string `yaml:"model"`
+
+	// BaseURL overrides the fallback endpoint.
+	BaseURL string `yaml:"base_url"`
+
+	// APIKey overrides the fallback provider key.
+	APIKey string `yaml:"api_key"`
+}
+
 // LLMConfig holds Ollama connection settings.
 type LLMConfig struct {
 	// Provider selects the LLM backend for chat and (unless overridden by Embed):
@@ -137,6 +153,10 @@ type LLMConfig struct {
 	// Embed overrides the embedding provider, enabling hybrid setups where chat
 	// is hosted but embeddings stay on local Ollama (the default when unset).
 	Embed EmbedConfig `yaml:"embed"`
+
+	// Fallback is an optional backup chat model used when the primary fails.
+	// Leave Model empty to disable fallback (errors are reported directly).
+	Fallback FallbackConfig `yaml:"fallback"`
 
 	// Model is the Ollama embedding model name.
 	// Downloaded automatically on first use.
@@ -206,6 +226,11 @@ type LLMConfig struct {
 	// PromptDir is the directory containing prompt templates.
 	// Default: "configs/prompts"
 	PromptDir string `yaml:"prompt_dir"`
+
+	// MaxHistoryTurns is the number of prior conversation turns kept per query
+	// session. 0 disables trimming (keep all turns).
+	// Default: 20
+	MaxHistoryTurns int `yaml:"max_history_turns"`
 }
 
 // IndexingConfig controls file indexing behavior.

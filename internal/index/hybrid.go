@@ -29,6 +29,9 @@ func CreateHybridSearcher(vectorQuerier VectorQuerier, bm25Querier BM25Querier, 
 // Search executes a hybrid search across vector and BM25 indexes, returning the topK merged results.
 func (h *HybridSearcher) Search(ctx context.Context, query string, embedding []float32, topK int) ([]Result, error) {
 	count := h.vectorQuerier.Count()
+	if count == 0 {
+		return nil, nil // empty index: nothing to search
+	}
 
 	vectorResults, err := h.vectorQuerier.Query(ctx, embedding, count)
 	if err != nil {

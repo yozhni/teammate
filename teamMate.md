@@ -863,7 +863,13 @@ Each passes `make commit-check`.
 
 **Deliverable:** LLM responses aware of project stack; context includes technology-specific patterns and idioms
 
-#### Week 11: LLM Polish & Hardening
+#### Week 11: LLM Polish & Hardening ✅ DONE
+
+**Implemented:**
+- **W1 MCP shared assembly:** `handleSearch` now uses `index.FormatSearchResults` (no inline duplication); MCP handlers reuse the shared `index.Format*` helpers.
+- **W2 Tokenizer:** new `internal/tokenize` (`Tokenizer` iface + code-aware `Heuristic`); `index.EstimateTokens` delegates to it (drives context truncation + agent budget).
+- **W3 Conversation sessions:** new `internal/conv` (JSON sessions under `.teammate/sessions/`); `teammate query --session <name> [--refresh]`; `llm.max_history_turns` (default 20); router `SetHistory` inserts prior turns after the system prompt. Summarization deferred (trim-only for now).
+- **W4 Fallback model (opt-in):** `internal/llm/fallback.go` retries with a configured fallback on error (streaming only before the first chunk); proactive low-RAM via `internal/memory`; config `llm.fallback{provider,model,base_url,api_key}` (empty `model` = disabled).
 
 **Goal:** production-quality LLM integration — accurate token budgets, conversation support, graceful fallback, and a single context-assembly path.
 

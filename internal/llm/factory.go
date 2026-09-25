@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/yozhni/teammate/internal/config"
+	"github.com/yozhni/teammate/internal/memory"
 )
 
 // Provider identifiers supported by CreateChatClient/CreateEmbedClient.
@@ -44,17 +45,54 @@ var providerPresets = map[string]providerPreset{
 	},
 }
 
-// CreateChatClient builds the chat LLM client from config.
+// CreateChatClient builds the chat LLM client from config. When an optional
+// fallback model is configured, the returned client retries with it on failure,
+// and is used proactively when the primary model does not fit in RAM.
 func CreateChatClient(cfg *config.Config, numCtx int) (LLMClient, error) {
-	return newClient(clientSpec{
+	timeout := parseTimeout(cfg.LLM.ChatTimeout, 45*time.Second)
+	primary, err := newClient(clientSpec{
 		provider:  cfg.LLM.Provider,
 		model:     cfg.LLM.ChatModel,
 		baseURL:   resolveBaseURL(cfg.LLM.Provider, cfg.LLM.BaseURL, cfg.LLM.OllamaURL),
 		apiKey:    cfg.LLM.APIKey,
-		timeout:   parseTimeout(cfg.LLM.ChatTimeout, 45*time.Second),
+		timeout:   timeout,
 		keepAlive: cfg.LLM.KeepAlive,
 		numCtx:    numCtx,
 	})
+	if err != nil {
+		return nil, err
+	}
+
+	if cfg.LLM.Fallback.Model == "" {
+		return primary, nil // fallback disabled
+	}
+
+	fallbackProvider := firstNonEmpty(cfg.LLM.Fallback.Provider, cfg.LLM.Provider)
+	fallback, err := newClient(clientSpec{
+		provider:  fallbackProvider,
+		model:     cfg.LLM.Fallback.Model,
+		baseURL:   resolveBaseURL(fallbackProvider, cfg.LLM.Fallback.BaseURL, cfg.LLM.OllamaURL),
+		apiKey:    firstNonEmpty(cfg.LLM.Fallback.APIKey, cfg.LLM.APIKey),
+		timeout:   timeout,
+		keepAlive: cfg.LLM.KeepAlive,
+		numCtx:    numCtx,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	// Proactive: if the primary model does not fit in RAM, use the fallback
+	// from the start rather than waiting for the first request to fail.
+	if preferFallback(cfg) {
+		return fallback, nil
+	}
+	return newFallbackClient(primary, fallback), nil
+}
+
+// preferFallback reports whether the primary model likely does not fit in RAM.
+func preferFallback(cfg *config.Config) bool {
+	_, err := memory.MaxNumCtx(memory.FromConfig(cfg))
+	return err != nil
 }
 
 // CreateEmbedClient builds the embedding LLM client from config. Embeddings

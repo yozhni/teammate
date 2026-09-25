@@ -2,6 +2,7 @@ package index
 
 import (
 	"context"
+	"errors"
 	"testing"
 )
 
@@ -10,6 +11,10 @@ type mockVectorQuerier struct {
 }
 
 func (m *mockVectorQuerier) Query(ctx context.Context, embedding []float32, topK int) ([]Result, error) {
+	// Mirror chromem-go, which rejects a non-positive result count.
+	if topK <= 0 {
+		return nil, errors.New("nResults must be > 0")
+	}
 	return m.results, nil
 }
 

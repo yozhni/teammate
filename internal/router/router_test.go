@@ -10,6 +10,7 @@ import (
 	"github.com/yozhni/teammate/internal/graph"
 	"github.com/yozhni/teammate/internal/index"
 	"github.com/yozhni/teammate/internal/llm"
+	"github.com/yozhni/teammate/internal/types"
 )
 
 type mockSearcher struct {
@@ -316,5 +317,34 @@ func TestVerifyReferences_NonexistentFile(t *testing.T) {
 	result := verifyReferences(input)
 	if !strings.Contains(result, "could not be verified") {
 		t.Error("expected unverifiable ref to be flagged")
+	}
+}
+
+func TestWithHistory(t *testing.T) {
+	sys := types.Message{Role: "system", Content: "sys"}
+	query := types.Message{Role: "user", Content: "current question"}
+	messages := []types.Message{sys, query}
+	history := []types.Message{
+		{Role: "user", Content: "prior q"},
+		{Role: "assistant", Content: "prior a"},
+	}
+
+	got := withHistory(messages, history)
+	if len(got) != 4 {
+		t.Fatalf("got %d messages, want 4", len(got))
+	}
+	if got[0] != sys {
+		t.Errorf("first message = %+v, want system", got[0])
+	}
+	if got[1].Content != "prior q" || got[2].Content != "prior a" {
+		t.Errorf("history not inserted in order: %+v", got[1:3])
+	}
+	if got[3] != query {
+		t.Errorf("final message = %+v, want the current query", got[3])
+	}
+
+	// No history leaves messages unchanged.
+	if out := withHistory(messages, nil); len(out) != 2 {
+		t.Errorf("empty history changed message count to %d", len(out))
 	}
 }

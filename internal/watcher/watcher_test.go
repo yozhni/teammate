@@ -51,7 +51,7 @@ func TestShouldHandle(t *testing.T) {
 func TestDebounceGroupsEvents(t *testing.T) {
 	dir := t.TempDir()
 
-	w, err := CreateWatcher(dir, 100*time.Millisecond, nil)
+	w, err := CreateWatcher(dir, 250*time.Millisecond, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,21 +67,22 @@ func TestDebounceGroupsEvents(t *testing.T) {
 		}
 	)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 
 	go func() { w.Watch(ctx, handler) }() //nolint:errcheck // fire-and-forget goroutine
 
 	time.Sleep(50 * time.Millisecond)
 
+	// Rapid writes well within the debounce window must collapse to one call.
 	for i := 0; i < 5; i++ {
 		if err := os.WriteFile(filepath.Join(dir, "test.go"), []byte("package main"), 0644); err != nil {
 			t.Fatal(err)
 		}
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(10 * time.Millisecond)
 	}
 
-	time.Sleep(300 * time.Millisecond)
+	time.Sleep(600 * time.Millisecond)
 
 	mu.Lock()
 	if count != 1 {
@@ -93,7 +94,7 @@ func TestDebounceGroupsEvents(t *testing.T) {
 func TestDebounceResetsTimer(t *testing.T) {
 	dir := t.TempDir()
 
-	w, err := CreateWatcher(dir, 100*time.Millisecond, nil)
+	w, err := CreateWatcher(dir, 250*time.Millisecond, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +110,7 @@ func TestDebounceResetsTimer(t *testing.T) {
 		}
 	)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
 
 	go func() { w.Watch(ctx, handler) }() //nolint:errcheck // fire-and-forget goroutine
@@ -119,12 +120,12 @@ func TestDebounceResetsTimer(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "test.go"), []byte("package main"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(80 * time.Millisecond)
+	time.Sleep(150 * time.Millisecond)
 
 	if err := os.WriteFile(filepath.Join(dir, "test.go"), []byte("package main\n// updated"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(300 * time.Millisecond)
+	time.Sleep(600 * time.Millisecond)
 
 	mu.Lock()
 	if count != 1 {

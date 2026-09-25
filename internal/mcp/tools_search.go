@@ -28,25 +28,14 @@ func handleSearch(readyIdx *ReadyIndexer) func(ctx context.Context, req mcp.Call
 			return mcp.NewToolResultError(fmt.Sprintf("search failed: %v", err)), nil
 		}
 
-		var sb strings.Builder
-		for i, r := range results {
-			fmt.Fprintf(&sb, "%d. %s:%d-%d [%s] %s (score: %.4f)\n",
-				i+1, r.FilePath, r.LineStart, r.LineEnd, r.ChunkType, r.ChunkName, r.Score)
-			if r.Snippet != "" {
-				snippet := r.Snippet
-				if len(snippet) > 500 {
-					snippet = snippet[:500] + "..."
-				}
-				fmt.Fprintf(&sb, "   %s\n", snippet)
-			}
-		}
-
-		if len(results) == 0 {
-			sb.WriteString("No results found.")
+		// Use the shared formatter so MCP and the router assemble results identically.
+		out := index.FormatSearchResults(results)
+		if out == "" {
+			out = "No results found."
 		}
 
 		return &mcp.CallToolResult{
-			Content: []mcp.Content{mcp.TextContent{Type: "text", Text: sb.String()}},
+			Content: []mcp.Content{mcp.TextContent{Type: "text", Text: out}},
 		}, nil
 	}
 }
