@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/spf13/cobra"
@@ -94,7 +95,9 @@ func runQuery(cmd *cobra.Command, opts queryOptions) error {
 		return fmt.Errorf("query failed: %w", err)
 	}
 
-	fmt.Println()
+	if err := printQueryResult(os.Stdout, opts.useAgent, result.Response); err != nil {
+		return fmt.Errorf("print answer: %w", err)
+	}
 	if result.TokensUsed > 0 {
 		fmt.Fprintf(os.Stderr, "\nTokens used: %d\n", result.TokensUsed)
 	}
@@ -103,6 +106,18 @@ func runQuery(cmd *cobra.Command, opts queryOptions) error {
 		saveSession(hist, histPath, opts.question, opts.session, result.Response, cfg.LLM.MaxHistoryTurns)
 	}
 	return nil
+}
+
+// printQueryResult writes the final answer. Streamed answers were already
+// printed chunk by chunk, so only a newline is written; agent answers are
+// returned whole and must be printed here.
+func printQueryResult(w io.Writer, useAgent bool, response string) error {
+	if useAgent {
+		_, err := fmt.Fprintln(w, response)
+		return err
+	}
+	_, err := fmt.Fprintln(w)
+	return err
 }
 
 // loadSession loads (and optionally resets) a named session. It returns nil
