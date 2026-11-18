@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"strings"
+	"time"
 
 	"github.com/yozhni/teammate/internal/index"
 	"github.com/yozhni/teammate/internal/llm"
@@ -30,6 +32,7 @@ type Agent struct {
 	contextBudget   int
 	maxOutputTokens int
 	stack           string
+	debug           io.Writer
 }
 
 // CreateAgent creates an Agent with the given LLM client and searcher.
@@ -79,19 +82,24 @@ func (a *Agent) Run(ctx context.Context, query string) (string, error) {
 	for step := 0; step < a.maxSteps; step++ {
 		messages = a.trimHistory(messages)
 
+		start := time.Now()
 		resp, err := a.client.Chat(ctx, messages, a.chatOpts())
 		if err != nil {
+			a.traceOutcome(fmt.Sprintf("llm error at step %d: %v", step, err))
 			return "", fmt.Errorf("llm call at step %d: %w", step, err)
 		}
 
 		content := resp.Message.Content
+		a.traceStep(step, messages, resp, time.Since(start))
 
 		if answer := extractAnswer(content); answer != "" {
+			a.traceOutcome("answer")
 			return answer, nil
 		}
 
 		toolCall, ok := parseToolCall(content)
 		if !ok {
+			a.traceOutcome("reply accepted without <answer>")
 			return content, nil
 		}
 
@@ -104,6 +112,7 @@ func (a *Agent) Run(ctx context.Context, query string) (string, error) {
 		messages = append(messages, types.Message{Role: "user", Content: fmt.Sprintf("Tool result for %s:\n%s", toolCall.Name, result)})
 	}
 
+	a.traceOutcome(fmt.Sprintf("max steps (%d) reached", a.maxSteps))
 	return "", fmt.Errorf("agent reached max steps (%d) without final answer", a.maxSteps)
 }
 

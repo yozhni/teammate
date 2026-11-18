@@ -4,6 +4,7 @@ package router
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -36,6 +37,7 @@ type Router struct {
 	agentBudget     int
 	maxOutputTokens int
 	history         []types.Message
+	debug           io.Writer
 }
 
 // CreateRouter creates a Router from config and a Searcher. stackPath is the
@@ -89,6 +91,11 @@ func deriveAgentBudget(cfg *config.Config) int {
 // SetHistory sets prior conversation turns inserted after the system prompt.
 func (r *Router) SetHistory(history []types.Message) {
 	r.history = history
+}
+
+// SetDebug makes the agent write a per-step trace to w. Pass nil to disable.
+func (r *Router) SetDebug(w io.Writer) {
+	r.debug = w
 }
 
 // withHistory inserts prior turns between the system message and the final
@@ -165,6 +172,7 @@ func (r *Router) RouteAgent(ctx context.Context, query string) (*RouteResult, er
 	a := agent.CreateAgent(r.client, r.builder.Searcher(), r.maxFileSize, r.agentBudget)
 	a.SetMaxOutputTokens(r.maxOutputTokens)
 	a.SetStack(r.builder.StackSummary())
+	a.SetDebug(r.debug)
 	answer, err := a.Run(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("agent run: %w", err)

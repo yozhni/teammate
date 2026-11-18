@@ -88,6 +88,9 @@ func runQuery(cmd *cobra.Command, opts queryOptions) error {
 	if hist != nil {
 		r.SetHistory(hist.Messages)
 	}
+	if os.Getenv("TEAMMATE_DEBUG") != "" {
+		r.SetDebug(os.Stderr)
+	}
 
 	fmt.Fprintln(os.Stderr, "Response:")
 	result, err := routeQuery(cmd, r, opts.question, opts.prompt, opts.useAgent)
