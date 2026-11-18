@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"regexp"
 	"strings"
 	"time"
 
@@ -156,34 +157,76 @@ type toolCall struct {
 	Args string
 }
 
+// toolNamePattern matches a tool name inside the opening part of a tool tag.
+// It accepts name="x", name=x and name x, because the model emits all three
+// forms (e.g. tool_name=read_file, tool_name read_file).
+var toolNamePattern = regexp.MustCompile(`name\s*(?:=\s*"?|\s+)([A-Za-z_][A-Za-z0-9_]*)`)
+
+// parseToolCall extracts the first tool call from content. It accepts the
+// documented <tool name="x" args>{...}</tool> form plus the variants the model
+// actually emits: a missing </tool>, "args={...}", a stray extra brace after
+// the JSON, a self-closing "/>", and an unquoted or space-separated tool name.
+//
+// Arguments are the first balanced JSON object after the tag, so braces and ">"
+// inside JSON strings cannot truncate them. Anything that is not a balanced,
+// valid JSON object is rejected instead of being passed to a tool, and a
+// truncated tag (no object at all) is rejected rather than sliced past its end.
 func parseToolCall(content string) (toolCall, bool) {
 	start := strings.Index(content, "<tool")
-	end := strings.Index(content, "</tool>")
-	if start == -1 || end == -1 {
+	if start == -1 {
 		return toolCall{}, false
 	}
+	header := content[start:]
 
-	tag := content[start : end+len("</tool>")]
-
-	nameStart := strings.Index(tag, "name=\"")
-	if nameStart == -1 {
+	open := strings.Index(header, "{")
+	if open == -1 {
 		return toolCall{}, false
 	}
-	nameStart += len("name=\"")
-	nameEnd := strings.Index(tag[nameStart:], "\"")
-	if nameEnd == -1 {
+	match := toolNamePattern.FindStringSubmatch(header[:open])
+	if match == nil {
 		return toolCall{}, false
 	}
-	name := tag[nameStart : nameStart+nameEnd]
-
-	argsStart := strings.Index(tag, ">")
-	argsEnd := strings.Index(tag, "</tool>")
-	if argsStart == -1 || argsEnd == -1 {
+	args, ok := jsonObject(header[open:])
+	if !ok {
 		return toolCall{}, false
 	}
-	args := strings.TrimSpace(tag[argsStart+1 : argsEnd])
+	return toolCall{Name: match[1], Args: args}, true
+}
 
-	return toolCall{Name: name, Args: args}, true
+// jsonObject returns the balanced JSON object at the start of s, ignoring
+// braces inside string literals. It reports false if the object is unbalanced
+// or not valid JSON.
+func jsonObject(s string) (string, bool) {
+	depth := 0
+	inString := false
+	escaped := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if inString {
+			switch {
+			case escaped:
+				escaped = false
+			case c == '\\':
+				escaped = true
+			case c == '"':
+				inString = false
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			inString = true
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				obj := s[:i+1]
+				return obj, json.Valid([]byte(obj))
+			}
+		}
+	}
+	return "", false
 }
 
 func extractAnswer(content string) string {

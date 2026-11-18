@@ -163,8 +163,10 @@ func TestAgent_DebugTraceMarksUnparsedToolTag(t *testing.T) {
 		wantTag string
 	}{
 		{
-			name:    "tag present but unparsed",
-			reply:   `I will search. <tool_name="search" args={"query": "x"}>`,
+			name: "tag present but unparsed",
+			// C4 accepts the tool_name=… forms, so the fixture is a tag with
+			// no JSON object at all — the one family C4 still rejects.
+			reply:   `I will search. <tool name="search" args></tool>`,
 			wantTag: `toolTag=true tool=""`,
 		},
 		{
