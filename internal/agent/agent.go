@@ -103,7 +103,9 @@ func (a *Agent) Run(ctx context.Context, query string) (string, error) {
 			return content, nil
 		}
 
+		toolStart := a.traceToolStart()
 		result, err := a.executeTool(ctx, toolCall)
+		a.traceTool(toolCall.Name, toolStart, err)
 		if err != nil {
 			result = fmt.Sprintf("Error: %v", err)
 		}

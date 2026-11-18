@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yozhni/teammate/internal/llm"
 	"github.com/yozhni/teammate/internal/types"
@@ -227,6 +228,109 @@ func TestAgent_BrokenDebugWriterDoesNotBreakRun(t *testing.T) {
 	if answer != "ok" {
 		t.Errorf("answer = %q, want %q", answer, "ok")
 	}
+	if a.debug != nil {
+		t.Error("debug writer should be dropped after a write error")
+	}
+}
+
+// TestAgent_DebugTraceRecordsToolCall checks the tool timing line: exactly one
+// line per tool call, with the tool name, a duration and an ok status, written
+// between the step that asked for the call and the next step.
+func TestAgent_DebugTraceRecordsToolCall(t *testing.T) {
+	searcher := createTestSearcher(t)
+	client := &mockLLMClient{responses: []string{
+		`<tool name="search" args>{"query": "auth"}</tool>`,
+		"<answer>auth.go</answer>",
+	}}
+
+	var buf bytes.Buffer
+	a := CreateAgent(client, searcher, 50*1024*1024, testBudget)
+	a.tools = []Tool{&mockTool{name: "search", result: "auth.go"}}
+	a.SetDebug(&buf)
+
+	answer, err := a.Run(context.Background(), "where is auth")
+	if err != nil {
+		t.Fatalf("Run failed: %v", err)
+	}
+	if answer != "auth.go" {
+		t.Errorf("answer = %q, want %q", answer, "auth.go")
+	}
+
+	out := buf.String()
+	if n := strings.Count(out, "[agent] tool "); n != 1 {
+		t.Errorf("want exactly 1 tool line, got %d:\n%s", n, out)
+	}
+	for _, want := range []string{
+		"[agent] tool search took=",
+		" ok\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("trace missing %q:\n%s", want, out)
+		}
+	}
+	toolLine := strings.Index(out, "[agent] tool search")
+	nextStep := strings.Index(out, "[agent] step 1:")
+	if toolLine < 0 || nextStep < 0 || toolLine > nextStep {
+		t.Errorf("tool line should sit between step 0 and step 1:\n%s", out)
+	}
+}
+
+// TestAgent_DebugTraceRecordsToolError checks that a failing tool is traced as
+// error and that the loop still feeds the error back to the model: the run
+// ends with the answer of the following step, unchanged by tracing.
+func TestAgent_DebugTraceRecordsToolError(t *testing.T) {
+	searcher := createTestSearcher(t)
+	client := &mockLLMClient{responses: []string{
+		`<tool name="read_file" args>{"path": "missing.go"}</tool>`,
+		"<answer>fallback.go</answer>",
+	}}
+
+	var buf bytes.Buffer
+	a := CreateAgent(client, searcher, 50*1024*1024, testBudget)
+	a.tools = []Tool{&mockTool{name: "read_file", err: errors.New("boom")}}
+	a.SetDebug(&buf)
+
+	answer, err := a.Run(context.Background(), "read missing.go")
+	if err != nil {
+		t.Fatalf("Run failed: %v", err)
+	}
+	if answer != "fallback.go" {
+		t.Errorf("answer = %q, want %q", answer, "fallback.go")
+	}
+
+	out := buf.String()
+	for _, want := range []string{
+		"[agent] tool read_file took=",
+		" error: boom\n",
+		"[agent] outcome: answer",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("trace missing %q:\n%s", want, out)
+		}
+	}
+}
+
+// TestAgent_TraceToolIgnoresZeroStart checks the guard that keeps an untraced
+// tool call from being reported with a bogus duration: a zero start writes
+// nothing even when tracing is on.
+func TestAgent_TraceToolIgnoresZeroStart(t *testing.T) {
+	var buf bytes.Buffer
+	a := &Agent{}
+	a.SetDebug(&buf)
+	a.traceTool("search", time.Time{}, nil)
+
+	if buf.Len() != 0 {
+		t.Errorf("zero start should write nothing, got %q", buf.String())
+	}
+}
+
+// TestAgent_TraceToolDropsBrokenWriter checks that a failing tool line drops
+// the writer instead of failing the run that is in progress.
+func TestAgent_TraceToolDropsBrokenWriter(t *testing.T) {
+	a := &Agent{}
+	a.SetDebug(failingWriter{})
+	a.traceTool("search", time.Now(), nil)
+
 	if a.debug != nil {
 		t.Error("debug writer should be dropped after a write error")
 	}

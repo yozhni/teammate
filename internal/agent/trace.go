@@ -54,6 +54,33 @@ func (a *Agent) traceStep(step int, msgs []types.Message, resp *llm.ChatResponse
 	}
 }
 
+// traceToolStart returns the moment a tool call started, or the zero time when
+// tracing is off. Callers pass the result to traceTool, so an untraced run does
+// not read the clock for a line nobody will see.
+func (a *Agent) traceToolStart() time.Time {
+	if a.debug == nil {
+		return time.Time{}
+	}
+	return time.Now()
+}
+
+// traceTool writes how long one tool call took and whether it failed. A zero
+// started time means tracing was off when the call began (or is off now), so
+// nothing is written and no bogus duration is reported.
+func (a *Agent) traceTool(name string, started time.Time, err error) {
+	if a.debug == nil || started.IsZero() {
+		return
+	}
+	status := "ok"
+	if err != nil {
+		status = "error: " + err.Error()
+	}
+	if _, werr := fmt.Fprintf(a.debug, "[agent] tool %s took=%s %s\n",
+		name, time.Since(started).Round(time.Millisecond), status); werr != nil {
+		a.debug = nil
+	}
+}
+
 // traceOutcome writes how the agent run ended.
 func (a *Agent) traceOutcome(outcome string) {
 	if a.debug == nil {
