@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 
 	"github.com/spf13/cobra"
 	"github.com/yozhni/teammate/internal/conv"
@@ -91,6 +92,11 @@ func runQuery(cmd *cobra.Command, opts queryOptions) error {
 	if os.Getenv("TEAMMATE_DEBUG") != "" {
 		r.SetDebug(os.Stderr)
 	}
+	absRoot, err := filepath.Abs(opts.root)
+	if err != nil {
+		return fmt.Errorf("resolve project root: %w", err)
+	}
+	r.SetProjectRoot(absRoot)
 
 	fmt.Fprintln(os.Stderr, "Response:")
 	result, err := routeQuery(cmd, r, opts.question, opts.prompt, opts.useAgent)

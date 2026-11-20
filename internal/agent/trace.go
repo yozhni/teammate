@@ -35,11 +35,11 @@ func (a *Agent) traceStep(step int, msgs []types.Message, resp *llm.ChatResponse
 
 	toolTag := strings.Contains(resp.Message.Content, "<tool")
 	toolName := ""
-	// Parse only replies the loop itself will parse. An answer-bearing reply
-	// is returned before parseToolCall runs, so tracing it must not parse it
-	// either — otherwise the trace could hit the pre-existing parser panic on
-	// a reply the loop would have answered.
-	if toolTag && !strings.Contains(resp.Message.Content, "<answer>") {
+	// The loop parses every reply before deciding what to do with it, so the
+	// trace does the same; otherwise a reply that carries a call and an
+	// <answer> would be logged with no tool while the loop runs one.
+	// parseToolCall is total after C4, so parsing here cannot change behaviour.
+	if toolTag {
 		if call, ok := parseToolCall(resp.Message.Content); ok {
 			toolName = call.Name
 		}

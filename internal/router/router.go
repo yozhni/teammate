@@ -38,6 +38,7 @@ type Router struct {
 	maxOutputTokens int
 	history         []types.Message
 	debug           io.Writer
+	projectRoot     string
 }
 
 // CreateRouter creates a Router from config and a Searcher. stackPath is the
@@ -96,6 +97,12 @@ func (r *Router) SetHistory(history []types.Message) {
 // SetDebug makes the agent write a per-step trace to w. Pass nil to disable.
 func (r *Router) SetDebug(w io.Writer) {
 	r.debug = w
+}
+
+// SetProjectRoot sets the absolute project directory the agent's tools resolve
+// paths against.
+func (r *Router) SetProjectRoot(root string) {
+	r.projectRoot = root
 }
 
 // withHistory inserts prior turns between the system message and the final
@@ -171,6 +178,7 @@ func (r *Router) RouteStream(ctx context.Context, query string, promptName strin
 func (r *Router) RouteAgent(ctx context.Context, query string) (*RouteResult, error) {
 	a := agent.CreateAgent(r.client, r.builder.Searcher(), r.maxFileSize, r.agentBudget)
 	a.SetMaxOutputTokens(r.maxOutputTokens)
+	a.SetProjectRoot(r.projectRoot)
 	a.SetStack(r.builder.StackSummary())
 	a.SetDebug(r.debug)
 	answer, err := a.Run(ctx, query)

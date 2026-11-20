@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -29,6 +30,12 @@ func CreateDefaultTools(searcher index.Searcher, maxFileSize int) []Tool {
 // SearchTool searches indexed code by natural language query.
 type SearchTool struct {
 	searcher index.Searcher
+	root     string
+}
+
+// SetProjectRoot sets the directory that result paths are displayed relative to.
+func (t *SearchTool) SetProjectRoot(root string) {
+	t.root = root
 }
 
 // Name returns the tool name.
@@ -67,7 +74,7 @@ func (t *SearchTool) Execute(ctx context.Context, args json.RawMessage) (string,
 	var sb strings.Builder
 	for i, r := range results {
 		fmt.Fprintf(&sb, "%d. %s:%d-%d [%s] %s (score: %.4f)\n",
-			i+1, r.FilePath, r.LineStart, r.LineEnd, r.ChunkType, r.ChunkName, r.Score)
+			i+1, displayPath(t.root, r.FilePath), r.LineStart, r.LineEnd, r.ChunkType, r.ChunkName, r.Score)
 		if r.Snippet != "" {
 			snippet := r.Snippet
 			if len(snippet) > 300 {
@@ -193,6 +200,12 @@ func formatDependencyResults(results []*graph.DependencyResult) string {
 // ReadFileTool reads file content at a given path.
 type ReadFileTool struct {
 	maxFileSize int
+	root        string
+}
+
+// SetProjectRoot sets the directory that relative paths resolve against.
+func (t *ReadFileTool) SetProjectRoot(root string) {
+	t.root = root
 }
 
 // Name returns the tool name.
@@ -201,6 +214,35 @@ func (t *ReadFileTool) Name() string { return "read_file" }
 // Description returns the tool description.
 func (t *ReadFileTool) Description() string {
 	return "Read file content. Args: {\"path\": \"...\", \"start_line\": 1, \"end_line\": 50}"
+}
+
+// resolvePath maps a path sent by the model to a path relative to the project
+// root. Absolute paths are accepted only when they lie inside the root.
+func (t *ReadFileTool) resolvePath(p string) (string, error) {
+	if filepath.IsAbs(p) {
+		if t.root == "" {
+			return "", fmt.Errorf("absolute paths not allowed; use a path relative to the project root")
+		}
+		rel, err := filepath.Rel(t.root, p)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return "", fmt.Errorf("path is outside the project; use a path relative to the project root")
+		}
+		p = rel
+	}
+	return validateAgentPath(p)
+}
+
+// displayPath shows a result path relative to root when it lies inside it,
+// so the model copies relative paths into later tool calls.
+func displayPath(root, path string) string {
+	if root == "" || !filepath.IsAbs(path) {
+		return path
+	}
+	rel, err := filepath.Rel(root, path)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return path
+	}
+	return rel
 }
 
 // Execute reads the file and returns the content.
@@ -214,12 +256,16 @@ func (t *ReadFileTool) Execute(_ context.Context, args json.RawMessage) (string,
 		return "", fmt.Errorf("parse args: %w", err)
 	}
 
-	cleaned, err := validateAgentPath(params.Path)
+	cleaned, err := t.resolvePath(params.Path)
 	if err != nil {
 		return "", err
 	}
+	full := cleaned
+	if t.root != "" {
+		full = filepath.Join(t.root, cleaned)
+	}
 
-	if err := t.checkFileSize(cleaned); err != nil {
+	if err := t.checkFileSize(full, cleaned); err != nil {
 		return "", err
 	}
 
@@ -227,9 +273,9 @@ func (t *ReadFileTool) Execute(_ context.Context, args json.RawMessage) (string,
 		params.StartLine = 1
 	}
 
-	content, err := os.ReadFile(cleaned)
+	content, err := os.ReadFile(full)
 	if err != nil {
-		return "", fmt.Errorf("read file: %w", err)
+		return "", fmt.Errorf("read %s: %w", cleaned, pathErrorCause(err))
 	}
 
 	lines := strings.Split(string(content), "\n")
@@ -263,14 +309,25 @@ func validateAgentPath(path string) (string, error) {
 	return cleaned, nil
 }
 
-// checkFileSize rejects files larger than the configured maximum.
-func (t *ReadFileTool) checkFileSize(path string) error {
+// checkFileSize rejects files larger than the configured maximum. display is
+// the project-relative path shown to the model, so errors never leak the root.
+func (t *ReadFileTool) checkFileSize(path, display string) error {
 	info, err := os.Stat(path)
 	if err != nil {
-		return err
+		return fmt.Errorf("cannot read %s: %w", display, pathErrorCause(err))
 	}
 	if t.maxFileSize > 0 && info.Size() > int64(t.maxFileSize) {
-		return fmt.Errorf("file too large (max %d bytes)", t.maxFileSize)
+		return fmt.Errorf("file %s is too large (max %d bytes)", display, t.maxFileSize)
 	}
 	return nil
+}
+
+// pathErrorCause returns the cause of a filesystem error without the absolute
+// path, so tool errors stay relative to the project root.
+func pathErrorCause(err error) error {
+	var pathErr *os.PathError
+	if errors.As(err, &pathErr) {
+		return pathErr.Err
+	}
+	return err
 }

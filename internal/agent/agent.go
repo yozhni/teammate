@@ -49,6 +49,22 @@ func CreateAgent(client llm.LLMClient, searcher index.Searcher, maxFileSize int,
 	}
 }
 
+// projectRootSetter is implemented by tools that resolve paths against the
+// project root.
+type projectRootSetter interface {
+	SetProjectRoot(root string)
+}
+
+// SetProjectRoot sets the project directory that file and search tools work
+// in. Tools that do not touch the filesystem are left unchanged.
+func (a *Agent) SetProjectRoot(root string) {
+	for _, t := range a.tools {
+		if setter, ok := t.(projectRootSetter); ok {
+			setter.SetProjectRoot(root)
+		}
+	}
+}
+
 // SetMaxSteps overrides the default maximum number of reasoning steps.
 func (a *Agent) SetMaxSteps(n int) {
 	a.maxSteps = n
@@ -93,26 +109,32 @@ func (a *Agent) Run(ctx context.Context, query string) (string, error) {
 		content := resp.Message.Content
 		a.traceStep(step, messages, resp, time.Since(start))
 
+		// A valid tool call wins over an <answer> in the same reply. The model
+		// often writes the call and then promises the answer in the same
+		// message instead of waiting for the result; returning that promise
+		// drops a call that would have produced the data. The answer only
+		// becomes final when the reply carries no call.
+		toolCall, ok := parseToolCall(content)
+		if ok {
+			toolStart := a.traceToolStart()
+			result, err := a.executeTool(ctx, toolCall)
+			a.traceTool(toolCall.Name, toolStart, err)
+			if err != nil {
+				result = fmt.Sprintf("Error: %v", err)
+			}
+
+			messages = append(messages, types.Message{Role: "assistant", Content: content})
+			messages = append(messages, types.Message{Role: "user", Content: fmt.Sprintf("Tool result for %s:\n%s", toolCall.Name, result)})
+			continue
+		}
+
 		if answer := extractAnswer(content); answer != "" {
 			a.traceOutcome("answer")
 			return answer, nil
 		}
 
-		toolCall, ok := parseToolCall(content)
-		if !ok {
-			a.traceOutcome("reply accepted without <answer>")
-			return content, nil
-		}
-
-		toolStart := a.traceToolStart()
-		result, err := a.executeTool(ctx, toolCall)
-		a.traceTool(toolCall.Name, toolStart, err)
-		if err != nil {
-			result = fmt.Sprintf("Error: %v", err)
-		}
-
-		messages = append(messages, types.Message{Role: "assistant", Content: content})
-		messages = append(messages, types.Message{Role: "user", Content: fmt.Sprintf("Tool result for %s:\n%s", toolCall.Name, result)})
+		a.traceOutcome("reply accepted without <answer>")
+		return content, nil
 	}
 
 	a.traceOutcome(fmt.Sprintf("max steps (%d) reached", a.maxSteps))
