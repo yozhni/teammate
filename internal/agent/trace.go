@@ -33,7 +33,7 @@ func (a *Agent) traceStep(step int, msgs []types.Message, resp *llm.ChatResponse
 		chars += len(m.Content)
 	}
 
-	toolTag := strings.Contains(resp.Message.Content, "<tool")
+	toolTag := hasToolTagOutsideAnswer(resp.Message.Content)
 	toolName := ""
 	// The loop parses every reply before deciding what to do with it, so the
 	// trace does the same; otherwise a reply that carries a call and an

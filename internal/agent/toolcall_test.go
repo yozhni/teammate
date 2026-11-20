@@ -184,9 +184,10 @@ func TestAgent_RecoversFromMalformedToolCall(t *testing.T) {
 	}
 }
 
-// TestAgent_TruncatedCallNoLongerCrashes checks the crash the old parser had:
-// a reply with a truncated tag and no answer must end as a plain reply, not a
-// panic, and with tracing on the trace must still be written.
+// TestAgent_TruncatedCallNoLongerCrashes checks the crash the old parser had.
+// C12 changed what a truncated tag ends as: it used to be returned verbatim as
+// prose, which is the raw-call leak; now it is sent back to the model and the
+// next reply ends the run. The no-panic and trace assertions are unchanged.
 func TestAgent_TruncatedCallNoLongerCrashes(t *testing.T) {
 	searcher := createTestSearcher(t)
 	client := &mockLLMClient{responses: []string{`<tool name="search" args</tool>`}}
@@ -200,8 +201,11 @@ func TestAgent_TruncatedCallNoLongerCrashes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run failed: %v", err)
 	}
-	if answer != `<tool name="search" args</tool>` {
-		t.Errorf("answer = %q, want the reply returned as prose", answer)
+	if answer != "done" {
+		t.Errorf("answer = %q, want the next reply's answer %q", answer, "done")
+	}
+	if strings.Contains(answer, "<tool") {
+		t.Errorf("answer = %q, want the truncated call not echoed", answer)
 	}
 	if out := buf.String(); !strings.Contains(out, `toolTag=true tool=""`) {
 		t.Errorf("trace should mark the unparsed tag:\n%s", out)

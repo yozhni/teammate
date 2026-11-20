@@ -17,6 +17,22 @@ import (
 
 const defaultMaxSteps = 10
 
+// maxMalformedCalls is how many unparseable tool calls in a row are sent back
+// to the model for correction. The next one fails the run: a reply that
+// reaches this bound must not be returned as the answer, because that is the
+// raw-call leak C12 removes.
+const maxMalformedCalls = 2
+
+// malformedCallReminder tells the model why its reply was rejected and what a
+// valid reply looks like. It repeats both accepted forms, because the observed
+// failures are truncated tags and malformed JSON arguments.
+const malformedCallReminder = `Your reply contained a tool call that could not be parsed. Reply with exactly one of:
+
+1. A tool call with a complete tag and valid JSON arguments:
+<tool name="search" args>{"query": "..."}</tool>
+2. The final answer:
+<answer>your answer here</answer>`
+
 // Tool defines a callable tool available to the agent.
 type Tool interface {
 	Name() string
@@ -96,6 +112,7 @@ func (a *Agent) Run(ctx context.Context, query string) (string, error) {
 		{Role: "user", Content: query},
 	}
 
+	malformedCalls := 0
 	for step := 0; step < a.maxSteps; step++ {
 		messages = a.trimHistory(messages)
 
@@ -116,6 +133,7 @@ func (a *Agent) Run(ctx context.Context, query string) (string, error) {
 		// becomes final when the reply carries no call.
 		toolCall, ok := parseToolCall(content)
 		if ok {
+			malformedCalls = 0
 			toolStart := a.traceToolStart()
 			result, err := a.executeTool(ctx, toolCall)
 			a.traceTool(toolCall.Name, toolStart, err)
@@ -131,6 +149,25 @@ func (a *Agent) Run(ctx context.Context, query string) (string, error) {
 		if answer := extractAnswer(content); answer != "" {
 			a.traceOutcome("answer")
 			return answer, nil
+		}
+
+		// No parsed call and no answer. A reply that still contains a call tag
+		// outside <answer> is a parse failure the model can correct: quoting it
+		// back as the answer puts "<tool …>" on stdout, which is the defect
+		// C12 removes. Send the failure back instead, and fail the run if the
+		// model repeats it, rather than looping to max steps or returning the
+		// raw reply. Replies with no call tag at all stay prose (35 of the 39
+		// call-less endings measured were correct answers).
+		if hasToolTagOutsideAnswer(content) {
+			malformedCalls++
+			if malformedCalls > maxMalformedCalls {
+				a.traceOutcome("unparseable tool call")
+				return "", fmt.Errorf("agent produced %d unparseable tool calls in a row; last reply: %s", malformedCalls, snippet(content, 200))
+			}
+			a.traceOutcome("unparseable tool call; asked for a valid one")
+			messages = append(messages, types.Message{Role: "assistant", Content: content})
+			messages = append(messages, types.Message{Role: "user", Content: malformedCallReminder})
+			continue
 		}
 
 		a.traceOutcome("reply accepted without <answer>")
@@ -194,6 +231,10 @@ var toolNamePattern = regexp.MustCompile(`name\s*(?:=\s*"?|\s+)([A-Za-z_][A-Za-z
 // valid JSON object is rejected instead of being passed to a tool, and a
 // truncated tag (no object at all) is rejected rather than sliced past its end.
 func parseToolCall(content string) (toolCall, bool) {
+	// Tool syntax the model quotes inside an <answer> is answer text, not a
+	// call. Parsing it would execute a tool the model chose not to call.
+	content = stripAnswer(content)
+
 	start := strings.Index(content, "<tool")
 	if start == -1 {
 		return toolCall{}, false
@@ -258,6 +299,54 @@ func extractAnswer(content string) string {
 		return ""
 	}
 	return strings.TrimSpace(content[start+len("<answer>") : end])
+}
+
+// answerSpan returns the byte offsets of the first complete <answer>…</answer>
+// block in content. It reports false when either tag is missing, which is the
+// same condition extractAnswer uses, so a malformed answer block is never
+// treated as answer text by one helper and as prose by the other.
+func answerSpan(content string) (start, end int, ok bool) {
+	start = strings.Index(content, "<answer>")
+	if start == -1 {
+		return 0, 0, false
+	}
+	closeAt := strings.Index(content[start:], "</answer>")
+	if closeAt == -1 {
+		return 0, 0, false
+	}
+	return start, start + closeAt + len("</answer>"), true
+}
+
+// stripAnswer returns content without its first complete <answer>…</answer>
+// block. Callers that look for tool syntax use it so quoted syntax inside a
+// final answer is not mistaken for a call.
+func stripAnswer(content string) string {
+	start, end, ok := answerSpan(content)
+	if !ok {
+		return content
+	}
+	return content[:start] + content[end:]
+}
+
+// hasToolTagOutsideAnswer reports whether content contains a "<tool" tag that
+// is not part of an <answer> block. It separates a parse failure the model can
+// correct from prose that happens to mention tools.
+func hasToolTagOutsideAnswer(content string) bool {
+	return strings.Contains(stripAnswer(content), "<tool")
+}
+
+// snippet shortens model output for an error message so a malformed reply
+// cannot flood stdout. The cut is on a byte boundary and never splits a UTF-8
+// rune: the reply may contain non-ASCII text.
+func snippet(content string, max int) string {
+	if len(content) <= max {
+		return content
+	}
+	cut := max
+	for cut > 0 && content[cut]&0xC0 == 0x80 {
+		cut--
+	}
+	return content[:cut] + "…"
 }
 
 // trimHistory drops oldest assistant/user tool-result pairs until the total
