@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/yozhni/teammate/internal/graph"
@@ -17,6 +19,15 @@ import (
 // A 200-line read is ~2.5k tokens: large enough to be useful, small enough that
 // one call cannot consume the whole agent context budget.
 const maxReadFileWindow = 200
+
+// maxSuggestions caps how many near-match paths a missing-file error offers.
+// More than three is noise and spends context on guesses.
+const maxSuggestions = 3
+
+// suggestionWalkLimit bounds how many entries a near-match lookup examines. A
+// failed read must stay cheap even in a tree much larger than the test corpus;
+// the walk stops at this many entries and keeps the matches it has.
+const suggestionWalkLimit = 10000
 
 // CreateDefaultTools returns the standard set of tools available to the agent.
 func CreateDefaultTools(searcher index.Searcher, maxFileSize int) []Tool {
@@ -311,15 +322,175 @@ func validateAgentPath(path string) (string, error) {
 
 // checkFileSize rejects files larger than the configured maximum. display is
 // the project-relative path shown to the model, so errors never leak the root.
+// A missing file is reported with near-match suggestions, so an invented path
+// costs one step instead of a blind retry.
 func (t *ReadFileTool) checkFileSize(path, display string) error {
 	info, err := os.Stat(path)
 	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return t.missingFileError(display)
+		}
 		return fmt.Errorf("cannot read %s: %w", display, pathErrorCause(err))
 	}
 	if t.maxFileSize > 0 && info.Size() > int64(t.maxFileSize) {
 		return fmt.Errorf("file %s is too large (max %d bytes)", display, t.maxFileSize)
 	}
 	return nil
+}
+
+// missingFileError names the project-relative path that could not be read and,
+// when similar files exist, up to maxSuggestions of them. Suggestions let the
+// model correct an invented path instead of guessing another one.
+func (t *ReadFileTool) missingFileError(display string) error {
+	suggestions := t.suggestPaths(display)
+	if len(suggestions) == 0 {
+		return fmt.Errorf("cannot read %s: no such file or directory", display)
+	}
+	return fmt.Errorf("cannot read %s: no such file or directory; closest existing paths: %s",
+		display, strings.Join(suggestions, ", "))
+}
+
+// metadataDirs are directories whose contents are not project source, so the
+// near-match lookup skips them and stays cheap.
+var metadataDirs = map[string]bool{
+	".git":      true,
+	".hg":       true,
+	".svn":      true,
+	".teammate": true,
+}
+
+// pathMatch is one near-match candidate for a missing read path, with the
+// score used to rank it (lower is better).
+type pathMatch struct {
+	path  string
+	score int
+}
+
+// suggestPaths returns up to maxSuggestions project-relative paths that are
+// plausible corrections for missing. A candidate matches when its base name is
+// the requested base name (case-insensitive), when either path is a suffix of
+// the other, or when the base names are within two edits. The walk is bounded
+// and skips VCS and agent metadata directories.
+func (t *ReadFileTool) suggestPaths(missing string) []string {
+	if t.root == "" {
+		return nil
+	}
+
+	missing = filepath.ToSlash(filepath.Clean(missing))
+	missingBase := filepath.Base(missing)
+
+	var matches []pathMatch
+	walkErr := walkProjectFiles(t.root, func(rel string) {
+		if score, ok := pathMatchScore(rel, missing, missingBase); ok {
+			matches = append(matches, pathMatch{path: rel, score: score})
+		}
+	})
+	if walkErr != nil && len(matches) == 0 {
+		// The root itself could not be walked; there is nothing to suggest.
+		return nil
+	}
+	return rankSuggestions(matches)
+}
+
+// walkProjectFiles calls visit with every regular file under root, relative to
+// root, skipping metadata directories and stopping after suggestionWalkLimit
+// entries so a failed read stays cheap in a large tree.
+func walkProjectFiles(root string, visit func(rel string)) error {
+	visited := 0
+	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			// An unreadable entry cannot produce a suggestion; skip it and
+			// keep looking rather than failing the whole lookup.
+			return nil
+		}
+		if d.IsDir() {
+			if path != root && metadataDirs[d.Name()] {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if visited >= suggestionWalkLimit {
+			return fs.SkipAll
+		}
+		visited++
+
+		rel, relErr := filepath.Rel(root, path)
+		if relErr != nil {
+			return nil
+		}
+		visit(filepath.ToSlash(rel))
+		return nil
+	})
+}
+
+// rankSuggestions orders matches by score, then by path length, and keeps at
+// most maxSuggestions of them.
+func rankSuggestions(matches []pathMatch) []string {
+	sort.Slice(matches, func(i, j int) bool {
+		if matches[i].score != matches[j].score {
+			return matches[i].score < matches[j].score
+		}
+		if len(matches[i].path) != len(matches[j].path) {
+			return len(matches[i].path) < len(matches[j].path)
+		}
+		return matches[i].path < matches[j].path
+	})
+
+	limit := min(len(matches), maxSuggestions)
+	out := make([]string, 0, limit)
+	for _, match := range matches[:limit] {
+		out = append(out, match.path)
+	}
+	return out
+}
+
+// pathMatchScore scores how well rel, an existing path, matches missing. Lower
+// is better; ok is false when the paths are unrelated.
+func pathMatchScore(rel, missing, missingBase string) (int, bool) {
+	relBase := filepath.Base(rel)
+	if strings.EqualFold(relBase, missingBase) {
+		return 0, true
+	}
+	if strings.HasSuffix(missing, "/"+rel) || strings.HasSuffix(rel, "/"+missing) {
+		return 1, true
+	}
+	distance := editDistance(strings.ToLower(relBase), strings.ToLower(missingBase))
+	if distance <= 2 {
+		return 2 + distance, true
+	}
+	return 0, false
+}
+
+// editDistance returns the Levenshtein distance between two file base names.
+// The inputs are short, so the quadratic table costs nothing measurable.
+func editDistance(a, b string) int {
+	if a == b {
+		return 0
+	}
+	if len(a) == 0 {
+		return len(b)
+	}
+	if len(b) == 0 {
+		return len(a)
+	}
+
+	prev := make([]int, len(b)+1)
+	cur := make([]int, len(b)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		cur[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+		}
+		prev, cur = cur, prev
+	}
+	return prev[len(b)]
 }
 
 // pathErrorCause returns the cause of a filesystem error without the absolute

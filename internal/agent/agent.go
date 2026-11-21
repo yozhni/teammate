@@ -23,6 +23,13 @@ const defaultMaxSteps = 10
 // raw-call leak C12 removes.
 const maxMalformedCalls = 2
 
+// maxFailedReads is how many read_file calls may fail in a row before the run
+// stops. The C12 batch shows both sides of the bound: c12b/q4-r1 invented five
+// paths and burned all ten steps, while c12b/q9-r1 failed the same path twice
+// and then answered correctly. The stop is therefore at three failures, with
+// the near-match suggestions carried in each tool error.
+const maxFailedReads = 3
+
 // malformedCallReminder tells the model why its reply was rejected and what a
 // valid reply looks like. It repeats both accepted forms, because the observed
 // failures are truncated tags and malformed JSON arguments.
@@ -113,6 +120,7 @@ func (a *Agent) Run(ctx context.Context, query string) (string, error) {
 	}
 
 	malformedCalls := 0
+	failedReads := 0
 	for step := 0; step < a.maxSteps; step++ {
 		messages = a.trimHistory(messages)
 
@@ -134,15 +142,11 @@ func (a *Agent) Run(ctx context.Context, query string) (string, error) {
 		toolCall, ok := parseToolCall(content)
 		if ok {
 			malformedCalls = 0
-			toolStart := a.traceToolStart()
-			result, err := a.executeTool(ctx, toolCall)
-			a.traceTool(toolCall.Name, toolStart, err)
-			if err != nil {
-				result = fmt.Sprintf("Error: %v", err)
+			var stopErr error
+			messages, failedReads, stopErr = a.runToolCall(ctx, toolCall, content, messages, failedReads)
+			if stopErr != nil {
+				return "", stopErr
 			}
-
-			messages = append(messages, types.Message{Role: "assistant", Content: content})
-			messages = append(messages, types.Message{Role: "user", Content: fmt.Sprintf("Tool result for %s:\n%s", toolCall.Name, result)})
 			continue
 		}
 
@@ -202,6 +206,54 @@ Always explain your reasoning. Use tools to gather information before answering.
 	return sb.String()
 }
 
+// runToolCall executes one tool call, records its outcome, and appends the
+// result to the conversation. It returns the updated read-failure count and a
+// fatal error when the read budget is exhausted.
+func (a *Agent) runToolCall(ctx context.Context, call toolCall, content string, messages []types.Message, failedReads int) ([]types.Message, int, error) {
+	toolStart := a.traceToolStart()
+	result, err := a.executeTool(ctx, call)
+	a.traceTool(call.Name, toolStart, err)
+	if err != nil {
+		result = fmt.Sprintf("Error: %v", err)
+	}
+
+	failedReads, stopErr := a.trackReadFailure(call, err, failedReads)
+	if stopErr != nil {
+		return messages, failedReads, stopErr
+	}
+
+	messages = append(messages,
+		types.Message{Role: "assistant", Content: content},
+		types.Message{Role: "user", Content: fmt.Sprintf("Tool result for %s:\n%s", call.Name, result)},
+	)
+	return messages, failedReads, nil
+}
+
+// trackReadFailure updates the consecutive read-failure count and reports
+// whether the run must stop. An unreadable path is the model guessing: one
+// failure is corrected by the near-match suggestion in the error, but a run of
+// them burns the step budget (c12b/q4-r1: five invented reads, ten steps, no
+// answer). A successful read resets the count, and two failures are allowed
+// because c12b/q9-r1 recovered from exactly that shape.
+func (a *Agent) trackReadFailure(call toolCall, err error, failedReads int) (int, error) {
+	if call.Name != "read_file" {
+		return failedReads, nil
+	}
+	if err == nil {
+		return 0, nil
+	}
+
+	failedReads++
+	if failedReads < maxFailedReads {
+		return failedReads, nil
+	}
+
+	a.traceOutcome(fmt.Sprintf("stopped after %d failed reads", failedReads))
+	return failedReads, fmt.Errorf("agent could not read %d files in a row; last error: %s",
+		failedReads, snippet(err.Error(), 200))
+}
+
+// executeTool dispatches a parsed call to the tool that owns the name.
 func (a *Agent) executeTool(ctx context.Context, call toolCall) (string, error) {
 	for _, tool := range a.tools {
 		if tool.Name() == call.Name {
