@@ -63,8 +63,8 @@ func (t *SearchTool) Execute(ctx context.Context, args json.RawMessage) (string,
 		Query string `json:"query"`
 		TopK  int    `json:"top_k"`
 	}
-	if err := json.Unmarshal(args, &params); err != nil {
-		return "", fmt.Errorf("parse args: %w", err)
+	if err := decodeArgs(args, &params, []string{"query", "top_k"}, nil); err != nil {
+		return "", err
 	}
 	if params.TopK == 0 {
 		params.TopK = 5
@@ -116,8 +116,8 @@ func (t *GraphQueryTool) Execute(ctx context.Context, args json.RawMessage) (str
 		Action string `json:"action"`
 		Name   string `json:"name"`
 	}
-	if err := json.Unmarshal(args, &params); err != nil {
-		return "", fmt.Errorf("parse args: %w", err)
+	if err := decodeArgs(args, &params, []string{"action", "name"}, []string{"action"}); err != nil {
+		return "", err
 	}
 
 	gq := t.searcher.GraphQuery()
@@ -263,8 +263,8 @@ func (t *ReadFileTool) Execute(_ context.Context, args json.RawMessage) (string,
 		StartLine int    `json:"start_line"`
 		EndLine   int    `json:"end_line"`
 	}
-	if err := json.Unmarshal(args, &params); err != nil {
-		return "", fmt.Errorf("parse args: %w", err)
+	if err := decodeArgs(args, &params, []string{"path", "start_line", "end_line"}, []string{"path"}); err != nil {
+		return "", err
 	}
 
 	cleaned, err := t.resolvePath(params.Path)
