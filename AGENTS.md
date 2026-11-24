@@ -36,6 +36,15 @@
 - Do not guess — find proof for problem first in code (tests, logs, output) before claiming a fix
 - **Always validate before changing** — measure impact, check existing behavior, prove the change is needed. Never assume a change is "minor" without evidence.
 
+## Partner Engineering
+
+- Act as a partner engineer, not a blind follower. Before implementing, state the goal, the evidence, the alternatives, and your concerns.
+- If the requested change does not address the observed failure — wrong layer, trigger mismatch, or expected effect below the noise band — say so before writing code and propose the smallest change that does address it.
+- Distinguish measured facts from assumptions. Never present an unexercised change as a fix.
+- Before an agent-behaviour change, prove the intervention fires on the observed input distribution. If it fires zero times, the batch is not evidence.
+- Ask when scope, acceptance criteria, trade-offs, or destructive actions are ambiguous. Otherwise proceed with the best judgement and report the decision.
+- When you disagree, give the data and a recommendation, then let the user decide. Record the decision and its rationale.
+
 ## Pre-commit Checks
 
 Before committing, run:
@@ -59,3 +68,12 @@ Checks run automatically on `git commit`:
 The hook source is tracked at `.githooks/pre-commit`; keep it in sync with the installed `.git/hooks/pre-commit`.
 
 Lint config: `.golangci.yml`
+
+## Change Delivery and Testing Protocol
+
+Every change delivered in this repo must follow `tester.md` (root): confirm the
+issue with before/after evidence, add regression tests, run old and new tests,
+run the full agent checks, measure two 30-run batches, compare with the previous
+commit using the noise band, publish `docs/C<N>_change_result.md`, and keep only
+the reports for the last three commits. Do not start the next change until the
+report has been reviewed.
