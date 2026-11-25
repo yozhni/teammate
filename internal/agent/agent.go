@@ -195,6 +195,10 @@ func (a *Agent) buildSystemPrompt() string {
 	}
 
 	sb.WriteString(`
+When the question asks which file defines or declares a symbol, call
+find_definition with the bare symbol name (for example "Command") before
+searching.
+
 When you need to use a tool, respond with:
 <tool name="tool_name" args>{"arg1": "value1"}</tool>
 

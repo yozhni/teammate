@@ -29,13 +29,129 @@ const maxSuggestions = 3
 // the walk stops at this many entries and keeps the matches it has.
 const suggestionWalkLimit = 10000
 
+// definitionSearchTopK bounds the code-search fallback in find_definition.
+const definitionSearchTopK = 5
+
+// definitionKindWords are the words models put around a symbol when asking
+// where it is defined. They are stripped before lookup because the graph
+// matches names exactly, and "struct Command" is not a name.
+var definitionKindWords = map[string]bool{
+	"struct": true, "type": true, "func": true, "function": true,
+	"method": true, "interface": true, "variable": true, "var": true,
+	"const": true, "constant": true, "definition": true, "defined": true,
+	"declaration": true, "declared": true,
+}
+
 // CreateDefaultTools returns the standard set of tools available to the agent.
+// find_definition comes first: definition questions are the ones the lexical
+// search ranks worst, so the authoritative lookup must be the first option.
 func CreateDefaultTools(searcher index.Searcher, maxFileSize int) []Tool {
 	return []Tool{
+		&DefinitionTool{searcher: searcher},
 		&SearchTool{searcher: searcher},
 		&GraphQueryTool{searcher: searcher},
 		&ReadFileTool{maxFileSize: maxFileSize},
 	}
+}
+
+// DefinitionTool resolves a symbol to its declaration through the code graph,
+// falling back to code search for symbols the parser does not model (such as
+// package-level variables).
+type DefinitionTool struct {
+	searcher index.Searcher
+	root     string
+}
+
+// SetProjectRoot sets the directory that result paths are displayed relative to.
+func (t *DefinitionTool) SetProjectRoot(root string) {
+	t.root = root
+}
+
+// Name returns the tool name.
+func (t *DefinitionTool) Name() string { return "find_definition" }
+
+// Description returns the tool description.
+func (t *DefinitionTool) Description() string {
+	return "Find the authoritative definition of a function, type, method, or variable. Args: {\"name\": \"...\"}. Use this first when asked which file defines a symbol; pass the bare identifier, e.g. \"Command\"."
+}
+
+// Execute runs the graph lookup and the search fallback, and returns both.
+func (t *DefinitionTool) Execute(ctx context.Context, args json.RawMessage) (string, error) {
+	var params struct {
+		Name string `json:"name"`
+	}
+	if err := decodeArgs(args, &params, []string{"name"}, []string{"name"}); err != nil {
+		return "", err
+	}
+
+	name := normalizeDefinitionName(params.Name)
+	if name == "" {
+		return "", fmt.Errorf("argument \"name\" holds only a kind word; pass the bare symbol name, e.g. \"Command\"")
+	}
+
+	gq := t.searcher.GraphQuery()
+	exact, err := exactDefinitionNodes(gq, name)
+	if err != nil {
+		return "", err
+	}
+	// A phrase such as "Command in cobra" has no exact node, but one of its
+	// tokens does. Retry token by token before falling back to search.
+	lookup := name
+	if len(exact) == 0 {
+		for _, token := range strings.Fields(name) {
+			tokenNodes, tokenErr := exactDefinitionNodes(gq, token)
+			if tokenErr != nil {
+				return "", tokenErr
+			}
+			if len(tokenNodes) > 0 {
+				exact, lookup = tokenNodes, token
+				break
+			}
+		}
+	}
+
+	results, err := t.searcher.Search(ctx, lookup, definitionSearchTopK)
+	if err != nil {
+		return "", fmt.Errorf("search: %w", err)
+	}
+
+	var sb strings.Builder
+	sb.WriteString(index.FormatGraphDefinitions(exact))
+	sb.WriteString(index.FormatSearchResults(results))
+	if len(exact) == 0 && len(results) == 0 {
+		sb.WriteString("No definitions found.")
+	}
+	return sb.String(), nil
+}
+
+// exactDefinitionNodes returns graph nodes whose name equals name, ignoring
+// case. A nil query (a searcher without a graph) yields no nodes, so the
+// search fallback still answers.
+func exactDefinitionNodes(gq *graph.Query, name string) ([]*graph.Node, error) {
+	if gq == nil {
+		return nil, nil
+	}
+	nodes, err := gq.SearchNodes(name)
+	if err != nil {
+		return nil, fmt.Errorf("search nodes: %w", err)
+	}
+	return index.FilterExactNodes(nodes, name), nil
+}
+
+// normalizeDefinitionName strips backticks, quotes and kind words so that
+// "struct Command", "Command struct definition" and "`Command`" all resolve to
+// "Command".
+func normalizeDefinitionName(raw string) string {
+	trimmed := strings.TrimSpace(strings.Trim(raw, "`'\""))
+	var kept []string
+	for _, word := range strings.Fields(trimmed) {
+		word = strings.Trim(word, "`'\".,:;?()[]")
+		if word == "" || definitionKindWords[strings.ToLower(word)] {
+			continue
+		}
+		kept = append(kept, word)
+	}
+	return strings.Join(kept, " ")
 }
 
 // SearchTool searches indexed code by natural language query.

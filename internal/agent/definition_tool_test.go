@@ -1,0 +1,291 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/yozhni/teammate/internal/graph"
+	"github.com/yozhni/teammate/internal/index"
+)
+
+// definitionTestSearcher builds a searcher backed by a real graph store so the
+// tool exercises the same lookup path as production.
+func definitionTestSearcher(t *testing.T, nodes []*graph.Node, results []index.Result) *agentSearcher {
+	t.Helper()
+
+	store, err := graph.CreateStore(filepath.Join(t.TempDir(), "graph.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Fatal(err)
+		}
+	})
+	for _, node := range nodes {
+		if _, err := store.UpsertNode(node); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return &agentSearcher{results: results, query: graph.CreateQuery(store)}
+}
+
+func TestDefinitionTool_Execute(t *testing.T) {
+	commandNode := &graph.Node{
+		Name: "Command", Kind: graph.NodeType,
+		FilePath: "command.go", StartLine: 50, EndLine: 260,
+	}
+	executeNode := &graph.Node{
+		Name: "Execute", Kind: graph.NodeFunction,
+		FilePath: "command.go", StartLine: 900, EndLine: 950,
+	}
+	searchHit := index.Result{
+		FilePath: "command.go", ChunkType: "code_function", ChunkName: "Execute",
+		LineStart: 900, LineEnd: 950, Score: 0.5,
+	}
+
+	tests := []struct {
+		name         string
+		args         string
+		nodes        []*graph.Node
+		results      []index.Result
+		wantContains []string
+		wantAbsent   []string
+		wantErr      string
+	}{
+		{
+			name:         "bare symbol name finds the declaration",
+			args:         `{"name": "Command"}`,
+			nodes:        []*graph.Node{commandNode},
+			wantContains: []string{"Graph definitions:", "- Command [type] command.go:50-260"},
+		},
+		{
+			name:         "leading kind word is stripped",
+			args:         `{"name": "struct Command"}`,
+			nodes:        []*graph.Node{commandNode},
+			wantContains: []string{"- Command [type] command.go:50-260"},
+		},
+		{
+			name:         "trailing kind words are stripped",
+			args:         `{"name": "Command struct definition"}`,
+			nodes:        []*graph.Node{commandNode},
+			wantContains: []string{"- Command [type] command.go:50-260"},
+		},
+		{
+			name:         "backticks are stripped",
+			args:         "{\"name\": \"`Command`\"}",
+			nodes:        []*graph.Node{commandNode},
+			wantContains: []string{"- Command [type] command.go:50-260"},
+		},
+		{
+			name:         "surrounding whitespace is stripped",
+			args:         `{"name": "  Command  "}`,
+			nodes:        []*graph.Node{commandNode},
+			wantContains: []string{"- Command [type] command.go:50-260"},
+		},
+		{
+			name:         "method kind word is stripped",
+			args:         `{"name": "Execute method"}`,
+			nodes:        []*graph.Node{executeNode},
+			wantContains: []string{"- Execute [function] command.go:900-950"},
+		},
+		{
+			name:         "phrase falls back to the matching token",
+			args:         `{"name": "Command in cobra"}`,
+			nodes:        []*graph.Node{commandNode},
+			wantContains: []string{"- Command [type] command.go:50-260"},
+		},
+		{
+			name:       "kind word alone is rejected",
+			args:       `{"name": "struct"}`,
+			wantErr:    "holds only a kind word",
+			wantAbsent: []string{"Graph definitions:"},
+		},
+		{
+			name:    "empty name is rejected",
+			args:    `{"name": ""}`,
+			wantErr: `missing required argument "name"`,
+		},
+		{
+			name:    "unknown argument is rejected",
+			args:    `{"query": "Command"}`,
+			wantErr: `unknown argument "query"; accepted: name`,
+		},
+		{
+			name:    "malformed arguments are rejected",
+			args:    `{"name": `,
+			wantErr: "parse args",
+		},
+		{
+			name:         "search fallback when the graph has no node",
+			args:         `{"name": "Command"}`,
+			results:      []index.Result{searchHit},
+			wantContains: []string{"command.go:900-950"},
+			wantAbsent:   []string{"Graph definitions:"},
+		},
+		{
+			name:         "no match reports nothing found",
+			args:         `{"name": "NoSuchSymbol"}`,
+			wantContains: []string{"No definitions found."},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tool := &DefinitionTool{searcher: definitionTestSearcher(t, tc.nodes, tc.results)}
+
+			out, err := tool.Execute(context.Background(), json.RawMessage(tc.args))
+			if tc.wantErr != "" {
+				if err == nil {
+					t.Fatalf("expected error containing %q, got output %q", tc.wantErr, out)
+				}
+				if !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("expected error containing %q, got %q", tc.wantErr, err.Error())
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Execute failed: %v", err)
+			}
+			for _, want := range tc.wantContains {
+				if !strings.Contains(out, want) {
+					t.Errorf("output missing %q:\n%s", want, out)
+				}
+			}
+			for _, absent := range tc.wantAbsent {
+				if strings.Contains(out, absent) {
+					t.Errorf("output unexpectedly contains %q:\n%s", absent, out)
+				}
+			}
+		})
+	}
+}
+
+func TestDefinitionTool_MatchesSharedFormatters(t *testing.T) {
+	commandNode := &graph.Node{
+		Name: "Command", Kind: graph.NodeType,
+		FilePath: "command.go", StartLine: 50, EndLine: 260,
+	}
+	searchHit := index.Result{
+		FilePath: "command.go", ChunkType: "code_function", ChunkName: "Execute",
+		LineStart: 900, LineEnd: 950, Score: 0.5,
+	}
+	want := index.FormatGraphDefinitions([]*graph.Node{commandNode}) +
+		index.FormatSearchResults([]index.Result{searchHit})
+
+	tool := &DefinitionTool{searcher: definitionTestSearcher(t, []*graph.Node{commandNode}, []index.Result{searchHit})}
+	out, err := tool.Execute(context.Background(), json.RawMessage(`{"name": "Command"}`))
+	if err != nil {
+		t.Fatalf("Execute failed: %v", err)
+	}
+	if out != want {
+		t.Errorf("agent output drifted from the MCP formatters\nwant:\n%q\ngot:\n%q", want, out)
+	}
+}
+
+func TestDefinitionTool_NoGraphFallsBackToSearch(t *testing.T) {
+	searchHit := index.Result{FilePath: "cobra.go", ChunkType: "code_var", ChunkName: "EnablePrefixMatching", LineStart: 30, LineEnd: 30}
+	tool := &DefinitionTool{searcher: &staticSearcher{results: []index.Result{searchHit}}}
+
+	out, err := tool.Execute(context.Background(), json.RawMessage(`{"name": "EnablePrefixMatching"}`))
+	if err != nil {
+		t.Fatalf("Execute failed: %v", err)
+	}
+	if !strings.Contains(out, "cobra.go:30-30") {
+		t.Errorf("expected search fallback output, got %q", out)
+	}
+}
+
+func TestNormalizeDefinitionName(t *testing.T) {
+	tests := []struct {
+		raw  string
+		want string
+	}{
+		{raw: "Command", want: "Command"},
+		{raw: "struct Command", want: "Command"},
+		{raw: "Command struct", want: "Command"},
+		{raw: "`Command`", want: "Command"},
+		{raw: "  Command  ", want: "Command"},
+		{raw: "Command struct definition", want: "Command"},
+		{raw: "Execute method", want: "Execute"},
+		{raw: "Command in cobra", want: "Command in cobra"},
+		{raw: "struct", want: ""},
+		{raw: "", want: ""},
+	}
+	for _, tc := range tests {
+		if got := normalizeDefinitionName(tc.raw); got != tc.want {
+			t.Errorf("normalizeDefinitionName(%q) = %q, want %q", tc.raw, got, tc.want)
+		}
+	}
+}
+
+func TestCreateDefaultTools_DefinitionIsFirst(t *testing.T) {
+	tools := CreateDefaultTools(nil, 1<<20)
+	if len(tools) == 0 {
+		t.Fatal("no tools created")
+	}
+	if got := tools[0].Name(); got != "find_definition" {
+		t.Fatalf("first tool = %q, want find_definition", got)
+	}
+	names := make([]string, 0, len(tools))
+	for _, tool := range tools {
+		names = append(names, tool.Name())
+	}
+	if !strings.Contains(strings.Join(names, ","), "find_definition") {
+		t.Fatalf("find_definition missing from tools: %v", names)
+	}
+}
+
+func TestSystemPrompt_DefinitionRule(t *testing.T) {
+	a := &Agent{tools: CreateDefaultTools(nil, 1<<20)}
+	prompt := a.buildSystemPrompt()
+
+	const rule = "find_definition with the bare symbol name"
+	if !strings.Contains(prompt, rule) {
+		t.Fatalf("system prompt is missing the definition rule:\n%s", prompt)
+	}
+	if count := strings.Count(prompt, rule); count != 1 {
+		t.Fatalf("definition rule appears %d times, want 1", count)
+	}
+}
+
+// TestAgent_FindDefinitionLoopsBack is the loop-level regression for q4. The
+// call and question are copied from the measured runs: c18a/q4-r1 and
+// c18b/q4-r1 both opened with exactly this call, and every candidate q4 run
+// after it answered command.go. On a70db8a the same question began with
+// search "Command" and three of six runs never reached the declaration.
+func TestAgent_FindDefinitionLoopsBack(t *testing.T) {
+	commandNode := &graph.Node{
+		Name: "Command", Kind: graph.NodeType,
+		FilePath: "command.go", StartLine: 50, EndLine: 260,
+	}
+	searcher := definitionTestSearcher(t, []*graph.Node{commandNode}, nil)
+	client := &mockLLMClient{responses: []string{
+		`<tool name="find_definition" args>{"name": "Command"}</tool>`,
+		"<answer>The `Command` struct is defined in `command.go`.</answer>",
+	}}
+
+	a := CreateAgent(client, searcher, 1<<20, testBudget)
+	answer, err := a.Run(context.Background(), "Which file defines the `Command` struct?")
+	if err != nil {
+		t.Fatalf("Run failed: %v", err)
+	}
+	if !strings.Contains(answer, "command.go") {
+		t.Errorf("answer does not name command.go: %q", answer)
+	}
+	if len(client.seen) < 2 {
+		t.Fatalf("expected a second LLM step carrying the tool result, got %d steps", len(client.seen))
+	}
+	var toolResults string
+	for _, msg := range client.seen[1] {
+		if msg.Role == "user" {
+			toolResults += msg.Content
+		}
+	}
+	if !strings.Contains(toolResults, "Command [type] command.go:50-260") {
+		t.Errorf("tool result did not reach the model:\n%s", toolResults)
+	}
+}
