@@ -1,0 +1,60 @@
+{
+  "name": "teammate-vscode",
+  "displayName": "TeamMate",
+  "description": "Local-first code companion: ask your codebase questions, hover definitions, and inspect the index.",
+  "version": "0.1.0",
+  "publisher": "yozhni",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yozhni/teammate.git"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "teammate.openChat",
+        "title": "TeamMate: Open Chat"
+      },
+      {
+        "command": "teammate.indexNow",
+        "title": "TeamMate: Index Now"
+      }
+    ],
+    "configuration": {
+      "title": "TeamMate",
+      "properties": {
+        "teammate.binaryPath": {
+          "type": "string",
+          "default": "",
+          "description": "Absolute path to the teammate binary. Empty resolves it from PATH and the common Go/Homebrew install locations."
+        },
+        "teammate.configPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to a teammate YAML config. Empty uses the binary's auto-discovery."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p .",
+    "watch": "tsc -p . -w",
+    "test": "node --test \"out/test/**/*.test.js\""
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "@types/vscode": "^1.85.0",
+    "@vscode/test-electron": "^2.4.1",
+    "typescript": "^5.5.0"
+  }
+}
