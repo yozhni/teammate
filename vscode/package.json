@@ -49,7 +49,8 @@
   "scripts": {
     "compile": "tsc -p .",
     "watch": "tsc -p . -w",
-    "test": "node --test \"out/test/**/*.test.js\""
+    "test": "node --test \"out/test/**/*.test.js\"",
+    "smoke:server": "node scripts/server-smoke.mjs"
   },
   "devDependencies": {
     "@types/node": "^20.14.0",
