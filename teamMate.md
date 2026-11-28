@@ -1121,6 +1121,30 @@ Goal: bound agent input so prefill stays in the "fine" range. Prefill scales lin
 - [ ] Implement hover provider for context-aware docs
 - [ ] Add real-time diagnostics
 
+**Deferred Go change — session history for the agent.** The chat panel passes
+`--session teammate-vscode`, and the CLI persists turns, but
+`Router.RouteAgent` creates a fresh agent and does not pass `r.history` to it.
+Follow-up questions are therefore not context-aware. This is a Go-layer gap,
+not an extension bug; the panel needs no change when it is fixed.
+
+Status: **not part of Week 12 extension core.** Do it as its own measured
+change after the extension work, or before Day 4 only if a Week 12 demo
+requires follow-up questions.
+
+Scope:
+- `internal/agent`: accept prior turns, insert them after the system prompt,
+  and make `trimHistory` preserve the system prompt, the history block and the
+  current query instead of assuming index 1 is the query.
+- `internal/router`: `RouteAgent` passes `r.history`.
+- Tests: a scripted two-turn test proving the second request contains the
+  first turn, an empty-history no-op test, and a trimming test under budget.
+- Measurement: the full `tester.md` protocol, **two 30-run batches, not 15**.
+  The existing 10-question single-turn set is the regression check; add a
+  multi-turn set for the new behaviour.
+
+Acceptance: a follow-up such as “Which file did you just name?” resolves to the
+previous answer, and single-turn answers stay inside the ±3–4 noise band.
+
 #### Week 13: Webview + Polish
 - [ ] Build webview panel with React
 - [ ] Add syntax highlighting for code responses

@@ -179,6 +179,11 @@ no agent regression is possible; Fisher is not applicable.
   `$T/teammate-3b.yaml`, `$T/project2/.teammate/sessions/teammate-vscode.json`.
 - Open decision for review: accept persistence-only chat for Week 12, or open a
   separate Go change to feed session history into `RouteAgent` before Day 4.
+- **Decision (2026-11-28):** proceed with the extension core. The Go history
+  change is deferred to its own measured change and recorded in `teamMate.md`
+  (Phase 6, “Deferred Go change — session history for the agent”). It runs
+  before Day 4 only if a Week 12 demo needs follow-ups. Measurement stays at
+  two 30-run batches; no 15-run downgrade.
 - Limitation carried forward: panel and status bar are compile-checked only
   until the Day 5 host test.
 
