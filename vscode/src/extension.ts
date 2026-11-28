@@ -2,11 +2,16 @@ import * as vscode from "vscode";
 import { resolveBinary } from "./binary/resolve";
 import { ChatPanel, type ChatPanelOptions } from "./chat/panel";
 import { ServerManager } from "./mcp/serverManager";
+import { SymbolCodeLensProvider } from "./providers/codeLens";
+import { symbolPrompt } from "./util/symbols";
 
 let status: vscode.StatusBarItem | undefined;
 let output: vscode.OutputChannel | undefined;
 let manager: ServerManager | undefined;
 let chatOptions: ChatPanelOptions | undefined;
+
+const CHAT_UNAVAILABLE =
+  "TeamMate: open a folder and install the teammate binary before opening chat.";
 
 /** Activates the extension: resolves the binary and starts the MCP server. */
 export function activate(context: vscode.ExtensionContext): void {
@@ -65,13 +70,25 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     vscode.commands.registerCommand("teammate.openChat", () => {
       if (!chatOptions) {
-        void vscode.window.showWarningMessage(
-          "TeamMate: open a folder and install the teammate binary before opening chat.",
-        );
+        void vscode.window.showWarningMessage(CHAT_UNAVAILABLE);
         return;
       }
       ChatPanel.show(context, chatOptions);
     }),
+    vscode.commands.registerCommand(
+      "teammate.askSymbol",
+      (name: unknown, relativePath: unknown, line: unknown) => {
+        if (typeof name !== "string" || typeof relativePath !== "string" || typeof line !== "number") {
+          return;
+        }
+        if (!chatOptions) {
+          void vscode.window.showWarningMessage(CHAT_UNAVAILABLE);
+          return;
+        }
+        ChatPanel.showWithPrompt(context, chatOptions, symbolPrompt(name, relativePath, line));
+      },
+    ),
+    vscode.languages.registerCodeLensProvider({ scheme: "file" }, new SymbolCodeLensProvider()),
     vscode.commands.registerCommand("teammate.indexNow", () => {
       vscode.window.showInformationMessage("TeamMate: Index Now is not wired yet.");
     }),
