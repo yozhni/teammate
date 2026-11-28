@@ -1,10 +1,12 @@
 import * as vscode from "vscode";
 import { resolveBinary } from "./binary/resolve";
+import { ChatPanel, type ChatPanelOptions } from "./chat/panel";
 import { ServerManager } from "./mcp/serverManager";
 
 let status: vscode.StatusBarItem | undefined;
 let output: vscode.OutputChannel | undefined;
 let manager: ServerManager | undefined;
+let chatOptions: ChatPanelOptions | undefined;
 
 /** Activates the extension: resolves the binary and starts the MCP server. */
 export function activate(context: vscode.ExtensionContext): void {
@@ -34,10 +36,17 @@ export function activate(context: vscode.ExtensionContext): void {
     status.tooltip = resolution.message;
     output.appendLine(resolution.message);
   } else {
+    const configPath = configured.get<string>("configPath", "") || undefined;
+    chatOptions = {
+      binaryPath: resolution.path,
+      root: workspaceRoot,
+      configPath,
+      log: (line) => output?.appendLine(line),
+    };
     manager = new ServerManager({
       binaryPath: resolution.path,
       root: workspaceRoot,
-      configPath: configured.get<string>("configPath", "") || undefined,
+      configPath,
       log: (line) => output?.appendLine(line),
     });
     manager.onStateChange(() => renderStatus());
@@ -55,10 +64,13 @@ export function activate(context: vscode.ExtensionContext): void {
 
   context.subscriptions.push(
     vscode.commands.registerCommand("teammate.openChat", () => {
-      const tools = manager?.tools().length ?? 0;
-      vscode.window.showInformationMessage(
-        `TeamMate: ${manager?.currentState() ?? "stopped"}, ${tools} tools. The chat panel is not wired yet.`,
-      );
+      if (!chatOptions) {
+        void vscode.window.showWarningMessage(
+          "TeamMate: open a folder and install the teammate binary before opening chat.",
+        );
+        return;
+      }
+      ChatPanel.show(context, chatOptions);
     }),
     vscode.commands.registerCommand("teammate.indexNow", () => {
       vscode.window.showInformationMessage("TeamMate: Index Now is not wired yet.");
