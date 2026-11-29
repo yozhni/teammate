@@ -1128,7 +1128,7 @@ Follow-up questions are therefore not context-aware. This is a Go-layer gap,
 not an extension bug; the panel needs no change when it is fixed.
 
 Status: **not part of Week 12 extension core.** Do it as its own measured
-change after the extension work, or before Day 4 only if a Week 12 demo
+change after the extension work, or before Day 6 only if a Week 12 demo
 requires follow-up questions.
 
 Scope:

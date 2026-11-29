@@ -3,6 +3,7 @@ import { resolveBinary } from "./binary/resolve";
 import { ChatPanel, type ChatPanelOptions } from "./chat/panel";
 import { ServerManager } from "./mcp/serverManager";
 import { SymbolCodeLensProvider } from "./providers/codeLens";
+import { SymbolHoverProvider } from "./providers/hover";
 import { symbolPrompt } from "./util/symbols";
 
 let status: vscode.StatusBarItem | undefined;
@@ -89,6 +90,14 @@ export function activate(context: vscode.ExtensionContext): void {
       },
     ),
     vscode.languages.registerCodeLensProvider({ scheme: "file" }, new SymbolCodeLensProvider()),
+    vscode.languages.registerHoverProvider(
+      { scheme: "file" },
+      new SymbolHoverProvider(
+        () => manager,
+        workspaceRoot ?? "",
+        (line) => output?.appendLine(line),
+      ),
+    ),
     vscode.commands.registerCommand("teammate.indexNow", () => {
       vscode.window.showInformationMessage("TeamMate: Index Now is not wired yet.");
     }),

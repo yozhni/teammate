@@ -1,0 +1,130 @@
+import * as assert from "node:assert/strict";
+import {
+  chmodSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import * as path from "node:path";
+import { downloadAndUnzipVSCode, runTests } from "@vscode/test-electron";
+import { resolveVSCodeExecutable } from "./executable";
+
+const EXTENSION_ROOT = path.resolve(__dirname, "../../..");
+const FIXTURES = path.join(EXTENSION_ROOT, "test-fixtures");
+const MARKER_DIR = ".teammate-test";
+const STOP_TIMEOUT_MS = 5000;
+
+/**
+ * Runs the extension inside a real VS Code instance against a fake MCP server.
+ * Copies the fixture workspace to a temp directory so the repository stays
+ * clean, then checks that the extension stopped the server on exit.
+ */
+async function main(): Promise<void> {
+  const workspace = mkdtempSync(path.join(tmpdir(), "teammate-host-"));
+  try {
+    cpSync(path.join(FIXTURES, "workspace"), workspace, { recursive: true });
+
+    const fakeDir = path.join(workspace, MARKER_DIR);
+    mkdirSync(fakeDir, { recursive: true });
+    const fake = path.join(fakeDir, "fake-teammate.js");
+    cpSync(path.join(FIXTURES, "fake-teammate.js"), fake);
+    chmodSync(fake, 0o755);
+
+    const settingsDir = path.join(workspace, ".vscode");
+    mkdirSync(settingsDir, { recursive: true });
+    writeFileSync(
+      path.join(settingsDir, "settings.json"),
+      `${JSON.stringify({ "teammate.binaryPath": fake }, null, 2)}\n`,
+    );
+
+    await runTests({
+      vscodeExecutablePath: resolveVSCodeExecutable(
+        await downloadAndUnzipVSCode(),
+      ),
+      extensionDevelopmentPath: EXTENSION_ROOT,
+      extensionTestsPath: path.resolve(__dirname, "suite.js"),
+      launchArgs: [workspace],
+    });
+
+    await assertServerStopped(path.join(fakeDir, "fake-started.json"));
+    console.log("host test passed");
+  } finally {
+    rmSync(workspace, { recursive: true, force: true });
+  }
+}
+
+/** Fails when the fake server outlived the extension host. */
+async function assertServerStopped(markerPath: string): Promise<void> {
+  const pid = readPid(markerPath);
+  if (pid === undefined) {
+    return;
+  }
+  if (await waitForExit(pid, STOP_TIMEOUT_MS)) {
+    return;
+  }
+  try {
+    process.kill(pid, "SIGKILL");
+  } catch (error) {
+    if (!isMissingProcess(error)) {
+      throw error;
+    }
+  }
+  throw new Error(`fake teammate server ${pid} was still running after the host test`);
+}
+
+/** Reads the fake server pid; a missing marker means it never started. */
+function readPid(markerPath: string): number | undefined {
+  let raw: string;
+  try {
+    raw = readFileSync(markerPath, "utf8");
+  } catch (error) {
+    if (isMissingFile(error)) {
+      return undefined;
+    }
+    throw error;
+  }
+  const parsed = JSON.parse(raw) as { pid?: unknown };
+  assert.equal(typeof parsed.pid, "number", `${markerPath} has no pid`);
+  return parsed.pid as number;
+}
+
+/** Polls `kill(pid, 0)` until the process is gone or the timeout expires. */
+async function waitForExit(pid: number, timeoutMs: number): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (!isRunning(pid)) {
+      return true;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return !isRunning(pid);
+}
+
+function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    if (isMissingProcess(error)) {
+      return false;
+    }
+    throw error;
+  }
+}
+
+function isMissingProcess(error: unknown): boolean {
+  return error instanceof Error && "code" in error && error.code === "ESRCH";
+}
+
+function isMissingFile(error: unknown): boolean {
+  return error instanceof Error && "code" in error && error.code === "ENOENT";
+}
+
+void main().catch((error: unknown) => {
+  console.error(error);
+  process.exitCode = 1;
+});

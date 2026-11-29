@@ -50,6 +50,7 @@
     "compile": "tsc -p .",
     "watch": "tsc -p . -w",
     "test": "node --test \"out/test/**/*.test.js\"",
+    "test:host": "node out/test/host/runTest.js",
     "smoke:server": "node scripts/server-smoke.mjs",
     "smoke:query": "node scripts/query-smoke.mjs"
   },
