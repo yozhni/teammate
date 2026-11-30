@@ -68,6 +68,46 @@ classes it leaves behind and which later change owns them.
 | race | `go test -race -count=1` on the touched packages |
 | lint | `golangci-lint run` — 6 pre-existing `errcheck` findings are known; report the delta, not the absolute |
 
+### 3a. Static review — no hardcoding
+
+A value is hardcoded when it should come from the input, the language, the
+workspace, configuration or the environment. Check the changed files and record
+the result in the report.
+
+| Check | Reject | Require |
+|---|---|---|
+| Language | a grammar, keyword list, file extension or symbol-kind list duplicated in code | the editor/tool provider (`getWordRangeAtPosition`, `executeDocumentSymbolProvider`) or a table-driven registry |
+| Path | absolute paths, home directories, `/tmp`, drive letters, `..` | a workspace root passed in; root-relative output; sibling-safe checks |
+| Platform | `process.platform`, `runtime.GOOS`, separators or shell assumptions outside the feature | layout/metadata resolution; a test for each branch that remains |
+| Environment | model names, ports, binary/index paths, timeouts as bare literals in product code | config lookup or a named constant with one source |
+| Data | project-specific symbols, files, packages or answers in code/tests | synthetic fixtures or the exact failing trace |
+
+Search the changed files, for example:
+
+```bash
+rg -n 'process\.platform|runtime\.GOOS|/Users/|/home/|/tmp/|[A-Za-z]:\\' <changed>
+rg -n 'typescript|javascript|python|golang|\.go\b|\.ts\b' <changed>
+```
+
+Every hit is either removed or explained in the report. A second-input test is
+required for any provider or parser that claims language or platform
+neutrality: a second language fixture, a sibling path, or a simulated bundle
+layout. One fixture is not evidence of neutrality.
+
+### 3b. Static review — SOLID
+
+| Principle | Check | Evidence |
+|---|---|---|
+| Single responsibility | parsing, I/O, caching and formatting live in separate units; each type/function has one reason to change | a pure helper is tested without the editor/server; the report lists the units |
+| Open/closed | a new language, tool or format is a row or registration, not another branch in a growing switch | table-driven test or registry; the new case adds data, not control flow |
+| Liskov | fakes (transport, spawn, server) satisfy the same contract as the real object | the same caller uses the fake; no test-only branch in product code |
+| Interface segregation | interfaces expose only what their callers use | the changed interface has no unused methods |
+| Dependency inversion | high-level code depends on abstractions; spawn, transport, clock and filesystem are injectable | constructor injection; the host test replaces the binary without editing `ServerManager` |
+
+Also reject duplicated parsers and formatters: one tool output has one parser,
+and one concept has one source of truth. If a helper is copied to avoid an
+import, that is a defect, not a shortcut.
+
 Known environment trap: `tests/testdata/cobra/` is a gitignored clone cache. A
 copied tree with that directory can fail `TestMCPServerToolCalls` with
 `rename … file exists`; delete it and rerun before blaming the code.
@@ -125,7 +165,8 @@ copied tree with that directory can fail `TestMCPServerToolCalls` with
    including what is not fixed.
 2. What changed (file-by-file), plus any known risk and how it was checked.
 3. Tests added (table: test → what it asserts).
-4. Old and new tests, full checks (the table from step 3–4).
+4. Old and new tests, full checks (the table from step 3–4), plus the
+   hardcoding and SOLID review table from steps 3a–3b.
 5. Results (batches, per question, non-clean hand audit, tool census, ledger).
 6. Comparison with the previous commit, noise band, error classification, and
    Fisher p where relevant.
