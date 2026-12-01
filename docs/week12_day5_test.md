@@ -27,6 +27,11 @@ sole regular file in the executable directory. Five unit tests cover the tiers,
 including a path-traversal attempt. For the downloaded bundle the resolver
 returns `…/Visual Studio Code.app/Contents/MacOS/Code`.
 
+**Follow-up (2026-11-30):** this report describes commit `d64d96e`. The local
+resolver was then removed after upgrading `@vscode/test-electron` to 3.1.0; the
+dependency now performs the same resolution. See
+`docs/week12_upgrade_test_electron.md`.
+
 ## 1. Before and after
 
 **Before:** Day 4 had CodeLens only. Hovering a symbol showed the built-in
@@ -56,10 +61,10 @@ such as `/repo2` does not match `/repo`.
 | `vscode/src/util/hover.ts` | Pure parsing, root stripping/containment, snippet window, Markdown, cache key |
 | `vscode/src/test/hover.test.ts` | 9 unit tests for the pure helpers |
 | `vscode/src/test/host/runTest.ts` | Temp fixture workspace, settings, `runTests`, orphan check |
-| `vscode/src/test/host/executable.ts` | Layout-driven VS Code executable resolution, no `process.platform` branch |
+| `vscode/src/test/host/executable.ts` | Layout-driven VS Code executable resolution, no `process.platform` branch (removed in the 3.1.0 follow-up) |
 | `vscode/src/test/host/executable.test.ts` | 5 tests: existing path, plist name, sole file, traversal, ambiguity |
 | `vscode/src/test/host/suite.ts` | In-host assertions: activation, commands, handshake, CodeLens, hover, cache, fallback |
-| `vscode/test-fixtures/fake-teammate.js` | Newline JSON-RPC fake server; answers only `initialize`, `tools/list`, `find_definition` |
+| `vscode/test-fixtures/fake-teammate.js` | Newline JSON-RPC fake server; answers only `initialize`, `tools/list`, `find_definition` (replaced by the Go fixture in the Windows follow-up) |
 | `vscode/test-fixtures/workspace/sample.ts` | One function and one class for the built-in TypeScript provider |
 | `vscode/scripts/hover-smoke.mjs` | Real `find_definition` through `ServerManager`, parsed with the hover helpers |
 | `vscode/src/extension.ts` | Registers the hover provider for `{ scheme: "file" }` |
@@ -198,12 +203,13 @@ both.
   measured 169 ms was taken with the model warm from indexing.
 - Negative results are not cached, so repeated hovers on unknown words re-call
   `find_definition`. The 2 s timeout and in-flight dedupe bound the cost.
-- The executable resolver duplicates the fix shipped in
-  `@vscode/test-electron` 3.1.0; remove `src/test/host/executable.ts` when the
-  dependency is upgraded.
-- The fixture uses a Node shebang, so the host test currently runs on
-  macOS/Linux. Windows would need a launcher because `ServerManager` spawns the
-  configured path without a shell.
+- Resolved in the follow-up: the local resolver was removed after
+  `@vscode/test-electron` 3.1.0 took over the same resolution; see
+  `docs/week12_upgrade_test_electron.md`.
+- Resolved in the follow-up: the Node fixture was replaced by a Go server that
+  `runTest.ts` builds into a native executable, so no shebang or launcher is
+  needed on Windows; see `docs/week12_windows_host_test.md`. The `windows-latest`
+  job is added; its first run is pending.
 
 ## 8. Checks
 

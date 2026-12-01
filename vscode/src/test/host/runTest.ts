@@ -1,6 +1,6 @@
 import * as assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import {
-  chmodSync,
   cpSync,
   mkdirSync,
   mkdtempSync,
@@ -10,11 +10,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
-import { downloadAndUnzipVSCode, runTests } from "@vscode/test-electron";
-import { resolveVSCodeExecutable } from "./executable";
+import { runTests } from "@vscode/test-electron";
 
 const EXTENSION_ROOT = path.resolve(__dirname, "../../..");
 const FIXTURES = path.join(EXTENSION_ROOT, "test-fixtures");
+const FAKE_SERVER_DIR = path.join(FIXTURES, "fake-teammate");
 const MARKER_DIR = ".teammate-test";
 const STOP_TIMEOUT_MS = 5000;
 
@@ -25,15 +25,11 @@ const STOP_TIMEOUT_MS = 5000;
  */
 async function main(): Promise<void> {
   const workspace = mkdtempSync(path.join(tmpdir(), "teammate-host-"));
+  const binDir = mkdtempSync(path.join(tmpdir(), "teammate-host-bin-"));
   try {
     cpSync(path.join(FIXTURES, "workspace"), workspace, { recursive: true });
 
-    const fakeDir = path.join(workspace, MARKER_DIR);
-    mkdirSync(fakeDir, { recursive: true });
-    const fake = path.join(fakeDir, "fake-teammate.js");
-    cpSync(path.join(FIXTURES, "fake-teammate.js"), fake);
-    chmodSync(fake, 0o755);
-
+    const fake = buildFakeServer(binDir);
     const settingsDir = path.join(workspace, ".vscode");
     mkdirSync(settingsDir, { recursive: true });
     writeFileSync(
@@ -42,18 +38,42 @@ async function main(): Promise<void> {
     );
 
     await runTests({
-      vscodeExecutablePath: resolveVSCodeExecutable(
-        await downloadAndUnzipVSCode(),
-      ),
       extensionDevelopmentPath: EXTENSION_ROOT,
       extensionTestsPath: path.resolve(__dirname, "suite.js"),
       launchArgs: [workspace],
     });
 
-    await assertServerStopped(path.join(fakeDir, "fake-started.json"));
+    await assertServerStopped(path.join(workspace, MARKER_DIR, "fake-started.json"));
     console.log("host test passed");
   } finally {
+    rmSync(binDir, { recursive: true, force: true });
     rmSync(workspace, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Builds the Go fake server so one native executable serves every platform.
+ * The suffix comes from `go env GOEXE`, not a platform branch, so Windows gets
+ * `fake-teammate.exe` without a shebang, a shell or a chmod.
+ */
+function buildFakeServer(binDir: string): string {
+  try {
+    const suffix = execFileSync("go", ["env", "GOEXE"], {
+      cwd: FAKE_SERVER_DIR,
+      encoding: "utf8",
+    }).trim();
+    const target = path.join(binDir, `fake-teammate${suffix}`);
+    execFileSync("go", ["build", "-o", target, "."], {
+      cwd: FAKE_SERVER_DIR,
+      stdio: "inherit",
+    });
+    return target;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `cannot build the fake MCP server with Go: ${reason}\n` +
+        "The host test needs Go 1.26 or newer on PATH.",
+    );
   }
 }
 

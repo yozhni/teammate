@@ -6,6 +6,10 @@ behaviour changes in items 1 and 3.
 
 ## 1. Upgrade `@vscode/test-electron` to ^3.1.0
 
+**Status:** done (2026-11-30). See `docs/week12_upgrade_test_electron.md`.
+The helper and its five tests are deleted; the unit suite is 55/55 and the
+host test passes.
+
 **Goal:** delete the local executable resolver and let the library resolve the
 VS Code binary.
 
@@ -64,6 +68,12 @@ report, plan and the Day 5 `teamMate.md` trigger update. It is not pushed.
 
 ## 3. Windows host fixture
 
+**Status:** implemented and wired into CI (2026-11-30). See
+`docs/week12_windows_host_test.md`. The Node fake is replaced by a Go fixture
+built with `go build`; the host test passes on macOS, the fake cross-compiles
+for Windows, and `.github/workflows/vscode-host.yml` runs the same steps on
+`windows-latest`. The first Windows result is pending the `week12` push.
+
 **Goal:** `npm run test:host` passes on Windows as well as macOS and Linux.
 
 **Blocker:** `ServerManager` spawns `binaryPath` with `shell: false`. A
@@ -114,7 +124,7 @@ and the Windows fake must not hardcode paths, languages or shell assumptions.
 
 1. Day 5 commit (`d64d96e`) — done.
 2. Upgrade `@vscode/test-electron` — small, removes the helper.
-3. Windows host fixture — only if Windows CI is a goal.
+3. Windows host fixture — fixture and CI job done; first Windows run pending.
 4. Day 6 (diagnostics and “Index now”) continues after the tooling follow-ups,
    or in parallel if the upgrade is deferred.
 
