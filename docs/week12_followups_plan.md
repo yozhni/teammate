@@ -68,12 +68,12 @@ report, plan and the Day 5 `teamMate.md` trigger update. It is not pushed.
 
 ## 3. Windows host fixture
 
-**Status:** implemented and green on Windows (run `46571050500`). See
+**Status:** implemented and verified on Windows (run `46577466043`). See
 `docs/week12_windows_host_test.md`. The Node fake is replaced by a Go fixture
 built with `go build`; the host test passes on macOS, the fake cross-compiles
-for Windows, and `.github/workflows/vscode-host.yml` ran on `windows-latest`.
+for Windows, and `.github/workflows/vscode-host.yml` runs on `windows-latest`.
 The first run built `fake-teammate.exe`, completed the handshake and exited 0;
-a follow-up adds `suite-passed.json` evidence, and the second run is pending.
+the second run adds `suite-passed.json` evidence and prints every check.
 
 **Goal:** `npm run test:host` passes on Windows as well as macOS and Linux.
 
@@ -125,7 +125,7 @@ and the Windows fake must not hardcode paths, languages or shell assumptions.
 
 1. Day 5 commit (`d64d96e`) — done.
 2. Upgrade `@vscode/test-electron` — small, removes the helper.
-3. Windows host fixture — done; second run pending the suite-evidence check.
+3. Windows host fixture — done and verified on `windows-latest`.
 4. Day 6 (diagnostics and “Index now”) continues after the tooling follow-ups,
    or in parallel if the upgrade is deferred.
 
