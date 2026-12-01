@@ -41,7 +41,7 @@ func (fc *FileCopier) CopyFile(src, dst string) error {
 		return err
 	}
 	if fc.maxFileSize > 0 && info.Size() > int64(fc.maxFileSize) {
-		return fmt.Errorf("file too large: %s (%d bytes)", src, info.Size())
+		return fmt.Errorf("file too large: %s (%d bytes)", filepath.Base(src), info.Size())
 	}
 	data, err := os.ReadFile(src)
 	if err != nil {

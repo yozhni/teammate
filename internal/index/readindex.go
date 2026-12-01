@@ -1,8 +1,10 @@
 package index
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 )
@@ -24,10 +26,24 @@ func PrepareReadIndex(indexPath string) (string, func(), error) {
 		return "", nil, fmt.Errorf("create temp index dir: %w", err)
 	}
 	if err := copyDir(indexPath, tmpDir); err != nil {
-		_ = os.RemoveAll(tmpDir)
+		removeTempIndex(tmpDir)
 		return "", nil, fmt.Errorf("copy index for read: %w", err)
 	}
-	return tmpDir, func() { _ = os.RemoveAll(tmpDir) }, nil
+	return tmpDir, func() { removeTempIndex(tmpDir) }, nil
+}
+
+// removeTempIndex deletes a temporary index copy, warning on stderr if it fails.
+// The warning shows only the directory base name and the underlying cause.
+func removeTempIndex(dir string) {
+	err := os.RemoveAll(dir)
+	if err == nil {
+		return
+	}
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) {
+		err = pathErr.Err
+	}
+	fmt.Fprintf(os.Stderr, "Warning: remove temporary index copy %s: %v\n", filepath.Base(dir), err)
 }
 
 // copyDir recursively copies src into dst, preserving file permissions.
@@ -49,20 +65,19 @@ func copyDir(src, dst string) error {
 }
 
 // copyFile copies a single file from src to dst with the given permissions.
-func copyFile(src, dst string, perm os.FileMode) error {
+func copyFile(src, dst string, perm os.FileMode) (err error) {
 	in, err := os.Open(src)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = in.Close() }() //nolint:errcheck // read-only, best-effort close
+	defer closeInto(&err, in)
 
 	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, perm)
 	if err != nil {
 		return err
 	}
 	if _, err := io.Copy(out, in); err != nil {
-		_ = out.Close() //nolint:errcheck // already returning a copy error
-		return err
+		return errors.Join(err, out.Close())
 	}
 	return out.Close()
 }

@@ -17,9 +17,19 @@ func CreatePromptLoader(dir string) *PromptLoader {
 	return &PromptLoader{dir: dir}
 }
 
+// maxPromptFileSize is the largest prompt template Load will read, in bytes.
+const maxPromptFileSize = 1 << 20 // 1 MB
+
 // Load reads a prompt template by name (without .md extension).
 func (p *PromptLoader) Load(name string) (string, error) {
 	path := filepath.Join(p.dir, name+".md")
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", fmt.Errorf("read prompt %s: %w", name, err)
+	}
+	if info.Size() > maxPromptFileSize {
+		return "", fmt.Errorf("prompt %s too large: %d bytes (max %d)", name, info.Size(), maxPromptFileSize)
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", fmt.Errorf("read prompt %s: %w", name, err)

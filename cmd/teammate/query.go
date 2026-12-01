@@ -61,15 +61,19 @@ type queryOptions struct {
 
 // runQuery executes a single query or agent run and prints the answer.
 func runQuery(cmd *cobra.Command, opts queryOptions) error {
+	timer := newStartupTimer()
+
 	cfg, err := loadConfig()
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
+	timer.mark("config")
 
 	hist, histPath, err := loadSession(opts.root, opts.session, opts.refresh)
 	if err != nil {
 		return err
 	}
+	timer.mark("session")
 
 	idx, cleanup, err := loadSearchIndexer(opts.root)
 	if err != nil {
@@ -77,10 +81,12 @@ func runQuery(cmd *cobra.Command, opts queryOptions) error {
 	}
 	defer cleanup()
 	defer index.CloseIndex(idx)
+	timer.mark("open index")
 
 	if err := idx.Load(); err != nil {
 		return fmt.Errorf("load index (run 'teammate index' first): %w", err)
 	}
+	timer.mark("load index")
 
 	r, err := router.CreateRouter(cfg, idx, idx.StackPath())
 	if err != nil {
@@ -97,12 +103,14 @@ func runQuery(cmd *cobra.Command, opts queryOptions) error {
 		return fmt.Errorf("resolve project root: %w", err)
 	}
 	r.SetProjectRoot(absRoot)
+	timer.mark("router")
 
 	fmt.Fprintln(os.Stderr, "Response:")
 	result, err := routeQuery(cmd, r, opts.question, opts.prompt, opts.useAgent)
 	if err != nil {
 		return fmt.Errorf("query failed: %w", err)
 	}
+	timer.mark("answer")
 
 	if err := printQueryResult(os.Stdout, opts.useAgent, result.Response); err != nil {
 		return fmt.Errorf("print answer: %w", err)

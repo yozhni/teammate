@@ -47,9 +47,13 @@ linters:
           - gocognit
           - gocyclo
           - nestif
+      - path: _test\.go
+        linters:
+          - errcheck
+        text: "Error return value of `c\\.Close` is not checked"
       - linters:
           - errcheck
-        text: "Error return value of `(os\\.Remove|os\\.RemoveAll|os\\.Chdir|resp\\.Body\\.Close|rows\\.Close|cmd\\.Process\\.Signal|c\\.Close|idx\\.Close)` is not checked"
+        text: "Error return value of `(os\\.Remove|os\\.RemoveAll|os\\.Chdir|rows\\.Close|cmd\\.Process\\.Signal|idx\\.Close)` is not checked"
 
 formatters:
   enable:

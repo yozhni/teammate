@@ -90,7 +90,7 @@ func (ce *ChunkEmbedder) recoverIndex() {
 		return
 	}
 	if err := r.Recover(); err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: bm25 recovery failed: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Warning: bm25 index recovery: %v\n", err)
 	}
 }
 

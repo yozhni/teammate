@@ -39,6 +39,7 @@ type Router struct {
 	history         []types.Message
 	debug           io.Writer
 	projectRoot     string
+	agentClient     llm.LLMClient
 }
 
 // CreateRouter creates a Router from config and a Searcher. stackPath is the
@@ -52,8 +53,13 @@ func CreateRouter(cfg *config.Config, searcher index.Searcher, stackPath string)
 	loader := llm.CreatePromptLoader(cfg.LLM.PromptDir)
 	builder := index.CreateContextBuilder(searcher)
 	builder.SetStackPath(stackPath)
+	agentClient, err := createAgentClient(cfg)
+	if err != nil {
+		return nil, err
+	}
 	return &Router{
 		client:          client,
+		agentClient:     agentClient,
 		loader:          loader,
 		builder:         builder,
 		model:           cfg.LLM.ChatModel,
@@ -94,15 +100,39 @@ func (r *Router) SetHistory(history []types.Message) {
 	r.history = history
 }
 
-// SetDebug makes the agent write a per-step trace to w. Pass nil to disable.
-func (r *Router) SetDebug(w io.Writer) {
-	r.debug = w
+// agentChatConfig returns a copy of cfg that uses the agent model. It returns
+// cfg unchanged when no separate agent model is set.
+func agentChatConfig(cfg *config.Config) *config.Config {
+	if cfg.LLM.AgentModel == "" || cfg.LLM.AgentModel == cfg.LLM.ChatModel {
+		return cfg
+	}
+	agentCfg := *cfg
+	agentCfg.LLM.ChatModel = cfg.LLM.AgentModel
+	return &agentCfg
 }
 
-// SetProjectRoot sets the absolute project directory the agent's tools resolve
-// paths against.
+// createAgentClient builds the chat client used for agent runs. It returns nil
+// when the agent uses the same model as single-turn queries.
+func createAgentClient(cfg *config.Config) (llm.LLMClient, error) {
+	agentCfg := agentChatConfig(cfg)
+	if agentCfg == cfg {
+		return nil, nil
+	}
+	client, err := llm.CreateChatClient(agentCfg, memory.NumCtxForConfig(agentCfg))
+	if err != nil {
+		return nil, fmt.Errorf("create agent chat client: %w", err)
+	}
+	return client, nil
+}
+
+// SetProjectRoot sets the absolute project directory the agent's tools work in.
 func (r *Router) SetProjectRoot(root string) {
 	r.projectRoot = root
+}
+
+// SetDebug writes a per-step agent trace to w for RouteAgent. Pass nil to turn it off.
+func (r *Router) SetDebug(w io.Writer) {
+	r.debug = w
 }
 
 // withHistory inserts prior turns between the system message and the final
@@ -176,11 +206,15 @@ func (r *Router) RouteStream(ctx context.Context, query string, promptName strin
 
 // RouteAgent runs the multi-step agent to answer a query.
 func (r *Router) RouteAgent(ctx context.Context, query string) (*RouteResult, error) {
-	a := agent.CreateAgent(r.client, r.builder.Searcher(), r.maxFileSize, r.agentBudget)
+	client := r.client
+	if r.agentClient != nil {
+		client = r.agentClient
+	}
+	a := agent.CreateAgent(client, r.builder.Searcher(), r.maxFileSize, r.agentBudget)
 	a.SetMaxOutputTokens(r.maxOutputTokens)
+	a.SetDebug(r.debug)
 	a.SetProjectRoot(r.projectRoot)
 	a.SetStack(r.builder.StackSummary())
-	a.SetDebug(r.debug)
 	answer, err := a.Run(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("agent run: %w", err)
