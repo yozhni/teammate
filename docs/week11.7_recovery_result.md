@@ -86,3 +86,20 @@ number was environmental, not a regression.
 
 No `internal/agent`, `tester.md`, `vscode`, `.github`, or `AGENTS.md` changes are
 part of this branch; `git diff origin/main` for those paths is empty.
+
+## 7. CI matrix finding
+
+The first PR run passed the default job but failed `test (ollama_sdk)`:
+`idle_reader_test.go` and `closeinto_test.go` referenced `idleTimeoutReader`
+and `ollamaClient`, which exist only under `//go:build !ollama_sdk`. This is a
+real portability gap the local non-SDK run could not see.
+
+Fixed in `95934be`:
+
+- added `//go:build !ollama_sdk` to `internal/llm/idle_reader_test.go`;
+- moved `TestOllama_CloseErrorReported` into the tagged
+  `internal/llm/closeinto_ollama_test.go`, keeping the common `closeInto` and
+  OpenAI-compatible tests available in both builds.
+
+`go list -tags ollama_sdk` confirms the custom-only files are excluded. The
+second PR run passed both `test` (49 s) and `test (ollama_sdk)` (1 m 28 s).
