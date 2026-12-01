@@ -23,6 +23,9 @@ import (
 //go:embed config.yaml
 var defaultConfig []byte
 
+// maxConfigFileSize is the largest config file Load will read, in bytes.
+const maxConfigFileSize = 1 << 20 // 1 MB
+
 // Config is the top-level configuration.
 type Config struct {
 	LLM      LLMConfig      `yaml:"llm"`
@@ -165,6 +168,10 @@ type LLMConfig struct {
 	// ChatModel is the Ollama chat model name.
 	// Default: "qwen2.5-coder:7b"
 	ChatModel string `yaml:"chat_model"`
+
+	// AgentModel is the chat model used by the multi-step agent (query --agent).
+	// Empty uses ChatModel. Default: "qwen2.5:3b" (faster on 8GB machines).
+	AgentModel string `yaml:"agent_model"`
 
 	// OllamaURL is the base URL for the Ollama API.
 	// Default: "http://localhost:11434"
@@ -311,16 +318,27 @@ func Load(path string) (*Config, error) {
 		return cfg, nil
 	}
 
+	info, err := os.Stat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return cfg, nil
+		}
+		return nil, fmt.Errorf("read config %s: %w", filepath.Base(path), err)
+	}
+	if info.Size() > maxConfigFileSize {
+		return nil, fmt.Errorf("config %s too large: %d bytes (max %d)", filepath.Base(path), info.Size(), maxConfigFileSize)
+	}
+
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return cfg, nil
 		}
-		return nil, fmt.Errorf("read config %s: %w", path, err)
+		return nil, fmt.Errorf("read config %s: %w", filepath.Base(path), err)
 	}
 
 	if err := yaml.Unmarshal(data, cfg); err != nil {
-		return nil, fmt.Errorf("parse config %s: %w", path, err)
+		return nil, fmt.Errorf("parse config %s: %w", filepath.Base(path), err)
 	}
 
 	return cfg, nil

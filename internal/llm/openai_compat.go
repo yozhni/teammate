@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -87,7 +88,7 @@ type oaChatResponse struct {
 }
 
 // Chat sends a non-streaming chat completion request.
-func (c *openAICompatClient) Chat(ctx context.Context, messages []types.Message, opts *ChatOptions) (*ChatResponse, error) {
+func (c *openAICompatClient) Chat(ctx context.Context, messages []types.Message, opts *ChatOptions) (_ *ChatResponse, err error) {
 	body, err := json.Marshal(c.chatRequest(messages, opts, false))
 	if err != nil {
 		return nil, fmt.Errorf("marshal request: %w", err)
@@ -101,7 +102,7 @@ func (c *openAICompatClient) Chat(ctx context.Context, messages []types.Message,
 	if err != nil {
 		return nil, fmt.Errorf("connect to %s: %w", c.baseURL, err)
 	}
-	defer func() { _ = resp.Body.Close() }() //nolint:errcheck // best-effort close
+	defer closeInto(&err, resp.Body)
 
 	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 50<<20))
 	if err != nil {
@@ -132,7 +133,7 @@ func (c *openAICompatClient) Chat(ctx context.Context, messages []types.Message,
 }
 
 // ChatStream streams a chat completion via server-sent events.
-func (c *openAICompatClient) ChatStream(ctx context.Context, messages []types.Message, opts *ChatOptions, onChunk func(ChatResponse) bool) error {
+func (c *openAICompatClient) ChatStream(ctx context.Context, messages []types.Message, opts *ChatOptions, onChunk func(ChatResponse) bool) (err error) {
 	body, err := json.Marshal(c.chatRequest(messages, opts, true))
 	if err != nil {
 		return fmt.Errorf("marshal request: %w", err)
@@ -148,11 +149,14 @@ func (c *openAICompatClient) ChatStream(ctx context.Context, messages []types.Me
 	if err != nil {
 		return fmt.Errorf("connect to %s: %w", c.baseURL, err)
 	}
-	defer func() { _ = resp.Body.Close() }() //nolint:errcheck // best-effort close
+	defer closeInto(&err, resp.Body)
 
 	if resp.StatusCode != http.StatusOK {
-		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20)) //nolint:errcheck // error body is best-effort
-		return fmt.Errorf("llm api error (status %d): %s", resp.StatusCode, truncateBody(respBody))
+		respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		return errors.Join(
+			fmt.Errorf("llm api error (status %d): %s", resp.StatusCode, truncateBody(respBody)),
+			readErr,
+		)
 	}
 
 	scanner := bufio.NewScanner(resp.Body)
@@ -238,7 +242,7 @@ type oaEmbedResponse struct {
 }
 
 // Embed returns embeddings for the given texts via the OpenAI embeddings API.
-func (c *openAICompatClient) Embed(ctx context.Context, texts []string) ([][]float32, error) {
+func (c *openAICompatClient) Embed(ctx context.Context, texts []string) (_ [][]float32, err error) {
 	if len(texts) == 0 {
 		return nil, nil
 	}
@@ -256,7 +260,7 @@ func (c *openAICompatClient) Embed(ctx context.Context, texts []string) ([][]flo
 	if err != nil {
 		return nil, fmt.Errorf("connect to %s: %w", c.baseURL, err)
 	}
-	defer func() { _ = resp.Body.Close() }() //nolint:errcheck // best-effort close
+	defer closeInto(&err, resp.Body)
 
 	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 100<<20))
 	if err != nil {

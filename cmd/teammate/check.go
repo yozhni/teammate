@@ -100,6 +100,7 @@ type llmCallerAdapter struct {
 	client llm.LLMClient
 }
 
+// Chat sends messages through the client and returns only the reply text.
 func (a *llmCallerAdapter) Chat(ctx context.Context, messages []types.Message) (string, error) {
 	resp, err := a.client.Chat(ctx, messages, nil)
 	if err != nil {

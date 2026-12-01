@@ -40,11 +40,11 @@ func AcquireWriterLock(indexPath string) (*WriterLock, error) {
 	}
 
 	if err := lockFile(f, false); err != nil {
-		_ = f.Close() //nolint:errcheck // best-effort close on the failure path
+		lockErr := ErrIndexLocked
 		if holder := readLockHolder(lockPath); holder != "" {
-			return nil, fmt.Errorf("%w (held by PID %s)", ErrIndexLocked, holder)
+			lockErr = fmt.Errorf("%w (held by PID %s)", ErrIndexLocked, holder)
 		}
-		return nil, ErrIndexLocked
+		return nil, errors.Join(lockErr, f.Close())
 	}
 
 	// Record our PID for diagnostics; failure is non-fatal.
@@ -76,15 +76,20 @@ func IsIndexLocked(indexPath string) bool {
 	if err != nil {
 		return false // no lock file yet -> not locked
 	}
-	defer func() { _ = f.Close() }() //nolint:errcheck // best-effort close after probing
+	locked, err := probeLock(f)
+	if err != nil {
+		return true // release could not be confirmed -> treat as locked
+	}
+	return locked
+}
 
+// probeLock tries to take the lock on f, releases it, and closes f. It reports
+// whether another holder owns the lock, and returns any unlock or close error.
+func probeLock(f *os.File) (bool, error) {
 	if err := lockFile(f, false); err != nil {
-		return true // could not acquire -> someone holds it
+		return true, f.Close()
 	}
-	if err := unlockFile(f); err != nil {
-		return false
-	}
-	return false
+	return false, errors.Join(unlockFile(f), f.Close())
 }
 
 // LockHolderPID returns the PID recorded in the lock file, or "" if unknown.

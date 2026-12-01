@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -74,7 +75,8 @@ type chatResponse struct {
 	Error        string        `json:"error,omitempty"`
 }
 
-func (c *ollamaClient) Chat(ctx context.Context, messages []types.Message, opts *ChatOptions) (*ChatResponse, error) {
+// Chat sends messages to the model and returns the complete response.
+func (c *ollamaClient) Chat(ctx context.Context, messages []types.Message, opts *ChatOptions) (_ *ChatResponse, err error) {
 	reqBody := chatRequest{
 		Model:     c.model,
 		Messages:  messages,
@@ -97,7 +99,7 @@ func (c *ollamaClient) Chat(ctx context.Context, messages []types.Message, opts 
 	if err != nil {
 		return nil, fmt.Errorf("connect to ollama: %w (is Ollama running?)", err)
 	}
-	defer resp.Body.Close()
+	defer closeInto(&err, resp.Body)
 
 	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 50<<20))
 	if err != nil {
@@ -128,7 +130,8 @@ func (c *ollamaClient) Chat(ctx context.Context, messages []types.Message, opts 
 	}, nil
 }
 
-func (c *ollamaClient) ChatStream(ctx context.Context, messages []types.Message, opts *ChatOptions, onChunk func(ChatResponse) bool) error {
+// ChatStream sends messages and calls onChunk for each streamed response chunk.
+func (c *ollamaClient) ChatStream(ctx context.Context, messages []types.Message, opts *ChatOptions, onChunk func(ChatResponse) bool) (err error) {
 	reqBody := chatRequest{
 		Model:     c.model,
 		Messages:  messages,
@@ -151,7 +154,7 @@ func (c *ollamaClient) ChatStream(ctx context.Context, messages []types.Message,
 	if err != nil {
 		return fmt.Errorf("connect to ollama: %w (is Ollama running?)", err)
 	}
-	defer resp.Body.Close()
+	defer closeInto(&err, resp.Body)
 
 	if err := checkStatusError(resp); err != nil {
 		return err
@@ -228,6 +231,7 @@ type idleTimeoutReader struct {
 	timeout time.Duration
 	timer   *time.Timer
 	once    sync.Once
+	mu      sync.Mutex
 	err     error
 }
 
@@ -242,23 +246,38 @@ func newIdleTimeoutReader(r io.Reader, timeout time.Duration) *idleTimeoutReader
 // error and unblocks a pending Read by closing the underlying body.
 func (t *idleTimeoutReader) stall() {
 	t.once.Do(func() {
-		t.err = fmt.Errorf("no response from ollama within %s (connection stalled)", t.timeout)
+		stallErr := fmt.Errorf("no response from ollama within %s (connection stalled)", t.timeout)
+		t.setErr(stallErr)
 		if c, ok := t.r.(io.Closer); ok {
-			_ = c.Close()
+			t.setErr(errors.Join(stallErr, c.Close()))
 		}
 	})
+}
+
+// setErr records the stream error. It is safe to call from the timer goroutine.
+func (t *idleTimeoutReader) setErr(err error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.err = err
+}
+
+// failure returns the recorded stream error, or nil if the stream has not stalled.
+func (t *idleTimeoutReader) failure() error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.err
 }
 
 // Read returns the underlying bytes, refreshing the idle timer on progress and
 // aborting once the idle window has elapsed.
 func (t *idleTimeoutReader) Read(p []byte) (int, error) {
-	if t.err != nil {
-		return 0, t.err
+	if err := t.failure(); err != nil {
+		return 0, err
 	}
 	t.timer.Reset(t.timeout)
 	n, err := t.r.Read(p)
-	if t.err != nil {
-		return n, t.err
+	if err := t.failure(); err != nil {
+		return n, err
 	}
 	if n > 0 {
 		t.timer.Reset(t.timeout)
@@ -272,8 +291,8 @@ func (t *idleTimeoutReader) stop() { t.timer.Stop() }
 // wrapErr surfaces the stall error over the raw scanner error from the closed
 // connection, so callers see why the stream ended instead of a low-level net error.
 func (t *idleTimeoutReader) wrapErr(err error) error {
-	if t.err != nil {
-		return t.err
+	if stallErr := t.failure(); stallErr != nil {
+		return stallErr
 	}
 	return err
 }
@@ -306,7 +325,8 @@ type generateResponse struct {
 	Error        string `json:"error,omitempty"`
 }
 
-func (c *ollamaClient) Generate(ctx context.Context, prompt string, opts *GenerateOptions) (*GenerateResponse, error) {
+// Generate returns a completion for prompt without chat history.
+func (c *ollamaClient) Generate(ctx context.Context, prompt string, opts *GenerateOptions) (_ *GenerateResponse, err error) {
 	reqBody := generateRequest{
 		Model:     c.model,
 		Prompt:    prompt,
@@ -333,7 +353,7 @@ func (c *ollamaClient) Generate(ctx context.Context, prompt string, opts *Genera
 	if err != nil {
 		return nil, fmt.Errorf("connect to ollama: %w (is Ollama running?)", err)
 	}
-	defer resp.Body.Close()
+	defer closeInto(&err, resp.Body)
 
 	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 50<<20))
 	if err != nil {
@@ -373,7 +393,8 @@ type embedResponse struct {
 	Error      string      `json:"error,omitempty"`
 }
 
-func (c *ollamaClient) Embed(ctx context.Context, texts []string) ([][]float32, error) {
+// Embed returns one embedding vector per input text.
+func (c *ollamaClient) Embed(ctx context.Context, texts []string) (_ [][]float32, err error) {
 	if len(texts) == 0 {
 		return nil, nil
 	}
@@ -397,7 +418,7 @@ func (c *ollamaClient) Embed(ctx context.Context, texts []string) ([][]float32, 
 	if err != nil {
 		return nil, fmt.Errorf("connect to ollama: %w (is Ollama running?)", err)
 	}
-	defer resp.Body.Close()
+	defer closeInto(&err, resp.Body)
 
 	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 10<<20))
 	if err != nil {
@@ -443,7 +464,8 @@ type progressResponse struct {
 	Error     string `json:"error,omitempty"`
 }
 
-func (c *ollamaClient) Pull(ctx context.Context, model string) error {
+// Pull downloads the named model to the Ollama server.
+func (c *ollamaClient) Pull(ctx context.Context, model string) (err error) {
 	reqBody := pullRequest{Model: model}
 	body, err := json.Marshal(reqBody)
 	if err != nil {
@@ -460,7 +482,7 @@ func (c *ollamaClient) Pull(ctx context.Context, model string) error {
 	if err != nil {
 		return fmt.Errorf("connect to ollama: %w (is Ollama running?)", err)
 	}
-	defer resp.Body.Close()
+	defer closeInto(&err, resp.Body)
 
 	if err := checkStatusError(resp); err != nil {
 		return err
@@ -493,7 +515,8 @@ type modelInfo struct {
 	ModifiedAt string `json:"modified_at"`
 }
 
-func (c *ollamaClient) List(ctx context.Context) ([]ModelInfo, error) {
+// List returns the models available on the Ollama server.
+func (c *ollamaClient) List(ctx context.Context) (_ []ModelInfo, err error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", c.baseURL+"/api/tags", nil)
 	if err != nil {
 		return nil, fmt.Errorf("create request: %w", err)
@@ -503,7 +526,7 @@ func (c *ollamaClient) List(ctx context.Context) ([]ModelInfo, error) {
 	if err != nil {
 		return nil, fmt.Errorf("connect to ollama: %w (is Ollama running?)", err)
 	}
-	defer resp.Body.Close()
+	defer closeInto(&err, resp.Body)
 
 	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 10<<20))
 	if err != nil {
@@ -555,7 +578,8 @@ type modelDetails struct {
 	QuantizationLevel string `json:"quantization_level"`
 }
 
-func (c *ollamaClient) Show(ctx context.Context, model string) (*ModelInfo, error) {
+// Show returns metadata for the named model.
+func (c *ollamaClient) Show(ctx context.Context, model string) (_ *ModelInfo, err error) {
 	reqBody := showRequest{Model: model}
 	body, err := json.Marshal(reqBody)
 	if err != nil {
@@ -572,7 +596,7 @@ func (c *ollamaClient) Show(ctx context.Context, model string) (*ModelInfo, erro
 	if err != nil {
 		return nil, fmt.Errorf("connect to ollama: %w (is Ollama running?)", err)
 	}
-	defer resp.Body.Close()
+	defer closeInto(&err, resp.Body)
 
 	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 10<<20))
 	if err != nil {
@@ -603,7 +627,8 @@ type deleteRequest struct {
 	Model string `json:"model"`
 }
 
-func (c *ollamaClient) Delete(ctx context.Context, model string) error {
+// Delete removes the named model from the Ollama server.
+func (c *ollamaClient) Delete(ctx context.Context, model string) (err error) {
 	reqBody := deleteRequest{Model: model}
 	body, err := json.Marshal(reqBody)
 	if err != nil {
@@ -620,7 +645,7 @@ func (c *ollamaClient) Delete(ctx context.Context, model string) error {
 	if err != nil {
 		return fmt.Errorf("connect to ollama: %w (is Ollama running?)", err)
 	}
-	defer resp.Body.Close()
+	defer closeInto(&err, resp.Body)
 
 	return checkStatusError(resp)
 }

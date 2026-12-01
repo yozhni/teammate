@@ -52,6 +52,11 @@ llm:
   # For machines with <8GB RAM, use: "qwen2.5-coder:1.5b"
   chat_model: "qwen2.5-coder:7b"
 
+  # Chat model for the multi-step agent (query --agent). Smaller models answer
+  # much faster on 8GB machines. Empty = use chat_model.
+  # Default: "qwen2.5:3b"
+  agent_model: "qwen2.5:3b"
+
   # Ollama API base URL.
   # Default: "http://localhost:11434"
   #

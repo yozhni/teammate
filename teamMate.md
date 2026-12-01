@@ -16,6 +16,13 @@ TeamMate is an open-source, local-first code companion that understands your pro
 - Cross-platform (macOS, Linux, Windows)
 - Internet blocking mode for air-gapped environments
 
+**Current focus (December 2026):** C1–C18 are delivered and merged into `main`
+(`1bd5e86`), and the Week 12 VS Code extension is delivered on `main`
+(`72054d1`). The Week 11.7 hardening (size caps, joined close errors, startup
+trace, agent model) is recovered on branch `week11.7-hardening`. Phase 6 Day 6
+(webview/polish) is next. C14 was tried and rejected.
+See [Agent Hardening Track](#agent-hardening-track-c1c17).
+
 ---
 
 ## Repository
@@ -25,7 +32,7 @@ TeamMate is an open-source, local-first code companion that understands your pro
 - **Language:** Go 1.26
 - **Key dependency:** gotreesitter v0.20.5 (205 embedded grammars)
 
-## Current Status (August 15, 2026)
+## Current Status (November 24, 2026)
 
 | Phase | Status | Notes |
 |-------|--------|-------|
@@ -37,11 +44,108 @@ TeamMate is an open-source, local-first code companion that understands your pro
 | Phase 3.5: Eval Suite | ✅ Complete | 9 test functions, shared indexers, minSimilarity threshold, verified assertions |
 | Phase 3.6: MCP Server Core | ✅ Complete | HTTP transport, session management, MCP protocol compatibility, 25 eval queries |
 | Phase 4: Docs Collection | ✅ Complete | 7 collectors, `collect_docs: true`, doc chunks indexed alongside code |
-| Phase 5: LLM | 🟡 Weeks 8-9 + 11.6 done | Router, ContextBuilder, `teammate query`, agent, staleness detection, eval suite, flexible LLM providers (local Ollama / hosted OpenAI-compatible) |
-| Phase 6: VS Code | 🔲 Not started | |
+| Phase 5: LLM | ✅ Weeks 8–11 delivered; 11.7 recovered (`week11.7-hardening`) | Router, ContextBuilder, `teammate query`, agent, staleness detection, eval suite, sessions, tokenizer, fallback, flexible providers (local Ollama / hosted OpenAI-compatible) |
+| Agent hardening (C1–C18) | ✅ C18 delivered and merged | C1–C17 delivered, re-measured 56/60; C18 `find_definition` measured 60/60 vs 54/60 and q4 6/6 vs 2/6 on a fresh baseline; see [Agent Hardening Track](#agent-hardening-track-c1c17) |
+| Phase 6: VS Code | ✅ Week 12 delivered; Day 6 next | Extension core: MCP stdio + CLI chat, CodeLens, hover, index diagnostics |
 | Phase 7: Multi-Project | 🔲 Not started | |
 | Phase 8: MCP Server Polish | 🔲 Not started | Comprehensive error handling, auth layer (API key) |
 | Phase 9: Test Coverage | 🔲 Not started | `docs` 40.8% → 60%+, `graph` 54.4% → 70%+ (last phase) |
+
+## Document Map
+
+`teamMate.md` is the single source of truth for plan, status and decisions. Other
+documents support it; they are not parallel plans.
+
+| Document | Role |
+|---|---|
+| `teamMate.md` (this file) | Plan, current status, decisions, roadmap, change index |
+| `tester.md` | Delivery protocol every change follows: measurement, 30-run batches, noise band, report, benchmarks |
+| `AGENTS.md` | Rules for agents working in this repo (code, git, install, workflow) |
+| `README.md` | User-facing install and usage guide |
+| `BENCHMARK.md` | Running result log of parser benchmarks; one dated entry per run, never rewritten |
+| `docs/agent-change-log.md` | Detailed chronological evidence for C1–C17: batches, audits, decisions |
+| `docs/C*_change_result.md` | Per-change reports for the last three delivered commits (`tester.md` §8) |
+| `docs/archive/` | Reports for earlier delivered changes (C1–C8) and retired background docs: Week 0 spike timings, the superseded measurement protocol, the C2–C16 ownership review |
+| `docs/C3_prototype_result.md`, `docs/measurement-repair-result.md`, `docs/post-C17_remeasure_result.md`, `docs/C14_change_result.md` | Supporting evidence for specific investigations and the rejected C14 change |
+| `configs/prompts/*.md` | Runtime prompt templates, not documentation |
+
+## Agent Hardening Track (C1–C17)
+
+Between 2026-11-17 and 2026-11-22 the agent pipeline was hardened one change at a
+time under `tester.md`. Each accepted change ran as two 30-run batches (10 fixed
+questions × 3 runs) on `qwen2.5:3b` via Ollama on an M1 (Q4_K_M, 100 % GPU),
+corpus `$T/project2`. A change is accepted only when it removes a failure class
+or adds a correctness/robustness guard without moving `answer-correct` outside
+the ±3–4 run noise band.
+
+### Delivered
+
+| ID | Change | Commit | Measured result |
+|---|---|---|---|
+| C1 | Print the agent answer (`printQueryResult`) | `7a37ee8` | Blank answer fixed; isolated 30-run check 17/30 strict, 0 empty |
+| C2 | Debug trace (`TEAMMATE_DEBUG=1`) | `3845265` | Diagnostic only; used for every later audit, no answer effect |
+| C3 | Tool timing in the trace | `45d56f4` | Attribution only: tools 0.32 % of wall time, steps 98.4 % |
+| C4 | Balanced-JSON tool-call parser | `e8d731f` | Panics 3 → 0, dropped calls 7 → 0, `parse args` errors 19 → 0 (batch predates the corpus repair; parser metrics are the durable evidence) |
+| C6 | A tool call wins over `<answer>` in the same reply | `fe21fdd` | 52/60 = baseline; kept as a correctness rule, branch correct 3/3 when fired |
+| C8 | Project root for the path tools | `fe21fdd` | 57/60 vs 52/60; absolute-path rejections 6 → 0, steps 2.58 → 2.40 |
+| C12 | No unparsed call escapes as the answer | `2315cb8` | 58/60 vs 57/60; guard fired 0×, proof is the exact replay + scripted loop |
+| C15 | Invented paths: near-match hint, stop after 3 failed reads | `7ae1a5d` | 55/60 vs 58/60 (p = 0.44, noise); did not fire in the batch; fixture proves loop → bounded error |
+| C17 | Reject unknown tool arguments | `3596c9f` | 58/60 vs 55/60 (p = 0.44); 0 unknown args in the batch; fixture proves rejection → corrected call |
+| Re-measure | No code change, delivered tree | `3596c9f` | 56/60, 56/60 clean, 2 wrong, 2 errors; q4 3/6; inside the C17 band (p = 0.68) |
+
+### Not delivered, diagnostic, or conditional
+
+| ID | Change | Decision |
+|---|---|---|
+| C5 | Reminder for prose replies without a call | Dropped: would retry 24/60 runs, 22 of them already correct |
+| C7 | Empty reply after retries → error | Kept in the tree; no EMPTY verdicts observed, not isolated |
+| C9 | `[startup]` timing lines | Kept as a diagnostic |
+| C10 | 3B default for the agent | Kept; made the tested setup the default, no behaviour delta |
+| C11 | Out-of-repo test configs (`$T/teammate.yaml`, `$T/teammate-3b.yaml`) | Test infrastructure, not product code |
+| C13 | Terminal prose fallback becomes an error | Dropped as written: 35 of 39 call-less endings were correct answers |
+| C14 | Wrong `Command` struct answer | **Rejected (2026-11-23):** the declaration boost ranks the benchmark wording correctly (top-1 `Command`), but no search query in the 60-run batch matched its trigger (`defines/defined` + symbol), so it fired 0 times. The agent searches `"Command"`, whose top-8 is documentation and is unchanged. 55/60 vs 56/60 and q4 2/6 vs 3/6 are noise. Report: `docs/C14_change_result.md` |
+| C16 | Reproduce `q5-r1` before fixing it | Dropped: never reproduced |
+| C18 | q4: agent had no way to ask the graph for a declaration | **Delivered 2026-11-25 as `1bd5e86`, merged to `main` 2026-12-01:** `find_definition` tool (graph exact-name + search fallback, shared MCP formatters) and one prompt rule. Fresh baseline 54/60, q4 2/6; candidate **60/60, q4 6/6**; tool fired **60/60**, gate 6/6 fired and 6/6 correct; 0 wrong vs 5, 0 errors vs 1 ENV. Run 1 (artifacts lost to a reset) agreed: 59/60 vs 54/60, q4 6/6 vs 3/6. Merged from `c18` (based on `a70db8a`) into `main`. Report: `docs/C18_change_result.md` |
+
+**Current result (re-measure of `3596c9f`, 2026-11-23):** **56/60
+answer-correct, 56/60 clean, 2 wrong, 2 errors**; q4 **3/6**, q1 5/6, every
+other question 6/6. The delta from the C17 batch's 58/60 is inside the ±3–4
+band (Fisher p = 0.68). Both errors are the C15 guard stopping on invented paths;
+both wrong answers are the C13 prose-acceptance class (8 call-less endings, 6
+correct, 2 wrong). Every post-C8 delta is still inside the noise band (C12
+p = 1.00, C15 p = 0.44, C17 p = 0.44), so the track's value is the removal of
+whole failure classes — blank answers, parser panics, absolute-path loops,
+raw-call leaks, unbounded invented-path retries — each proven by a replay or
+fixture when a batch did not exercise it. A q4-only 30-run follow-up gave
+**18/30** (21/36 cumulative, 58 %), so q4 is not a one-run artifact. Details:
+`docs/post-C17_remeasure_result.md`.
+
+**C14 — rejected, not delivered.** The declaration boost does rank the benchmark
+question correctly, but it never fired: no executed search query in the 60-run
+batch contained `defines`/`defined` or a backticked symbol. The agent's q4
+searches are `"Command"` (4), `"struct Command"`, `"Command struct definition"`
+and `"import cobra"`; none matches the trigger. With `"Command"` the top-8 is
+README and `site/content/user_guide.md`, and the declaration is below rank 20 —
+in both binaries. The batch therefore measured the baseline path:
+55/60 vs 56/60, q4 2/6 vs 3/6, all inside noise. The evidence points to query
+formulation (search the declaration form or use the symbol/graph route), not to
+the ranker. Details: `docs/C14_change_result.md`.
+
+**C18 — delivered as `1bd5e86` and merged to `main` on 2026-12-01.** Option A for the q4 class: the agent
+now has a `find_definition` tool that looks a symbol up by exact name in the
+code graph and returns `Command [type] command.go:50-260` as the first line,
+with a 5-result search fallback for symbols the graph does not model. One prompt
+rule routes definition questions to it, and the tool is listed first. On a
+fresh `a70db8a` baseline over the restored cobra corpus: **60/60 vs 54/60**, q4
+**6/6 vs 2/6**, 0 wrong vs 5, 0 errors vs 1 ENV, and the tool fired in **60/60**
+candidate runs (6/6 in the pre-registered gate). Mean wall time fell from
+29.4–33.2 s to 17.9–20.8 s. An earlier run before an environment reset gave
+59/60 vs 54/60 and q4 6/6 vs 3/6, same direction. Code is merged from branch
+`c18` (based on `a70db8a`) into `main`. Details:
+`docs/C18_change_result.md`.
+
+**Next:** Phase 6 Day 6 (webview + polish). The Week 12 core is delivered; the
+plan and decisions are in [Phase 6](#phase-6-vs-code-extension-weeks-12-13).
 
 ---
 
@@ -91,9 +195,10 @@ TeamMate is an open-source, local-first code companion that understands your pro
 ### LLM Inference
 | Component | Technology | Rationale |
 |-----------|------------|-----------|
-| Runtime | Ollama | Easy setup, local-first, wide model support |
-| Primary Model | qwen2.5-coder:7b | Fast, 8GB RAM, good for all tasks |
-| Fallback Model | qwen2.5-coder:1.5b | For machines with <8GB RAM |
+| Runtime | Ollama (llama.cpp runner) | Easy setup, local-first, 100 % GPU on Apple Silicon; hosted OpenAI-compatible providers also supported |
+| Chat Model | qwen2.5-coder:7b | Default `llm.chat_model` for single-turn queries |
+| Agent Model | qwen2.5:3b | Default `llm.agent_model`; faster multi-step loop on 8 GB M1 |
+| Fallback Model | qwen2.5-coder:1.5b | Opt-in `llm.fallback` for low-RAM machines |
 
 ### IDE Integration (Phase 4)
 | Component | Technology | Rationale |
@@ -207,6 +312,7 @@ teammate/
 
 **Week 0 Results:**
 - AST parsing: ✅ All files under 10ms (worst case: 61KB command.go at 11-13ms)
+- AST spike metrics: 8 KB file 3.9 ms, small file 80 µs, extract 8 ns, ~2.8 MB per parse — all under the <10 ms target
 - Heuristic chunker: ✅ Pattern matching on node type names works across all 205 gotreesitter grammars
 - Incremental parsing: ✅ Cache with mtime invalidation, 2x speedup on second pass
 - Test data: ✅ Cloned on-demand (cobra, gin), not committed to repo
@@ -906,6 +1012,33 @@ Each passes `make commit-check`.
 
 **Deliverable:** accurate token budgets, opt-in conversations and model fallback, and one context-assembly path shared by the router and MCP.
 
+#### Week 11.7: Hardening Follow-ups — partly done, open items recorded
+
+**Implemented in the working tree (not committed):**
+- Error handling: close errors are joined into returned errors (`errors.Join`); production code no longer silently discards close errors.
+- Race fix: `idleTimeoutReader`'s stall error is guarded by a mutex. `go test -race` is clean for the stall tests (50 runs).
+- Size caps: config 1 MB, prompt templates 1 MB, backup manifest 50 MB. Errors show base names only, never full paths.
+- Lint: `resp.Body.Close` is no longer excluded from errcheck; the `c.Close` exclusion is limited to `_test.go` files.
+
+**Real-data check (cobra, 19 Go files, 873 chunks, real Ollama):** all 13 CLI commands ran, and all 13 MCP tools returned results over stdio. Two issues found and recorded below.
+
+**Open items (found, not fixed yet):**
+- `serve` file tools (`read_file`, `list_files`, `get_structure`) resolve paths against the process working directory, not the `serve <path>` argument. Run from another directory, they read the wrong tree. Pre-existing.
+- ✅ Fixed (working tree, not committed): `query --agent` printed an empty answer. `runQuery` never printed `result.Response` on the agent path. Introduced in `0bc182c` (Aug 19); `cf358e1` printed it for all modes. Fix: `printQueryResult` in `cmd/teammate/query.go`, with a unit test. Verified on the cobra project via the CLI.
+- Agent answer quality: on the cobra project the agent sometimes says `Execute` is not in the index, although an earlier run found it in `command.go`. Not yet investigated.
+- Prompt templates load from `llm.prompt_dir` relative to the working directory, so `query` fails outside the repo root unless `prompt_dir` is overridden. Pre-existing.
+- CI does not run the race detector (planned: D5).
+- Ollama `ChatStream` ignores the `onChunk` return value; the OpenAI-compatible client honors it (planned: D6).
+
+**Committed separately:** the C1–C17 agent reliability track (see
+[Agent Hardening Track](#agent-hardening-track-c1c17)) is on `main` through
+`3596c9f`; it is not part of this uncommitted W1–W7 set. The "agent answer
+quality" item above was tracked as C14 and **rejected on 2026-11-23**: the
+declaration boost never fired because the agent searches `"Command"`, and that
+query returns documentation. q4 remains open; the evidence points to the
+agent's search query and tool routing, not the ranker
+(`docs/C14_change_result.md`).
+
 #### Week 11.5: LLM Latency — Warm Start & Prefill Bottleneck ✅ INVESTIGATION COMPLETE, PLAN APPROVED
 
 **Problem:** `teammate query`, agent, and MCP calls face cold-start timeouts (~30s) and concurrent-call failures on 8GB M1. Goal: reduce latency without degrading code answer quality. Model stays `qwen2.5-coder:7b`.
@@ -1115,11 +1248,139 @@ Goal: bound agent input so prefill stays in the "fine" range. Prefill scales lin
 
 **Goal:** VS Code extension with chat panel.
 
-#### Week 12: Extension Core
-- [ ] Create VS Code extension with chat panel
-- [ ] Add CodeLens integration ("Ask about this function")
-- [ ] Implement hover provider for context-aware docs
-- [ ] Add real-time diagnostics
+#### Week 12: Extension Core — delivered (2026-11-23 – 2026-12-01)
+
+**Scope decision.** The extension is a thin TypeScript client over the existing
+Go binary. Week 12 adds **no new HTTP API and no new LLM code path**: a
+persistent `teammate serve --transport stdio` child process provides the MCP
+tools, and chat runs `teammate query --agent` as a child process per message.
+Both entry points already ship in `3596c9f`.
+
+Why this shape:
+
+- stdio MCP is newline-delimited JSON-RPC, so the client is small and has no
+  port, CORS, or auth surface; the server is already tested over stdio;
+- hover and CodeLens need a warm index, which the persistent server provides;
+- chat needs the full agent (multi-step tools, session), which the CLI already
+  owns; duplicating the loop in TypeScript would drift from the Go tests;
+- a new `query` MCP tool or HTTP `/query` endpoint is a larger Go refactor and
+  is deferred until the extension proves the interaction.
+
+**Feasibility probe (2026-11-23, no code).** The delivered binary
+(`3596c9f`, sha `f7c0e95d…`) was driven over stdio with the planned framing:
+`initialize` returned protocol `2025-06-18`, `tools/list` returned 13 tools, and
+`find_definition("Command")` returned the graph node
+`Command [type] command.go:50-260` after the index loaded. Two facts for the
+implementation: stdout is newline-delimited JSON-RPC (no `Content-Length`), and
+SIGTERM exits 1 with `context canceled`, so expected shutdown must not be shown
+as an error. The tool's text also contains absolute paths, so the extension must
+relativize them for hover.
+
+**Components and files (new `vscode/` directory):**
+
+| Path | Responsibility |
+|---|---|
+| `vscode/package.json` | Manifest: activation, commands, configuration, views |
+| `vscode/tsconfig.json` | TypeScript build to `out/`; no bundler |
+| `src/extension.ts` | Activation, workspace lifecycle, status bar, output channel |
+| `src/mcp/client.ts` | Minimal MCP stdio client: `initialize`, `tools/list`, `tools/call`, request/response matching, timeouts |
+| `src/mcp/serverManager.ts` | Spawn/respawn/stop `teammate serve`, index-readiness wait, stderr capture |
+| `src/chat/panel.ts` | Webview panel (plain HTML/CSS in Week 12), history, input, cancel |
+| `src/chat/queryRunner.ts` | Spawn `teammate query --agent --session …`, stream stdout/stderr, kill on cancel |
+| `src/providers/codeLens.ts` | “Ask TeamMate” lens on functions/types |
+| `src/providers/hover.ts` | `find_definition` hover with relative path and snippet |
+| `src/diagnostics/indexStatus.ts` | Index freshness diagnostic + “Index now” action |
+| `src/util/symbols.ts` | Document-symbol lookup and symbol-under-cursor helper |
+
+**Tasks and acceptance:**
+
+1. **Spike (half day).** Handshake with `teammate serve --transport stdio`
+   against `$T/project2`, call `tools/list` and `find_definition`, and save the
+   transcript. Acceptance: `initialize` returns, `find_definition("Command")`
+   names `command.go`, process exits cleanly on `deactivate`.
+2. **Scaffold and lifecycle.** Activation only when a workspace folder exists;
+   binary resolved from `teammate.binaryPath` (default `teammate` on `PATH`);
+   one server per workspace; status bar shows starting/ready/index-missing;
+   server and children are killed on deactivate. Acceptance: no orphan
+   processes after reload; a second window starts its own server.
+3. **Chat panel.** Command `teammate.openChat`, webview with history, prompt
+   input, Send/Cancel, “insert selection” button. Runs
+   `teammate query --agent --config <path> --session teammate-vscode "<prompt>"`,
+   shows a progress indicator, streams stdout, and surfaces non-zero exits
+   verbatim. Acceptance: q2 `ParseFlags` returns `command.go`; cancel ends the
+   child within 1 s; a second message reuses the session.
+4. **CodeLens.** “Ask TeamMate” above functions and types from
+   `vscode.executeDocumentSymbolProvider`; command opens chat with
+   `Explain <symbol> in <relative path>:<line>`. Acceptance: lens appears on
+   Go/Python/JS/TS symbols and opens a prefilled prompt; no lens on locals.
+5. **Hover.** On symbol hover, call `find_definition`; render location and up to
+   20 lines in Markdown; fall back to the built-in hover on timeout. Cache per
+   document version. Acceptance: hover on `Command` shows `command.go:50`;
+   warm response < 300 ms; no request storm while moving the mouse.
+6. **Diagnostics.** On open/save/workspace change (debounced), check
+   `.teammate/index` presence and mtime vs the newest tracked source; publish
+   one `teammate-index` warning/error with an “Index now” code action.
+   Acceptance: fresh index produces no diagnostic; deleting the index produces
+   one warning; the action runs `teammate index` and clears it.
+   This is index health, **not** a semantic linter; no “real-time errors” claim.
+
+**Testing.** Pure modules (`mcp/client`, `queryRunner` argument builder,
+`symbols`) use Node's built-in `node --test` with a fake child process and
+recorded JSON-RPC frames; the VS Code glue gets one integration test via
+`@vscode/test-electron` (open a fixture workspace, activate, assert the server
+starts and one command is registered). Manual smoke on `$T/project2` for the
+five acceptance paths. `vsce package` is a Week 13 concern.
+
+**Dependencies (approval required before install).** `typescript`,
+`@types/vscode`, `@types/node`; `@vscode/test-electron` for the integration
+test. No runtime npm dependency: the MCP client and webview are plain
+TypeScript/HTML. `npm install` will not run until approved.
+
+**Risks:**
+
+| Risk | Mitigation |
+|---|---|
+| Index load is slow on large repos; hover waits | Status bar “indexing”, queue tool calls until ready, 2 s hover timeout |
+| Chat is slow (10–90 s) and non-streaming from the CLI | Progress state, Cancel kills the child, session keeps context; streaming is deferred |
+| `teammate` not on `PATH` | `teammate.binaryPath` setting, clear error with installation hint |
+| Windows process kill leaves children | Track PID and use `taskkill /T` on Windows; test on macOS first |
+| Webview CSP / asset loading | No remote assets; nonce-based CSP; plain HTML in Week 12 |
+| Agent q4-class wrong answers surface in chat | Show the answer as-is plus the tool trace toggle; do not hide failures |
+
+**Out of scope for Week 12:** React webview, syntax highlighting, copy/paste
+polish, configuration UI (Week 13); marketplace publishing; authentication;
+multi-root and remote workspaces.
+
+**Open questions for review:**
+
+1. Approve TypeScript plus the four dev dependencies, or use plain JavaScript
+   with JSDoc to avoid `npm install` entirely?
+2. Chat backend: per-message `teammate query --agent` as planned, or invest in a
+   `query` MCP tool so chat and tools share one process?
+3. Diagnostics: is index freshness the right Week 12 target, or should
+   “diagnostics” mean something else (e.g. stale references from `check`)?
+4. Binary distribution: require `teammate` on `PATH` for Week 12, or bundle a
+   platform-specific binary in the VSIX?
+
+**Decisions (2026-11-25):**
+
+1. **TypeScript + the four dev dependencies** (`typescript`, `@types/vscode`,
+   `@types/node`, `@vscode/test-electron`). `npm install` still needs the
+   operator's go-ahead before it runs.
+2. **Chat via per-message `teammate query --agent`**, tried for Week 12. The
+   `query` MCP tool stays deferred; revisit only if streaming or latency proves
+   it necessary, and then as its own measured Go change.
+3. **Index-freshness diagnostics** for Week 12, plus an on-demand `check`
+   command. No semantic-linter claim until `check` has a false-positive budget.
+4. **PATH + `teammate.binaryPath`** for Week 12 (recommended, pending
+   confirmation). Rationale: the only shipped install path is
+   `go install …@latest`, and there is no release pipeline, no signed binary,
+   and no per-platform artifact to bundle. A resolver checks, in order,
+   `teammate.binaryPath`, `PATH`, then `~/go/bin`, `/opt/homebrew/bin`,
+   `/usr/local/bin` (GUI apps on macOS do not inherit the shell PATH), and
+   fails with the install command. Bundling becomes the default only after a
+   GoReleaser + notarization pipeline exists; it is a distribution change, not
+   Week 12.
 
 **Deferred Go change — session history for the agent.** The chat panel passes
 `--session teammate-vscode`, and the CLI persists turns, but
@@ -1945,15 +2206,19 @@ github.com/yozhni/teammate/
 6. **Week 5:** ✅ Documentation Collection complete (7 collectors, `collect_docs: true`, dual test coverage, BM25 recovery, progress logging)
 7. **Week 6:** ✅ MCP Server Core complete (stdio transport, 14 tools, 3 resources, 3 prompts)
 8. **Week 7:** ✅ HTTP transport, session management, Cursor/Codex integration, eval suite (25 queries)
-9. **Week 8:** LLM Integration (query indexed codebase with natural language)
-10. **Week 9:** LLM Agent Logic (file references, verification, staleness detection)
-11. **Week 10:** Stack Detection + Prompt Enrichment (analyze modern market, extend indexed file extensions, fix collection gaps)
-12. **Week 11:** LLM Polish (MCP refactor, real tokenizer, conversation history, fallback model)
-12b. **Week 11.6:** Flexible LLM Providers (local Ollama + hosted OpenAI-compatible models)
-13. **Week 12-13:** VS Code Extension
-14. **Week 14:** Multi-Project Ecosystem + Release (incl. multi-repository workspace — Phase 7.1)
-15. **Week 15:** Phase 8 MCP Server Polish (error handling, auth layer)
-16. **Week 16:** Phase 9 Test Coverage (`docs` 40.8% → 60%+, `graph` 54.4% → 70%+)
+9. **Week 8:** ✅ LLM Integration (query indexed codebase with natural language)
+10. **Week 9:** ✅ LLM Agent Logic (file references, verification, staleness detection)
+11. **Week 10:** 🟡 Stack Detection + Prompt Enrichment (collectors and stack detection delivered; market analysis and non-relational DB support open)
+12. **Week 11:** ✅ LLM Polish (MCP refactor, code-aware tokenizer, conversation sessions, fallback model)
+12b. **Week 11.6:** ✅ Flexible LLM Providers (local Ollama + hosted OpenAI-compatible models)
+12c. **Week 11.7:** ✅ Hardening follow-ups recovered on `week11.7-hardening` (close errors, race fix, size caps, lint)
+12d. **Agent reliability (C1–C17):** ✅ delivered through `3596c9f` — see [Agent Hardening Track](#agent-hardening-track-c1c17)
+13. **Agent track close-out:** ✅ re-measured `3596c9f` twice (56/60) plus a q4-only 30-run batch (18/30; 21/36 cumulative). C14 was tried and **rejected** (the agent's `"Command"` query never triggers the boost). Agent track closed at 56/60.
+14. **Now — Week 12:** ✅ VS Code Extension core delivered on `main` (`72054d1`); Day 6 (webview + polish) next. Plan in [Phase 6](#phase-6-vs-code-extension-weeks-12-13).
+15. **Week 12-13:** VS Code Extension (Phase 6)
+16. **Week 14:** Multi-Project Ecosystem + Release (incl. multi-repository workspace — Phase 7.1)
+17. **Week 15:** Phase 8 MCP Server Polish (error handling, auth layer)
+18. **Week 16:** Phase 9 Test Coverage (`docs` 40.8% → 60%+, `graph` 54.4% → 70%+)
 
 ---
 
@@ -2013,5 +2278,5 @@ teammate serve --transport http --addr :8787
 
 ---
 
-*Last Updated: August 15, 2026*
+*Last Updated: November 22, 2026*
 *Author: TeamMate Team*

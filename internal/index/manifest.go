@@ -33,9 +33,22 @@ func WriteManifest(backupDir string, manifest *BackupManifest) error {
 	return os.WriteFile(path, data, 0644)
 }
 
+// maxManifestFileSize is the largest backup manifest ReadManifest will read, in bytes.
+const maxManifestFileSize = 50 * 1024 * 1024 // 50 MB
+
 // ReadManifest reads and parses the backup manifest from the given directory.
 func ReadManifest(backupDir string) (*BackupManifest, error) {
 	path := filepath.Join(backupDir, "manifest.json")
+	info, err := os.Stat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("read manifest: %w", err)
+	}
+	if info.Size() > maxManifestFileSize {
+		return nil, fmt.Errorf("manifest too large: %d bytes (max %d)", info.Size(), maxManifestFileSize)
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
