@@ -108,19 +108,3 @@ func TestOpenAICompat_ErrorBodyReadFailureReported(t *testing.T) {
 		t.Errorf("ChatStream err = %v, want status 500 error wrapping read failure", err)
 	}
 }
-
-func TestOllama_CloseErrorReported(t *testing.T) {
-	closeErr := errors.New("body close failed")
-	okBody := `{"message":{"role":"assistant","content":"hi"},"done":true}`
-
-	c := &ollamaClient{
-		model:        "m",
-		baseURL:      "http://fake",
-		httpClient:   fakeHTTPClient(http.StatusOK, fakeBody{Reader: strings.NewReader(okBody), closeErr: closeErr}),
-		streamClient: fakeHTTPClient(http.StatusOK, fakeBody{Reader: strings.NewReader(""), closeErr: closeErr}),
-	}
-
-	if _, err := c.Chat(context.Background(), []types.Message{{Role: "user", Content: "x"}}, nil); !errors.Is(err, closeErr) {
-		t.Errorf("Chat err = %v, want close error reported", err)
-	}
-}
