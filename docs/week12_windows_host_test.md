@@ -36,8 +36,11 @@ no shebang. The Node fake is deleted; one fixture remains.
 |---|---|
 | `vscode/test-fixtures/fake-teammate/main.go` | New Go MCP stdio fake: `initialize`, `notifications/initialized`, `tools/list`, `tools/call`; marker, call log, stdin-close exit |
 | `vscode/test-fixtures/fake-teammate/main_test.go` | 7 tests / 12 cases for the protocol, marker, log, invalid input and argv parsing |
+| `vscode/src/test/host/suite.ts` | In-host assertions; writes `suite-passed.json` after the last one |
+| `vscode/src/test/host/suiteResult.ts` | Required-check list plus a strict parser for the suite result |
+| `vscode/src/test/host/suiteResult.test.ts` | 3 tests: valid result, unusable result, missing checks |
 | `vscode/test-fixtures/fake-teammate.js` | Deleted (121 lines) |
-| `vscode/src/test/host/runTest.ts` | Builds the fake with `go build`; drops `chmod`, the copy step and the `.js` path; cleans a second temp dir |
+| `vscode/src/test/host/runTest.ts` | Builds the fake with `go build`; requires the suite result and the server marker; cleans a second temp dir |
 
 The Go fixture is a normal package, not under `testdata`, so `go test ./...`,
 `go vet ./...` and `golangci-lint run` compile and lint it.
@@ -53,18 +56,25 @@ The Go fixture is a normal package, not under `testdata`, so `go test ./...`,
 | Windows build | `GOOS=windows GOARCH=amd64 go build -o …/fake-teammate.exe .` | `PE32+ executable (console) x86-64, for MS Windows` |
 | Suffix | `GOOS=windows go env GOEXE` | `.exe` |
 | Compile | `npm run compile` | exit 0 |
-| Unit tests | `npm test` | 55/55 pass |
-| Host test | `npm run test:host` | exit 0; `host suite passed: activation, commands, handshake, CodeLens, hover, cache, fallback` |
+| Unit tests | `npm test` | 58/58 pass (55 at the first Windows run) |
+| Host test | `npm run test:host` | exit 0; requires `suite-passed.json` and prints `host suite passed: …` |
 | Orphan check | same run | the fake server exited with the host |
 | Repository lint | `golangci-lint run ./...` after `cache clean` | 0 issues |
 | Repository tests | `go test -count=1 ./...` | all reported packages pass except `internal/index`: `TestSearchLatency` exceeded its 2 s budget under parallel load, and the package passes alone in 13 s; the fixture package passes separately |
-| CI job | `.github/workflows/vscode-host.yml` | `windows-latest`; first run pending the `week12` push |
+| Windows CI | [run 46571050500](https://github.com/yozhni/teammate/actions/runs/46571050500) | green, 1m22s: Go 1.26.1, Node 24, VS Code 1.148, 55/55 unit, fixture tests, host test exit 0 |
 
-The host test was run six times: one run failed before the suite started
-(extension host exited with code 0, no suite output), and five consecutive
-reruns passed, including one after `rm -rf out && npm run compile`. The failed
-run produced no fixture or assertion output; the cause is not established, so
-it is recorded as an observed startup flake, not a fixture fix.
+The host test was run six times on macOS before CI: one run failed before the
+suite started (extension host exited with code 0, no suite output), and five
+consecutive reruns passed, including one after `rm -rf out && npm run compile`.
+The failed run produced no fixture or assertion output; the cause is not
+established.
+
+The first Windows run proved the spawn path but did **not** print the in-host
+`host suite passed` line, so it could not distinguish "all assertions passed"
+from "the host exited before the suite ran". `suite.ts` now writes
+`.teammate-test/suite-passed.json` after the last assertion, and `runTest.ts`
+fails unless every required check is present. The macOS run prints both the
+in-host and parent lines; a second Windows run is pending.
 
 ## 4. Static review
 
@@ -97,25 +107,32 @@ language claim.
 
 ## 5. Windows status
 
-Implemented, cross-compiled and wired into CI, **not yet executed on Windows**.
-The remaining gaps:
+Executed on `windows-latest` (run `46571050500`, 1m22s): Go 1.26.1, Node 24,
+VS Code 1.148 downloaded, `npm ci`, compile, 55/55 unit tests, fixture tests,
+and `npm run test:host` with `Exit code: 0` / `host test passed`. The runner
+spawned `fake-teammate.exe` directly with `shell: false`; the fixture built,
+handshook and exited.
 
-- The first Windows run is the `windows-latest` job in
-  `.github/workflows/vscode-host.yml`; it runs on a push to `week12` and on
-  pull requests that touch `vscode/**`. Its result is pending.
+The first run did not forward the in-host suite line, so the harness now
+requires `suite-passed.json`. The second run is pending and is the one that
+will prove every assertion on Windows.
+
+Remaining checks:
+
 - Windows signal semantics are handled by default Go process termination on
   `SIGTERM` and by `TerminateProcess` for `SIGKILL`; the fake also exits on
-  stdin close. This path has not been run.
+  stdin close. The first run exercised this path.
 - `process.kill(pid, 0)` in the orphan check is documented by Node to work on
-  Windows; it has not been exercised there.
+  Windows; the first run's orphan check passed.
 - Path casing is preserved because the fake echoes the `serve <root>` argument
   and the hover parser compares root-relative output produced by
   `filepath.Join`.
 
 ## 6. Decision
 
-The fixture is Windows-capable by construction: native executable, no shell, no
-shebang, no `chmod`, no platform branch. macOS passes, and the CI job will
-provide the first Windows evidence. The `week12` branch trigger is temporary;
-after the first green run it can be narrowed to `workflow_dispatch` and PRs
-touching the extension.
+The fixture works on Windows: the first run built `fake-teammate.exe`, completed
+the MCP handshake, ran the extension and exited cleanly. The evidence gap
+(in-host assertions not visible in the Windows log) is closed by the
+`suite-passed.json` requirement; the second run verifies it. The `week12`
+branch trigger is temporary and can be narrowed to `workflow_dispatch` and PRs
+touching the extension after that run.

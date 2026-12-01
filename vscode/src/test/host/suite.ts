@@ -1,7 +1,8 @@
 import * as assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
+import { HOST_CHECKS } from "./suiteResult";
 
 const MARKER_DIR = ".teammate-test";
 const TIMEOUT_MS = 15000;
@@ -99,6 +100,10 @@ export async function run(): Promise<void> {
     "a missing definition still produced a TeamMate hover",
   );
 
+  writeFileSync(
+    path.join(root, MARKER_DIR, "suite-passed.json"),
+    `${JSON.stringify({ checks: HOST_CHECKS })}\n`,
+  );
   console.log(
     "host suite passed: activation, commands, handshake, CodeLens, hover, cache, fallback",
   );

@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { runTests } from "@vscode/test-electron";
+import { missingChecks, parseSuiteResult } from "./suiteResult";
 
 const EXTENSION_ROOT = path.resolve(__dirname, "../../..");
 const FIXTURES = path.join(EXTENSION_ROOT, "test-fixtures");
@@ -42,6 +43,13 @@ async function main(): Promise<void> {
       extensionTestsPath: path.resolve(__dirname, "suite.js"),
       launchArgs: [workspace],
     });
+
+    const checks = readSuiteResult(
+      path.join(workspace, MARKER_DIR, "suite-passed.json"),
+    );
+    const missing = missingChecks(checks);
+    assert.deepEqual(missing, [], `the host suite did not report: ${missing.join(", ")}`);
+    console.log(`host suite passed: ${checks.join(", ")}`);
 
     await assertServerStopped(path.join(workspace, MARKER_DIR, "fake-started.json"));
     console.log("host test passed");
@@ -77,12 +85,26 @@ function buildFakeServer(binDir: string): string {
   }
 }
 
+/** Reads the suite completion record; a missing file means it did not finish. */
+function readSuiteResult(resultPath: string): string[] {
+  let raw: string;
+  try {
+    raw = readFileSync(resultPath, "utf8");
+  } catch (error) {
+    if (isMissingFile(error)) {
+      throw new Error(
+        `the host suite wrote no result at ${resultPath}; it did not run to completion`,
+      );
+    }
+    throw error;
+  }
+  return parseSuiteResult(raw);
+}
+
 /** Fails when the fake server outlived the extension host. */
 async function assertServerStopped(markerPath: string): Promise<void> {
   const pid = readPid(markerPath);
-  if (pid === undefined) {
-    return;
-  }
+  assert.ok(pid !== undefined, `the fake server marker ${markerPath} is missing`);
   if (await waitForExit(pid, STOP_TIMEOUT_MS)) {
     return;
   }
