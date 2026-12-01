@@ -1,0 +1,48 @@
+name: VS Code host
+
+on:
+  push:
+    branches: [week12]
+  pull_request:
+    paths:
+      - 'vscode/**'
+      - '.github/workflows/vscode-host.yml'
+  workflow_dispatch:
+
+jobs:
+  host:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: vscode/package-lock.json
+
+      - name: Install
+        working-directory: vscode
+        run: npm ci
+
+      - name: Compile
+        working-directory: vscode
+        run: npm run compile
+
+      - name: Unit tests
+        working-directory: vscode
+        run: npm test
+
+      - name: Fixture tests
+        working-directory: vscode/test-fixtures/fake-teammate
+        run: go test ./...
+
+      - name: Host test
+        working-directory: vscode
+        run: npm run test:host
