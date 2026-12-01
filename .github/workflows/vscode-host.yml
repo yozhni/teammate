@@ -1,8 +1,6 @@
 name: VS Code host
 
 on:
-  push:
-    branches: [week12]
   pull_request:
     paths:
       - 'vscode/**'
