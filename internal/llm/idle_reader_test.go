@@ -1,3 +1,5 @@
+//go:build !ollama_sdk
+
 package llm
 
 import (
