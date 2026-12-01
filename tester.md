@@ -85,8 +85,8 @@ the result in the report.
 Search the changed files, for example:
 
 ```bash
-rg -n 'process\.platform|runtime\.GOOS|/Users/|/home/|/tmp/|[A-Za-z]:\\' <changed>
-rg -n 'typescript|javascript|python|golang|\.go\b|\.ts\b' <changed>
+grep -RInE 'process\.platform|runtime\.GOOS|/Users/|/home/|/tmp/|[A-Za-z]:\\' <changed>
+grep -RInE 'typescript|javascript|python|golang|\.go\b|\.ts\b' <changed>
 ```
 
 Every hit is either removed or explained in the report. A second-input test is
