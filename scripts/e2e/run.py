@@ -34,6 +34,12 @@ llm:
   chat_model: "qwen2.5-coder:7b"
   agent_model: "qwen2.5:3b"
   ollama_url: "http://localhost:11434"
+  # The CI runner is shared and the first request can spend a long time
+  # loading the model. The 45 s default is enough for a warm machine and was
+  # not enough on run 47029817125 (three questions hit step 1 at 45 s).
+  chat_timeout: "2m"
+  embed_timeout: "10m"
+  keep_alive: "30m"
 """
 
 ATTEMPTS = 2
@@ -195,7 +201,7 @@ def check_question(
         prompt=question["prompt"],
         expect_all=list(question["expect_all"]),
     )
-    timeout = float(question.get("timeout_seconds", 180))
+    timeout = float(question.get("timeout_seconds", 300))
     for attempt in range(1, ATTEMPTS + 1):
         run_result = run(
             [
@@ -463,7 +469,7 @@ def main() -> int:
                         "id": "feature-ingestion",
                         "prompt": feature["question"],
                         "expect_all": feature["expect_all"],
-                        "timeout_seconds": feature.get("timeout_seconds", 180),
+                        "timeout_seconds": feature.get("timeout_seconds", 300),
                     },
                 )
                 if not report.feature_question.passed:

@@ -11,25 +11,25 @@
       "id": "home-sauce-page",
       "prompt": "Where is homeSaucePage defined? Answer with the file path.",
       "expect_all": ["cypress/pages/LoginPage.js"],
-      "timeout_seconds": 180
+      "timeout_seconds": 300
     },
     {
       "id": "click-login",
       "prompt": "Where is clickLogin defined? Answer with the file path.",
       "expect_all": ["cypress/pages/LoginPage.js"],
-      "timeout_seconds": 180
+      "timeout_seconds": 300
     },
     {
       "id": "type-password",
       "prompt": "Where is typePassword defined? Answer with the file path.",
       "expect_all": ["cypress/pages/LoginPage.js"],
-      "timeout_seconds": 180
+      "timeout_seconds": 300
     },
     {
       "id": "home-sauce-methods",
       "prompt": "What methods does homeSaucePage have? Answer with the method names.",
       "expect_all": ["typeUsername", "typePassword", "clickLogin"],
-      "timeout_seconds": 180
+      "timeout_seconds": 300
     }
   ],
   "feature": {
@@ -37,6 +37,6 @@
     "content": "// Deterministic feature-ingestion marker for the end-to-end check.\nfunction teammateE2eMarker() {\n  return 42;\n}\n\nmodule.exports = { teammateE2eMarker };\n",
     "question": "Where is teammateE2eMarker defined? Answer with the file path.",
     "expect_all": ["cypress/e2e_feature.js"],
-    "timeout_seconds": 180
+    "timeout_seconds": 300
   }
 }

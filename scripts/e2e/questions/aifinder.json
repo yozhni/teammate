@@ -4,32 +4,32 @@
   "ref": "3b9f4ae631e182743711b8ce180900f18efac588",
   "index": {
     "min_files": 20,
-    "max_seconds": 300
+    "max_seconds": 600
   },
   "questions": [
     {
       "id": "get-product",
       "prompt": "Where is get_product defined? Answer with the file path.",
       "expect_all": ["core/database.py"],
-      "timeout_seconds": 180
+      "timeout_seconds": 300
     },
     {
       "id": "get-connection",
       "prompt": "Where is get_connection defined? Answer with the file path.",
       "expect_all": ["core/database.py"],
-      "timeout_seconds": 180
+      "timeout_seconds": 300
     },
     {
       "id": "extract-volume-spec",
       "prompt": "Where is _extract_volume_spec defined? Answer with the file path.",
       "expect_all": ["core/database.py"],
-      "timeout_seconds": 180
+      "timeout_seconds": 300
     },
     {
       "id": "resolve-product-name",
       "prompt": "Where is resolve_product_name defined? Answer with the file path.",
       "expect_all": ["core/search.py"],
-      "timeout_seconds": 180
+      "timeout_seconds": 300
     }
   ],
   "feature": {
@@ -37,6 +37,6 @@
     "content": "\"\"\"Deterministic feature-ingestion marker for the end-to-end check.\"\"\"\n\n\ndef teammate_e2e_marker():\n    \"\"\"Return the marker value used by the E2E job.\"\"\"\n    return 42\n",
     "question": "Where is teammate_e2e_marker defined? Answer with the file path.",
     "expect_all": ["core/e2e_feature.py"],
-    "timeout_seconds": 180
+    "timeout_seconds": 300
   }
 }

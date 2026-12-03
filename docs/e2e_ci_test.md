@@ -79,6 +79,26 @@ cache. Artifacts `e2e-cypress` and `e2e-aifinder` contain `report.md`,
 `host-result.json`. The AIFinder host result lists `hover` and `fresh-index`
 without `codelens`, as intended.
 
+### 3.1 Second run exposed a timeout, not a wrong answer
+
+[Run 47029817125](https://github.com/yozhni/teammate/actions/runs/47029817125)
+failed on the AIFinder leg. The artifact shows three questions ending with:
+
+```
+error: query failed: agent run: llm call at step 1:
+connect to ollama: ... context deadline exceeded
+(Client.Timeout exceeded while awaiting headers)
+```
+
+The index and extension steps were green; `get-connection` and the feature
+question passed. This is the 45 s default `chat_timeout` expiring while the
+runner loaded `qwen2.5:3b` on its first chat request, not a wrong retrieval.
+
+The driver now writes `chat_timeout: "2m"`, `embed_timeout: "10m"` and a 300 s
+per-question budget; AIFinder's index budget is 600 s because its first index
+took 237 s on the runner. The same AIFinder flow passed locally after the
+change (`E2E aifinder: PASS`).
+
 ## 4. What this record does not prove
 
 - The Linux run is green, but the workflow is nightly/manual; it is not a
