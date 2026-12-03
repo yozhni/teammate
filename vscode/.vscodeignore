@@ -1,0 +1,11 @@
+# Files excluded from the VSIX. `out/` must stay included: package.json main
+# points at out/extension.js, and vsce falls back to .gitignore (which ignores
+# out/) when this file is absent.
+.vscode-test/**
+node_modules/**
+src/**
+test-fixtures/**
+scripts/**
+out/test/**
+package-lock.json
+*.vsix

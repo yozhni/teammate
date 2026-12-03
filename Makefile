@@ -16,7 +16,8 @@
 .PHONY: test test-sdk test-all unit integration integration-indexer integration-all \
         bench bench-baseline spike multi-spike build build-cli build-sdk install \
         clean re-index clean-testdata mcp-inspector mcp-config lint fmt commit-check \
-        enable-sdk disable-sdk sdk-status
+        enable-sdk disable-sdk sdk-status extension-setup extension-package \
+        extension-install extension-uninstall extension-dev extension-doctor e2e
 
 # =============================================================================
 # SDK Management
@@ -240,6 +241,99 @@ mcp-inspector: build-cli
 ##   Reads host/port from config.yaml; override with --addr flag.
 mcp-config:
 	@go run ./cmd/teammate mcp-config
+
+# =============================================================================
+# VS Code extension
+# =============================================================================
+
+VSCODE_DIR := vscode
+CODE_BIN ?= $(shell command -v code 2>/dev/null || true)
+ifeq ($(CODE_BIN),)
+CODE_BIN := $(shell \
+	for p in \
+		"/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" \
+		"$$HOME/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" \
+		"$$HOME/Downloads/Visual Studio Code.app/Contents/Resources/app/bin/code" \
+		"/opt/homebrew/bin/code" \
+		"/usr/local/bin/code"; do \
+		if [ -x "$$p" ]; then echo "$$p"; exit 0; fi; \
+	done; \
+	if command -v mdfind >/dev/null 2>&1; then \
+		app=$$(mdfind "kMDItemCFBundleIdentifier == 'com.microsoft.VSCode'" 2>/dev/null | head -1); \
+		if [ -n "$$app" ] && [ -x "$$app/Contents/Resources/app/bin/code" ]; then \
+			echo "$$app/Contents/Resources/app/bin/code"; \
+		fi; \
+	fi)
+endif
+
+## extension-setup: Install extension dependencies and compile
+extension-setup:
+	cd $(VSCODE_DIR) && npm install && npm run compile
+
+## extension-package: Build a VSIX (downloads @vscode/vsce on first use)
+extension-package: extension-setup
+	cd $(VSCODE_DIR) && npx --yes @vscode/vsce package
+
+## extension-install: Build the binary, package and install the extension
+##   Override the CLI with CODE_BIN=/path/to/code when it is not on PATH.
+extension-install:
+	@if [ -z "$(CODE_BIN)" ]; then \
+		echo "VS Code CLI not found. Run: CODE_BIN=/path/to/code make extension-install"; \
+		exit 1; \
+	fi
+	$(MAKE) extension-package
+	go install ./cmd/teammate/
+	cd $(VSCODE_DIR) && "$(CODE_BIN)" --install-extension "$$(ls -t *.vsix | head -1)" --force
+	@echo ""
+	@echo "Installed. Restart VS Code, then run 'TeamMate: Index Now'."
+	@echo "Binary: $$(go env GOPATH)/bin/teammate"
+
+## extension-uninstall: Remove the installed extension
+extension-uninstall:
+	@if [ -z "$(CODE_BIN)" ]; then \
+		echo "VS Code CLI not found. Run: CODE_BIN=/path/to/code make extension-uninstall"; \
+		exit 1; \
+	fi
+	-"$(CODE_BIN)" --uninstall-extension yozhni.teammate-vscode
+
+## extension-dev: Open PROJECT (or this repo) in a development host
+##   Usage: make extension-dev PROJECT=/path/to/project
+extension-dev: build-cli
+	@if [ -z "$(CODE_BIN)" ]; then \
+		echo "VS Code CLI not found. Run: CODE_BIN=/path/to/code make extension-dev PROJECT=/path/to/project"; \
+		exit 1; \
+	fi
+	"$(CODE_BIN)" --extensionDevelopmentPath="$(CURDIR)/$(VSCODE_DIR)" \
+		--new-window "$(if $(PROJECT),$(PROJECT),$(CURDIR))"
+
+## extension-doctor: Show the detected VS Code CLI and binary
+extension-doctor:
+	@echo "VS Code CLI: $(if $(CODE_BIN),$(CODE_BIN),not found — set CODE_BIN)"
+	@echo "teammate:    $$(command -v teammate || echo 'not on PATH; run go install ./cmd/teammate')"
+	@echo "GOPATH/bin:  $$(go env GOPATH)/bin/teammate"
+
+# =============================================================================
+# End-to-end
+# =============================================================================
+
+E2E_DIR ?= /tmp/teammate-e2e
+E2E_REPORTS ?= $(E2E_DIR)/reports
+
+## e2e: Clean-clone both public repos, index, ask known questions, ingest a feature
+##   Requires a running Ollama with the embedding and agent models. The same
+##   flow runs in .github/workflows/e2e.yml, including extension install.
+e2e: build-cli
+	@rm -rf "$(E2E_DIR)"
+	@for case in scripts/e2e/questions/*.json; do \
+		name=$$(basename "$$case" .json); \
+		echo "== $$name"; \
+		python3 scripts/e2e/run.py \
+			--case "$$case" \
+			--workdir "$(E2E_DIR)/$$name" \
+			--binary "$(CURDIR)/bin/teammate" \
+			--report-dir "$(E2E_REPORTS)/$$name" || exit 1; \
+	done
+	@echo "Reports: $(E2E_REPORTS)/*/report.md"
 
 # =============================================================================
 # Code Quality

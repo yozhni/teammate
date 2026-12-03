@@ -37,6 +37,14 @@ go install github.com/yozhni/teammate/cmd/teammate@latest
 
 This installs the `teammate` binary to `$GOPATH/bin` which is in your PATH by default.
 
+`@latest` installs the last released version. To use unreleased behaviour — for
+example the `status --json` output the VS Code extension reads — build from
+source instead:
+
+```bash
+make build-cli     # writes ./bin/teammate
+```
+
 ## Quick Start
 
 ```bash
@@ -62,8 +70,69 @@ Build and run:
 
 ```bash
 make build-cli
-./teammate --help
+./bin/teammate --help
 ```
+
+## VS Code Extension
+
+The extension in [`vscode/`](vscode/) is a thin client: chat runs
+`teammate query --agent`, hover and CodeLens use the MCP server (`teammate
+serve`), and index diagnostics use `teammate status --json`. It contains no LLM
+code and no language grammars.
+
+One command builds the binary, compiles the extension and installs it:
+
+```bash
+make extension-install
+```
+
+If the `code` CLI is not on your `PATH`, the Makefile checks the common install
+locations and Spotlight's VS Code bundle automatically; `make extension-doctor`
+prints what it found. Override only when detection fails:
+
+```bash
+CODE_BIN="/path/to/Visual Studio Code.app/Contents/Resources/app/bin/code" \
+  make extension-install
+```
+
+The target runs `npm install`, `npm run compile`, `npx @vscode/vsce package` and
+installs the resulting VSIX, then prints the binary path. Restart VS Code and run
+**TeamMate: Index Now**, then **TeamMate: Open Chat**. Remove it with
+`make extension-uninstall`; a project's `.teammate/` directory is separate and
+can be deleted to test a clean, unindexed folder.
+
+Update the binary the extension resolves from `~/go/bin` without reinstalling
+the extension:
+
+```bash
+go install ./cmd/teammate
+```
+
+Development host without installing anything:
+
+```bash
+make build-cli
+cd vscode && npm install && npm run compile
+code --extensionDevelopmentPath="$PWD" --new-window /path/to/project
+```
+
+Install as a VSIX manually, the settings reference, usage, troubleshooting and
+current limitations are in [`vscode/README.md`](vscode/README.md).
+
+### End-to-end flow
+
+`make e2e` clean-clones the two public test repositories, indexes each one,
+asks questions with known answers, appends a deterministic function, re-indexes
+and asks where it is. Reports and full answers land in
+`/tmp/teammate-e2e/reports/<repo>/`. It needs a running Ollama with the
+embedding and agent models.
+
+The same flow runs nightly and on demand in
+[`.github/workflows/e2e.yml`](.github/workflows/e2e.yml). The workflow also
+packages the VSIX, installs it into an isolated VS Code profile, runs hover,
+CodeLens and freshness checks against the installed extension, then uninstalls
+it and asserts it is gone. The agent is read-only: the feature step proves
+**ingestion** of new code, not code generation.
 
 ## CLI Commands
 
@@ -73,7 +142,7 @@ make build-cli
 | `teammate search "..."` | Search for code by natural language |
 | `teammate query "..."` | Ask a question about your codebase (requires Ollama) |
 | `teammate graph <func>` | Show callers, callees, and implementations of a function |
-| `teammate status` | Show index status and config |
+| `teammate status [--json]` | Show index status and config; `--json` adds a machine-readable freshness payload |
 | `teammate watch` | Watch for file changes and re-index |
 | `teammate backups` | List backups |
 | `teammate restore [timestamp]` | Restore index from a specific backup (latest if omitted) |
