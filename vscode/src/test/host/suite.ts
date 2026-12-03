@@ -1,5 +1,5 @@
 import * as assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { HOST_CHECKS } from "./suiteResult";
@@ -100,12 +100,34 @@ export async function run(): Promise<void> {
     "a missing definition still produced a TeamMate hover",
   );
 
+  const rootUri = vscode.Uri.file(root);
+  const staleDiagnostic = await waitFor(async () => {
+    return vscode.languages
+      .getDiagnostics(rootUri)
+      .find((entry) => entry.source === "teammate-index");
+  });
+  assert.ok(staleDiagnostic, "no teammate-index diagnostic for a stale payload");
+  assert.match(staleDiagnostic.message, /older than the source tree/);
+
+  await vscode.commands.executeCommand("teammate.indexNow");
+  const cleared = await waitFor(async () => {
+    const remaining = vscode.languages
+      .getDiagnostics(rootUri)
+      .some((entry) => entry.source === "teammate-index");
+    return remaining ? undefined : true;
+  });
+  assert.equal(cleared, true, "the teammate-index diagnostic did not clear after indexNow");
+  assert.ok(
+    existsSync(path.join(root, MARKER_DIR, "indexed")),
+    "teammate.indexNow did not run the fake teammate index command",
+  );
+
   writeFileSync(
     path.join(root, MARKER_DIR, "suite-passed.json"),
     `${JSON.stringify({ checks: HOST_CHECKS })}\n`,
   );
   console.log(
-    "host suite passed: activation, commands, handshake, CodeLens, hover, cache, fallback",
+    "host suite passed: activation, commands, handshake, CodeLens, hover, cache, fallback, diagnostics, indexNow",
   );
 }
 

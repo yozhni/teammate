@@ -38,6 +38,28 @@ async function main(): Promise<void> {
       `${JSON.stringify({ "teammate.binaryPath": fake }, null, 2)}\n`,
     );
 
+    const stateDir = path.join(workspace, MARKER_DIR);
+    mkdirSync(stateDir, { recursive: true });
+    const now = Date.now();
+    writeFileSync(
+      path.join(stateDir, "status.json"),
+      `${JSON.stringify(
+        {
+          config: { path: "", model: "fake" },
+          index: {
+            exists: true,
+            index_path: path.join(workspace, ".teammate", "index"),
+            indexed_at: new Date(now - 3600_000).toISOString(),
+            newest_source: new Date(now).toISOString(),
+            source_files: 1,
+            stale: true,
+          },
+        },
+        null,
+        2,
+      )}\n`,
+    );
+
     await runTests({
       extensionDevelopmentPath: EXTENSION_ROOT,
       extensionTestsPath: path.resolve(__dirname, "suite.js"),

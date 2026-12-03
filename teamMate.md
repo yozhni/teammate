@@ -46,7 +46,7 @@ See [Agent Hardening Track](#agent-hardening-track-c1c17).
 | Phase 4: Docs Collection | ✅ Complete | 7 collectors, `collect_docs: true`, doc chunks indexed alongside code |
 | Phase 5: LLM | ✅ Weeks 8–11 delivered; 11.7 recovered (`week11.7-hardening`) | Router, ContextBuilder, `teammate query`, agent, staleness detection, eval suite, sessions, tokenizer, fallback, flexible providers (local Ollama / hosted OpenAI-compatible) |
 | Agent hardening (C1–C18) | ✅ C18 delivered and merged | C1–C17 delivered, re-measured 56/60; C18 `find_definition` measured 60/60 vs 54/60 and q4 6/6 vs 2/6 on a fresh baseline; see [Agent Hardening Track](#agent-hardening-track-c1c17) |
-| Phase 6: VS Code | ✅ Week 12 delivered; Day 6 next | Extension core: MCP stdio + CLI chat, CodeLens, hover, index diagnostics |
+| Phase 6: VS Code | ✅ Week 12 complete (Day 6 delivered 2026-12-02) | Extension core: MCP stdio + CLI chat, CodeLens, hover, index diagnostics + working “Index Now” |
 | Phase 7: Multi-Project | 🔲 Not started | |
 | Phase 8: MCP Server Polish | 🔲 Not started | Comprehensive error handling, auth layer (API key) |
 | Phase 9: Test Coverage | 🔲 Not started | `docs` 40.8% → 60%+, `graph` 54.4% → 70%+ (last phase) |
@@ -144,8 +144,8 @@ candidate runs (6/6 in the pre-registered gate). Mean wall time fell from
 `c18` (based on `a70db8a`) into `main`. Details:
 `docs/C18_change_result.md`.
 
-**Next:** Phase 6 Day 6 (webview + polish). The Week 12 core is delivered; the
-plan and decisions are in [Phase 6](#phase-6-vs-code-extension-weeks-12-13).
+**Next:** Phase 6 Week 13 (webview + polish). Week 12 is complete through Day 6;
+the plan and decisions are in [Phase 6](#phase-6-vs-code-extension-weeks-12-13).
 
 ---
 
@@ -1324,12 +1324,22 @@ relativize them for hover.
    one warning; the action runs `teammate index` and clears it.
    This is index health, **not** a semantic linter; no “real-time errors” claim.
 
+**Day 6 (2026-12-02).** Delivered: `teammate status --json` (config + index
+freshness, no index load), `internal/index.CheckFreshness` on the shared file
+collector, and the extension diagnostics/status-bar/`teammate.indexNow` run.
+Two deviations, both recorded in `docs/week12_day6_test.md`: the diagnostic is
+anchored on the workspace folder URI, so the action is the palette/status-bar
+command rather than an in-editor quick fix; and freshness compares code files
+only (doc-only edits are not detected until content-hash freshness). Full test
+record: `docs/week12_day6_test.md`.
+
 **Testing.** Pure modules (`mcp/client`, `queryRunner` argument builder,
 `symbols`) use Node's built-in `node --test` with a fake child process and
 recorded JSON-RPC frames; the VS Code glue gets one integration test via
 `@vscode/test-electron` (open a fixture workspace, activate, assert the server
 starts and one command is registered). Manual smoke on `$T/project2` for the
-five acceptance paths. `vsce package` is a Week 13 concern.
+five acceptance paths. `vsce package` is a Week 13 concern. Week 12 completion
+audit and a step-by-step test on another project: `docs/week12_verification.md`.
 
 **Dependencies (approval required before install).** `typescript`,
 `@types/vscode`, `@types/node`; `@vscode/test-electron` for the integration

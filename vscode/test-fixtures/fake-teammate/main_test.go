@@ -214,3 +214,95 @@ func TestWorkspaceRoot(t *testing.T) {
 		})
 	}
 }
+
+func TestCommandArg(t *testing.T) {
+	tests := []struct {
+		name    string
+		args    []string
+		command string
+		want    string
+	}{
+		{name: "status root", args: []string{"status", "/repo", "--json"}, command: "status", want: "/repo"},
+		{name: "index with config first", args: []string{"--config", "c.yaml", "index", "/repo"}, command: "index", want: "/repo"},
+		{name: "flag before root", args: []string{"status", "--json", "/repo"}, command: "status", want: "."},
+		{name: "missing root", args: []string{"index"}, command: "index", want: "."},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := commandArg(test.args, test.command); got != test.want {
+				t.Errorf("commandArg(%v, %q) = %q, want %q", test.args, test.command, got, test.want)
+			}
+		})
+	}
+}
+
+func TestPrintStatusJSONUsesPayloadFile(t *testing.T) {
+	root := t.TempDir()
+	stateDir := filepath.Join(root, ".teammate-test")
+	if err := os.MkdirAll(stateDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	payload := `{"config":{"path":"","model":"fake"},"index":{"exists":true,"index_path":"/w/.teammate/index","source_files":2,"stale":true}}`
+	if err := os.WriteFile(filepath.Join(stateDir, "status.json"), []byte(payload), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	out := &bytes.Buffer{}
+	if err := printStatusJSON(out, root); err != nil {
+		t.Fatalf("printStatusJSON: %v", err)
+	}
+	if got := strings.TrimSpace(out.String()); got != payload {
+		t.Errorf("output = %q, want the payload file", got)
+	}
+}
+
+func TestPrintStatusJSONDefaultsToMissing(t *testing.T) {
+	root := t.TempDir()
+
+	out := &bytes.Buffer{}
+	if err := printStatusJSON(out, root); err != nil {
+		t.Fatalf("printStatusJSON: %v", err)
+	}
+
+	var payload struct {
+		Index struct {
+			Exists bool `json:"exists"`
+			Stale  bool `json:"stale"`
+		} `json:"index"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &payload); err != nil {
+		t.Fatalf("decode output: %v", err)
+	}
+	if payload.Index.Exists || payload.Index.Stale {
+		t.Errorf("default payload = %+v, want a missing index", payload.Index)
+	}
+}
+
+func TestFakeIndexWritesFreshStatus(t *testing.T) {
+	root := t.TempDir()
+	if err := fakeIndex(root); err != nil {
+		t.Fatalf("fakeIndex: %v", err)
+	}
+
+	marker := filepath.Join(root, ".teammate-test", "indexed")
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatalf("index marker: %v", err)
+	}
+
+	out := &bytes.Buffer{}
+	if err := printStatusJSON(out, root); err != nil {
+		t.Fatalf("printStatusJSON: %v", err)
+	}
+	var payload struct {
+		Index struct {
+			Exists bool `json:"exists"`
+			Stale  bool `json:"stale"`
+		} `json:"index"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &payload); err != nil {
+		t.Fatalf("decode output: %v", err)
+	}
+	if !payload.Index.Exists || payload.Index.Stale {
+		t.Errorf("after index: %+v, want exists and not stale", payload.Index)
+	}
+}

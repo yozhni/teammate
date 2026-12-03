@@ -7,6 +7,8 @@ export const HOST_CHECKS = [
   "hover",
   "cache",
   "fallback",
+  "diagnostics",
+  "indexnow",
 ] as const;
 
 /**

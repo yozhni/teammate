@@ -1,21 +1,33 @@
 import * as vscode from "vscode";
 import { resolveBinary } from "./binary/resolve";
 import { ChatPanel, type ChatPanelOptions } from "./chat/panel";
+import { IndexRunner } from "./diagnostics/indexRunner";
+import { IndexStatus } from "./diagnostics/indexStatus";
+import type { StatusPresentation } from "./diagnostics/freshness";
 import { ServerManager } from "./mcp/serverManager";
 import { SymbolCodeLensProvider } from "./providers/codeLens";
 import { SymbolHoverProvider } from "./providers/hover";
+import { isInsideRoot } from "./util/hover";
 import { symbolPrompt } from "./util/symbols";
 
 let status: vscode.StatusBarItem | undefined;
 let output: vscode.OutputChannel | undefined;
 let manager: ServerManager | undefined;
+let indexStatus: IndexStatus | undefined;
+let indexPresentation: StatusPresentation | undefined;
 let chatOptions: ChatPanelOptions | undefined;
 
 const CHAT_UNAVAILABLE =
   "TeamMate: open a folder and install the teammate binary before opening chat.";
 
+const INDEX_UNAVAILABLE =
+  "TeamMate: open a folder and install the teammate binary before indexing.";
+
 /** Activates the extension: resolves the binary and starts the MCP server. */
 export function activate(context: vscode.ExtensionContext): void {
+  indexStatus = undefined;
+  indexPresentation = undefined;
+
   output = vscode.window.createOutputChannel("TeamMate");
   context.subscriptions.push(output);
 
@@ -65,6 +77,34 @@ export function activate(context: vscode.ExtensionContext): void {
         void manager?.stop();
       },
     });
+
+    const log = (line: string): void => output?.appendLine(line);
+    indexStatus = new IndexStatus({
+      root: workspaceRoot,
+      service: new IndexRunner({ binaryPath: resolution.path, root: workspaceRoot, configPath }),
+      log,
+      onStatus: (presentation) => {
+        indexPresentation = presentation;
+        renderStatus();
+      },
+    });
+    indexStatus.start();
+    context.subscriptions.push(indexStatus);
+
+    context.subscriptions.push(
+      vscode.workspace.onDidSaveTextDocument((document) => {
+        if (isInsideRoot(document.uri.fsPath, workspaceRoot)) {
+          indexStatus?.schedule();
+        }
+      }),
+      vscode.window.onDidChangeActiveTextEditor((editor) => {
+        if (editor && isInsideRoot(editor.document.uri.fsPath, workspaceRoot)) {
+          indexStatus?.schedule();
+        }
+      }),
+      vscode.workspace.onDidChangeWorkspaceFolders(() => indexStatus?.schedule()),
+    );
+
     renderStatus();
   }
 
@@ -99,7 +139,11 @@ export function activate(context: vscode.ExtensionContext): void {
       ),
     ),
     vscode.commands.registerCommand("teammate.indexNow", () => {
-      vscode.window.showInformationMessage("TeamMate: Index Now is not wired yet.");
+      if (!indexStatus) {
+        void vscode.window.showWarningMessage(INDEX_UNAVAILABLE);
+        return;
+      }
+      void indexStatus.indexNow();
     }),
   );
 }
@@ -107,11 +151,23 @@ export function activate(context: vscode.ExtensionContext): void {
 /** Deactivates the extension and stops the server. */
 export function deactivate(): void {
   void manager?.stop();
+  indexStatus?.dispose();
   status?.dispose();
 }
 
 function renderStatus(): void {
-  if (!status || !manager) {
+  if (!status) {
+    return;
+  }
+  const serverFailed = manager?.currentState() === "failed";
+  if (indexPresentation && !serverFailed) {
+    status.text = indexPresentation.text;
+    status.tooltip = indexPresentation.tooltip;
+    status.command = "teammate.indexNow";
+    return;
+  }
+  status.command = "teammate.openChat";
+  if (!manager) {
     return;
   }
   const state = manager.currentState();

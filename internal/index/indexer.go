@@ -76,10 +76,8 @@ func CreateIndexer(cfg *config.Config) (*Indexer, error) {
 	graphBuilder := graph.CreateBuilder(graphStore)
 	graphQuery := graph.CreateQuery(graphStore)
 
-	fileExts := append([]string{}, cfg.Indexing.ExcludeExtensions...)
 	docCollector := CreateDocCollector(cfg.Indexing.ExcludeDirs, cfg.Parser.MaxFileSize)
-	fileExts = append(fileExts, docCollector.DocExtensions()...)
-	fileCollector := CreateFileCollector(cfg.Indexing.ExcludeDirs, fileExts)
+	fileCollector := createFileCollector(cfg, docCollector)
 	chunkEmbedder := CreateChunkEmbedder(client, vector, bm25, embedBatchSize)
 
 	projectIdx := CreateProjectIndexer(
@@ -131,6 +129,15 @@ func (idx *Indexer) IndexProject(ctx context.Context, root string) (*IndexStats,
 // IndexFile re-indexes a single file: clears old chunks, then re-indexes.
 func (idx *Indexer) IndexFile(ctx context.Context, path string) error {
 	return idx.projectIdx.IndexFile(ctx, path)
+}
+
+// createFileCollector builds the source-file collector from config. Indexing
+// and freshness checks share it, so they can never disagree about which files
+// the index covers.
+func createFileCollector(cfg *config.Config, docCollector *DocCollector) *FileCollector {
+	fileExts := append([]string{}, cfg.Indexing.ExcludeExtensions...)
+	fileExts = append(fileExts, docCollector.DocExtensions()...)
+	return CreateFileCollector(cfg.Indexing.ExcludeDirs, fileExts)
 }
 
 // filterTestFiles returns a function that removes test files from a list using config patterns.
