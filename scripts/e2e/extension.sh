@@ -78,6 +78,10 @@ HOST_CMD=(npm run test:real)
 if [ "$(uname -s)" = "Linux" ] && [ -z "${DISPLAY:-}" ] && command -v xvfb-run >/dev/null 2>&1; then
   HOST_CMD=(xvfb-run -a npm run test:real)
 fi
+HOST_DETAIL="hover, fresh-index diagnostic"
+if [ -n "${TM_LENS:-}" ] && [ "$TM_LENS" != "skip" ]; then
+  HOST_DETAIL="hover, CodeLens, fresh-index diagnostic"
+fi
 if (
   cd "$EXTENSION_ROOT" &&
   TM_ROOT="$TM_REPO" \
@@ -94,7 +98,7 @@ if (
   TM_USER_DATA_DIR="$USER_DATA_DIR" \
   "${HOST_CMD[@]}"
 ); then
-  record "host" pass "hover, CodeLens, fresh-index diagnostic"
+  record "host" pass "$HOST_DETAIL"
 else
   record "host" fail "npm run test:real failed"
 fi

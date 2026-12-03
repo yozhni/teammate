@@ -63,18 +63,35 @@ The host suite loaded the packaged extension folder from the isolated
 AIFinder skips the CodeLens check because a bare VS Code install has no Python
 document-symbol provider; the hover and freshness checks still ran.
 
-## 3. What this record does not prove
+## 3. GitHub Actions run (2026-12-03)
 
-- The GitHub Actions workflow has not run yet. The Linux `xvfb-run` path, the
-  Ollama install script, and the model cache are untested here.
+[Run 47027482035](https://github.com/yozhni/teammate/actions/runs/47027482035)
+completed with `conclusion: success` on both matrix legs.
+
+| Leg | Job time | Index | Feature re-index | Questions | Extension |
+|---|---|---|---|---|---|
+| cypress-cucumber | 8m 05s | 18.8 s | 18.1 s | 4/4 + feature | install, list, host, uninstall, absent |
+| AIFinder | 16m 26s | 225.7 s | 226.1 s | 4/4 + feature | install, list, host, uninstall, absent |
+
+The first run downloaded the Ollama models; later runs restore them from the
+cache. Artifacts `e2e-cypress` and `e2e-aifinder` contain `report.md`,
+`report.json`, `answers/`, `extension.md`, `extension.json` and
+`host-result.json`. The AIFinder host result lists `hover` and `fresh-index`
+without `codelens`, as intended.
+
+## 4. What this record does not prove
+
+- The Linux run is green, but the workflow is nightly/manual; it is not a
+  per-PR gate. PRs still use the fast fake-binary host suite.
 - The feature step proves **ingestion** of a new file, not agent code
   generation. The agent remains read-only.
 - Two attempts per question absorb model variance; a systematic wrong answer
   still fails the job and keeps the full transcript.
 
-## 4. Follow-up
+## 5. Follow-up
 
-1. Push the branch and run `E2E` via `workflow_dispatch` on both matrix legs.
-2. If the Linux host run fails on sandbox/display flags, fix the flags rather
+1. Keep the 14-day artifact and the `::error` annotations as the bug record.
+2. Re-run on a schedule; a failure should be triaged from the artifact before
+   changing the question set.
+3. If the Linux host run fails on sandbox/display flags, fix the flags rather
    than skipping the installed-extension check.
-3. Keep the 14-day artifact and the `::error` annotations as the bug record.
