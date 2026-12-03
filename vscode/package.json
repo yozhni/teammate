@@ -51,6 +51,7 @@
     "watch": "tsc -p . -w",
     "test": "node --test \"out/test/**/*.test.js\"",
     "test:host": "node out/test/host/runTest.js",
+    "test:real": "node out/test/host/runRealTest.js",
     "smoke:server": "node scripts/server-smoke.mjs",
     "smoke:query": "node scripts/query-smoke.mjs"
   },

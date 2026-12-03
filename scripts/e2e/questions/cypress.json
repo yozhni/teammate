@@ -1,0 +1,42 @@
+{
+  "name": "cypress-cucumber",
+  "repo": "https://github.com/yozhni/cypress-cucumber.git",
+  "ref": "1e2176860d3f59d44f38108330703528b192d6d5",
+  "index": {
+    "min_files": 7,
+    "max_seconds": 300
+  },
+  "questions": [
+    {
+      "id": "home-sauce-page",
+      "prompt": "Where is homeSaucePage defined? Answer with the file path.",
+      "expect_all": ["cypress/pages/LoginPage.js"],
+      "timeout_seconds": 180
+    },
+    {
+      "id": "click-login",
+      "prompt": "Where is clickLogin defined? Answer with the file path.",
+      "expect_all": ["cypress/pages/LoginPage.js"],
+      "timeout_seconds": 180
+    },
+    {
+      "id": "type-password",
+      "prompt": "Where is typePassword defined? Answer with the file path.",
+      "expect_all": ["cypress/pages/LoginPage.js"],
+      "timeout_seconds": 180
+    },
+    {
+      "id": "home-sauce-methods",
+      "prompt": "What methods does homeSaucePage have? Answer with the method names.",
+      "expect_all": ["typeUsername", "typePassword", "clickLogin"],
+      "timeout_seconds": 180
+    }
+  ],
+  "feature": {
+    "file": "cypress/e2e_feature.js",
+    "content": "// Deterministic feature-ingestion marker for the end-to-end check.\nfunction teammateE2eMarker() {\n  return 42;\n}\n\nmodule.exports = { teammateE2eMarker };\n",
+    "question": "Where is teammateE2eMarker defined? Answer with the file path.",
+    "expect_all": ["cypress/e2e_feature.js"],
+    "timeout_seconds": 180
+  }
+}

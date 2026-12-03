@@ -8,6 +8,10 @@ testdata/projects/
 tests/testdata/cobra/
 tests/testdata/gin/
 
+# Python bytecode
+__pycache__/
+*.pyc
+
 # OS files
 .DS_Store
 Thumbs.db

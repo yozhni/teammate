@@ -1,0 +1,133 @@
+name: E2E
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: aifinder
+            case: scripts/e2e/questions/aifinder.json
+            file: core/database.py
+            symbol: get_product
+            expect: core/database.py:41-51
+            lens: skip
+          - name: cypress
+            case: scripts/e2e/questions/cypress.json
+            file: cypress/pages/LoginPage.js
+            symbol: homeSaucePage
+            expect: cypress/pages/LoginPage.js:1-20
+            lens: '["homeSaucePage","cypress/pages/LoginPage.js",1]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      OLLAMA_HOST: "127.0.0.1:11434"
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: vscode/package-lock.json
+
+      - name: Cache Ollama models
+        uses: actions/cache@v4
+        with:
+          path: ~/.ollama/models
+          key: ollama-${{ runner.os }}-${{ hashFiles('scripts/e2e/questions/*.json') }}
+          restore-keys: |
+            ollama-${{ runner.os }}-
+
+      - name: Install Ollama
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          if ! curl -sf http://127.0.0.1:11434/api/tags >/dev/null; then
+            nohup ollama serve >/tmp/ollama.log 2>&1 &
+          fi
+          for _ in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:11434/api/tags >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/ollama.log
+          exit 1
+
+      - name: Pull models
+        run: |
+          ollama pull hf.co/awhiteside/CodeRankEmbed-Q8_0-GGUF:Q8_0
+          ollama pull qwen2.5:3b
+
+      - name: Build CLI
+        run: make build-cli
+
+      - name: Clean clone, index, known questions, feature ingestion
+        run: |
+          python3 scripts/e2e/run.py \
+            --case "${{ matrix.case }}" \
+            --workdir "$RUNNER_TEMP/e2e/${{ matrix.name }}" \
+            --binary "$PWD/bin/teammate" \
+            --report-dir "$RUNNER_TEMP/e2e/reports/${{ matrix.name }}" \
+            --keep
+
+      - name: Install extension dependencies
+        working-directory: vscode
+        run: npm ci
+
+      - name: Compile extension
+        working-directory: vscode
+        run: npm run compile
+
+      - name: Package extension
+        working-directory: vscode
+        run: npx --yes @vscode/vsce package --out teammate.vsix
+
+      - name: Install VS Code CLI
+        run: |
+          curl -fsSL "https://update.code.visualstudio.com/latest/linux-x64/stable" \
+            -o "$RUNNER_TEMP/vscode.tar.gz"
+          mkdir -p "$RUNNER_TEMP/vscode"
+          tar -xzf "$RUNNER_TEMP/vscode.tar.gz" -C "$RUNNER_TEMP/vscode" --strip-components=1
+          "$RUNNER_TEMP/vscode/bin/code" --version
+
+      - name: Install VS Code display server
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb
+
+      - name: Install, exercise, uninstall the extension
+        env:
+          TM_REPO: ${{ runner.temp }}/e2e/${{ matrix.name }}/repo
+          TM_BINARY: ${{ github.workspace }}/bin/teammate
+          TM_CONFIG: ${{ runner.temp }}/e2e/${{ matrix.name }}/teammate-e2e.yaml
+          TM_VSIX: ${{ github.workspace }}/vscode/teammate.vsix
+          TM_CODE: ${{ runner.temp }}/vscode/bin/code
+          TM_REPORT_DIR: ${{ runner.temp }}/e2e/reports/${{ matrix.name }}
+          TM_FILE: ${{ matrix.file }}
+          TM_SYMBOL: ${{ matrix.symbol }}
+          TM_EXPECT: ${{ matrix.expect }}
+          TM_LENS: ${{ matrix.lens }}
+        run: bash scripts/e2e/extension.sh
+
+      - name: Upload report and answers
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-${{ matrix.name }}
+          path: ${{ runner.temp }}/e2e/reports/${{ matrix.name }}
+          retention-days: 14
+          if-no-files-found: warn
