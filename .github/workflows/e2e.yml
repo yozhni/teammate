@@ -1,10 +1,10 @@
 name: E2E
 
+# Nightly and manual only. A clean clone plus a cold index is intentional: this
+# workflow proves the real first-run path, so it never restores an index cache.
+# Cache behaviour (skip unchanged, re-index changed) is covered by
+# TestProjectIndexer_ReusesCacheAcrossRestart in internal/index.
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
   schedule:
     - cron: "0 3 * * *"

@@ -135,28 +135,70 @@ without a CodeLens check. cypress answered 4/4 plus the feature question, and
 the host step reported `hover, CodeLens, fresh-index diagnostic`. Install,
 `list-installed`, uninstall and `list-removed` passed on both legs.
 
-## 4. Per-push trigger
+## 4. Schedule: nightly only, always cold
 
-The workflow used to run only nightly and on manual dispatch. A push was not
-covered, which is why the failed `47029817125` run stayed the visible manual
-run even after the timeout fix.
+The workflow runs on:
 
-`.github/workflows/e2e.yml` now runs on:
-
-- every push to `main`;
-- every pull request targeting `main`;
 - the nightly `0 3 * * *` schedule;
 - manual `workflow_dispatch`.
 
-`concurrency: e2e-${{ github.ref }}` with `cancel-in-progress: true` cancels a
-superseded run on the same branch, so a 12–17 minute job cannot pile up behind
-a newer push. The matcher unit tests run first and fail in seconds if a
-question-set rule is broken.
+Push and pull-request triggers were tried and removed. One run costs 18m11s on
+the AIFinder leg, which is too much for every push, and a per-push gate also
+encourages caching the index to make it affordable. A cached index can hide a
+stale-index bug and can make a failure depend on cache state, so the E2E stays
+a real first-run proof instead.
 
-Cost: each ref now spends roughly 12–17 minutes of runner time per push. That
-is the price of the coverage the push trigger was asked to provide. If the cost
-becomes a problem, the smallest cut is a path filter that skips docs-only
-pushes, not a return to nightly-only.
+`concurrency: e2e-${{ github.ref }}` with `cancel-in-progress: true` lets a
+manual rerun supersede a stuck nightly run. The matcher unit tests run first
+and fail in seconds if a question-set rule is broken.
+
+The only CI cache is `~/.ollama/models`. There is no index cache, no venv
+cache and no built-binary cache. `run.py` deletes `/repo` before cloning, so
+every run starts from the pinned commit with an empty `.teammate/index`, then
+installs the freshly built VSIX. That is the real-life path: install a new
+extension, index, run the checks.
+
+### 4.1 Where the 18 minutes go
+
+From the job API for run `47252711252` (the push-triggered run that proved the
+new question set before the trigger was removed):
+
+| Job | Total | Index + questions + feature | Ollama install/cache | Go, npm, VSIX, VS Code, xvfb, host |
+|---|---|---|---|---|
+| cypress | 9.5 min | 5.4 min | 1.7 min | ~2.4 min |
+| AIFinder | 18.1 min | **13.6 min** | 2.1 min | ~2.4 min |
+
+The matrix legs run in parallel, so wall time is the AIFinder leg. The 13.6
+minute step is dominated by the cold index of 23 files / 873 chunks on a CPU
+runner, then five blocking questions plus two probes and the feature re-index.
+That is acceptable once a night; it is not acceptable on every push.
+
+The blocking results in that run were 3/3 on each repo plus the feature
+question. The probes:
+
+- cypress `login-step-definition` failed both attempts;
+- AIFinder `sync-calls-connection` failed both attempts;
+- both negative probes passed on the second attempt.
+
+So the references gap is systematic on both repositories, while the negative
+probe is flaky rather than consistently wrong.
+
+### 4.2 Cache correctness is a separate test
+
+Because the E2E never reuses an index, it cannot prove that an existing cache
+notices edits. That is covered by
+`TestProjectIndexer_ReusesCacheAcrossRestart` in
+`internal/index/hashcache_test.go`:
+
+1. process 1 indexes two files and writes `content_hashes.json`;
+2. process 2 starts from that directory and skips the unchanged file;
+3. process 2 re-indexes a modified file and persists its new hash;
+4. process 3 sees the modified file as unchanged and indexes a newly added
+   file.
+
+The test reads the on-disk cache, not an in-memory shortcut, so a broken cache
+load or a missing save fails it. This is the `watch` path: a full `index` run
+is a rebuild by design and is not expected to reuse hashes.
 
 ## 5. What this record does not prove
 
