@@ -9,33 +9,62 @@
   "questions": [
     {
       "id": "home-sauce-page",
-      "prompt": "Where is homeSaucePage defined? Answer with the file path.",
-      "expect_all": ["cypress/pages/LoginPage.js"],
-      "timeout_seconds": 300
-    },
-    {
-      "id": "click-login",
-      "prompt": "Where is clickLogin defined? Answer with the file path.",
-      "expect_all": ["cypress/pages/LoginPage.js"],
-      "timeout_seconds": 300
-    },
-    {
-      "id": "type-password",
-      "prompt": "Where is typePassword defined? Answer with the file path.",
+      "kind": "definition",
+      "prompt": "Where is `homeSaucePage` defined? Answer with the file path.",
       "expect_all": ["cypress/pages/LoginPage.js"],
       "timeout_seconds": 300
     },
     {
       "id": "home-sauce-methods",
-      "prompt": "What methods does homeSaucePage have? Answer with the method names.",
+      "kind": "structure",
+      "prompt": "What methods does `homeSaucePage` have? Answer with the method names.",
       "expect_all": ["typeUsername", "typePassword", "clickLogin"],
+      "timeout_seconds": 300
+    },
+    {
+      "id": "click-login-behavior",
+      "kind": "behavior",
+      "prompt": "What does `clickLogin` do? Answer in one sentence.",
+      "expect_all": ["click"],
+      "expect_any": ["login button", "loginBtn", "#login-button"],
+      "timeout_seconds": 300
+    },
+    {
+      "id": "login-step-definition",
+      "kind": "references",
+      "blocking": false,
+      "prompt": "Which step definition file calls `loginPage.clickLogin()`? Answer with the file path.",
+      "expect_all": ["step_definitions/login.js"],
+      "timeout_seconds": 300
+    },
+    {
+      "id": "unknown-page",
+      "kind": "negative",
+      "blocking": false,
+      "prompt": "Where is `homeSaucePage2` defined? Answer with the file path.",
+      "expect_any": [
+        "not defined",
+        "no definition",
+        "could not find",
+        "couldn't find",
+        "cannot find",
+        "can't find",
+        "not found",
+        "does not exist",
+        "no such",
+        "unable to find",
+        "not present",
+        "no matching",
+        "not in the index",
+        "not indexed"
+      ],
       "timeout_seconds": 300
     }
   ],
   "feature": {
     "file": "cypress/e2e_feature.js",
     "content": "// Deterministic feature-ingestion marker for the end-to-end check.\nfunction teammateE2eMarker() {\n  return 42;\n}\n\nmodule.exports = { teammateE2eMarker };\n",
-    "question": "Where is teammateE2eMarker defined? Answer with the file path.",
+    "question": "Where is `teammateE2eMarker` defined? Answer with the file path.",
     "expect_all": ["cypress/e2e_feature.js"],
     "timeout_seconds": 300
   }

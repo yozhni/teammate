@@ -9,33 +9,62 @@
   "questions": [
     {
       "id": "get-product",
-      "prompt": "Where is get_product defined? Answer with the file path.",
+      "kind": "definition",
+      "prompt": "Where is `get_product` defined? Answer with the file path.",
       "expect_all": ["core/database.py"],
       "timeout_seconds": 300
     },
     {
-      "id": "get-connection",
-      "prompt": "Where is get_connection defined? Answer with the file path.",
-      "expect_all": ["core/database.py"],
+      "id": "sync-calls-connection",
+      "kind": "references",
+      "blocking": false,
+      "prompt": "Which function in `core/sync.py` calls `get_connection`? Answer with the function name.",
+      "expect_all": ["sync_products"],
       "timeout_seconds": 300
     },
     {
-      "id": "extract-volume-spec",
-      "prompt": "Where is _extract_volume_spec defined? Answer with the file path.",
-      "expect_all": ["core/database.py"],
+      "id": "volume-spec-behavior",
+      "kind": "behavior",
+      "prompt": "What does `_extract_volume_spec` do? Answer in one or two sentences.",
+      "expect_all": ["volume"],
+      "expect_any": ["mL", "ml", "unit", "regex", "regular expression", "pattern"],
       "timeout_seconds": 300
     },
     {
-      "id": "resolve-product-name",
-      "prompt": "Where is resolve_product_name defined? Answer with the file path.",
-      "expect_all": ["core/search.py"],
+      "id": "search-products-call",
+      "kind": "flow",
+      "prompt": "Which function does `search_products` in `core/search.py` call to run the SQL search? Answer with the function name.",
+      "expect_all": ["pg_search"],
+      "timeout_seconds": 300
+    },
+    {
+      "id": "unknown-symbol",
+      "kind": "negative",
+      "blocking": false,
+      "prompt": "Where is `parse_invoice_pdf` defined? Answer with the file path.",
+      "expect_any": [
+        "not defined",
+        "no definition",
+        "could not find",
+        "couldn't find",
+        "cannot find",
+        "can't find",
+        "not found",
+        "does not exist",
+        "no such",
+        "unable to find",
+        "not present",
+        "no matching",
+        "not in the index",
+        "not indexed"
+      ],
       "timeout_seconds": 300
     }
   ],
   "feature": {
     "file": "core/e2e_feature.py",
     "content": "\"\"\"Deterministic feature-ingestion marker for the end-to-end check.\"\"\"\n\n\ndef teammate_e2e_marker():\n    \"\"\"Return the marker value used by the E2E job.\"\"\"\n    return 42\n",
-    "question": "Where is teammate_e2e_marker defined? Answer with the file path.",
+    "question": "Where is `teammate_e2e_marker` defined? Answer with the file path.",
     "expect_all": ["core/e2e_feature.py"],
     "timeout_seconds": 300
   }

@@ -63,6 +63,10 @@ class QuestionResult:
     question_id: str
     prompt: str
     expect_all: list[str]
+    kind: str = "definition"
+    blocking: bool = True
+    expect_any: list[str] = field(default_factory=list)
+    expect_none: list[str] = field(default_factory=list)
     attempts: list[CommandResult] = field(default_factory=list)
     passed: bool = False
 
@@ -87,6 +91,7 @@ class CaseReport:
     feature_question: QuestionResult | None = None
     feature_file: str = ""
     failures: list[str] = field(default_factory=list)
+    probe_failures: list[str] = field(default_factory=list)
 
     @property
     def passed(self) -> bool:
@@ -185,9 +190,38 @@ def status(repo: Path, binary: str, config: Path) -> dict[str, Any]:
     return json.loads(result.output)
 
 
-def matches(output: str, expect_all: list[str]) -> bool:
+def matches(
+    output: str,
+    expect_all: list[str] | None = None,
+    expect_any: list[str] | None = None,
+    expect_none: list[str] | None = None,
+) -> bool:
+    """Checks the answer against all, any and forbidden substrings.
+
+    ``expect_all`` covers facts a good answer must contain; ``expect_any``
+    covers equivalent phrasings; ``expect_none`` rejects a known wrong answer,
+    such as a neighbouring file for a definition question.
+    """
     lowered = output.lower()
-    return all(needle.lower() in lowered for needle in expect_all)
+    if expect_all and not all(needle.lower() in lowered for needle in expect_all):
+        return False
+    if expect_any and not any(needle.lower() in lowered for needle in expect_any):
+        return False
+    if expect_none and any(needle.lower() in lowered for needle in expect_none):
+        return False
+    return True
+
+
+def expectation_text(question: QuestionResult) -> str:
+    """Renders the pass rule for a report row or failure message."""
+    parts: list[str] = []
+    if question.expect_all:
+        parts.append(f"all of {question.expect_all}")
+    if question.expect_any:
+        parts.append(f"any of {question.expect_any}")
+    if question.expect_none:
+        parts.append(f"none of {question.expect_none}")
+    return "; ".join(parts) if parts else "(no expectation)"
 
 
 def check_question(
@@ -199,7 +233,11 @@ def check_question(
     result = QuestionResult(
         question_id=question["id"],
         prompt=question["prompt"],
-        expect_all=list(question["expect_all"]),
+        expect_all=list(question.get("expect_all", [])),
+        kind=question.get("kind", "definition"),
+        blocking=bool(question.get("blocking", True)),
+        expect_any=list(question.get("expect_any", [])),
+        expect_none=list(question.get("expect_none", [])),
     )
     timeout = float(question.get("timeout_seconds", 300))
     for attempt in range(1, ATTEMPTS + 1):
@@ -219,7 +257,12 @@ def check_question(
             timeout,
         )
         result.attempts.append(run_result)
-        if run_result.exit_code == 0 and matches(run_result.output, result.expect_all):
+        if run_result.exit_code == 0 and matches(
+            run_result.output,
+            result.expect_all,
+            result.expect_any,
+            result.expect_none,
+        ):
             result.passed = True
             break
     return result
@@ -263,6 +306,7 @@ def write_report(report: CaseReport, report_dir: Path) -> None:
         "binary": report.binary,
         "passed": report.passed,
         "failures": report.failures,
+        "probe_failures": report.probe_failures,
         "index": command_payload(report.index),
         "status": report.status,
         "questions": [question_payload(question) for question in report.questions],
@@ -285,7 +329,7 @@ def write_answers(directory: Path, question: QuestionResult) -> None:
         f"# {question.question_id}",
         "",
         f"Prompt: {question.prompt}",
-        f"Expected: {question.expect_all}",
+        f"Expected: {expectation_text(question)}",
         f"Passed: {question.passed}",
         "",
     ]
@@ -325,8 +369,12 @@ def question_payload(question: QuestionResult | None) -> dict[str, Any] | None:
         return None
     return {
         "id": question.question_id,
+        "kind": question.kind,
+        "blocking": question.blocking,
         "prompt": question.prompt,
         "expect_all": question.expect_all,
+        "expect_any": question.expect_any,
+        "expect_none": question.expect_none,
         "passed": question.passed,
         "attempts": [command_payload(attempt) for attempt in question.attempts],
     }
@@ -367,8 +415,8 @@ def markdown_report(report: CaseReport) -> str:
             "",
             "## Questions",
             "",
-            "| ID | Result | Attempts | Seconds | Expected |",
-            "| --- | --- | --- | --- | --- |",
+            "| ID | Kind | Blocking | Result | Attempts | Seconds | Expected |",
+            "| --- | --- | --- | --- | --- | --- | --- |",
         ]
     )
     for question in report.questions:
@@ -385,15 +433,29 @@ def markdown_report(report: CaseReport) -> str:
     if report.failures:
         lines.extend(["", "## Failures", ""])
         lines.extend(f"- {failure}" for failure in report.failures)
+    if report.probe_failures:
+        lines.extend(
+            [
+                "",
+                "## Non-blocking probes",
+                "",
+                "These questions record known capability gaps. They do not fail "
+                "the pipeline smoke job, but a pass should not be read as "
+                "coverage of the probe.",
+                "",
+            ]
+        )
+        lines.extend(f"- {failure}" for failure in report.probe_failures)
     return "\n".join(lines) + "\n"
 
 
 def question_row(question: QuestionResult) -> str:
     verdict = "PASS" if question.passed else "FAIL"
-    expected = ", ".join(question.expect_all)
+    blocking = "yes" if question.blocking else "probe"
     return (
-        f"| {question.question_id} | {verdict} | {len(question.attempts)} | "
-        f"{question.seconds:.1f} | {expected} |"
+        f"| {question.question_id} | {question.kind} | {blocking} | "
+        f"{verdict} | {len(question.attempts)} | {question.seconds:.1f} | "
+        f"{expectation_text(question)} |"
     )
 
 
@@ -445,9 +507,15 @@ def main() -> int:
             result = check_question(repo, report.binary, config, question)
             report.questions.append(result)
             if not result.passed:
-                report.failures.append(
-                    f"question {result.question_id} did not contain {result.expect_all}"
+                message = (
+                    f"question {result.question_id} did not satisfy: "
+                    f"{expectation_text(result)}"
                 )
+                if result.blocking:
+                    report.failures.append(message)
+                else:
+                    report.probe_failures.append(message)
+                    print(f"::warning title=E2E probe {report.name}::{message}")
 
         feature = case.get("feature")
         if feature and not args.skip_feature:
@@ -467,15 +535,18 @@ def main() -> int:
                     config,
                     {
                         "id": "feature-ingestion",
+                        "kind": "feature",
                         "prompt": feature["question"],
-                        "expect_all": feature["expect_all"],
+                        "expect_all": feature.get("expect_all", []),
+                        "expect_any": feature.get("expect_any", []),
+                        "expect_none": feature.get("expect_none", []),
                         "timeout_seconds": feature.get("timeout_seconds", 300),
                     },
                 )
                 if not report.feature_question.passed:
                     report.failures.append(
-                        "feature ingestion question did not contain "
-                        f"{report.feature_question.expect_all}"
+                        "feature ingestion question did not satisfy: "
+                        f"{expectation_text(report.feature_question)}"
                     )
     except Exception as error:  # noqa: BLE001 - the report must survive any failure
         report.failures.append(str(error))
