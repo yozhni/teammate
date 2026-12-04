@@ -1,0 +1,56 @@
+{
+  "name": "c19-single",
+  "corpus": "spf13/cobra@adbc8813",
+  "questions": [
+    {
+      "id": "q1",
+      "prompt": "Where is the `Execute` method defined?",
+      "expect_all": ["command.go"]
+    },
+    {
+      "id": "q2",
+      "prompt": "Where is the `ParseFlags` method defined?",
+      "expect_all": ["command.go"]
+    },
+    {
+      "id": "q3",
+      "prompt": "Which file defines the `PositionalArgs` type?",
+      "expect_all": ["args.go"]
+    },
+    {
+      "id": "q4",
+      "prompt": "Which file defines the `Command` struct?",
+      "expect_all": ["command.go"]
+    },
+    {
+      "id": "q5",
+      "prompt": "Which file defines `GenBashCompletionV2`?",
+      "expect_all": ["bash_completionsV2.go"]
+    },
+    {
+      "id": "q6",
+      "prompt": "Which file defines the `NoArgs` function?",
+      "expect_all": ["args.go"]
+    },
+    {
+      "id": "q7",
+      "prompt": "Which file defines the `MarkFlagsMutuallyExclusive` method?",
+      "expect_all": ["flag_groups.go"]
+    },
+    {
+      "id": "q8",
+      "prompt": "Which file defines the `GenManTree` function?",
+      "expect_all": ["doc/man_docs.go"]
+    },
+    {
+      "id": "q9",
+      "prompt": "Which file defines the `EnablePrefixMatching` variable?",
+      "expect_all": ["cobra.go"]
+    },
+    {
+      "id": "q10",
+      "prompt": "Which file defines the `SetFlagErrorFunc` method?",
+      "expect_all": ["command.go"]
+    }
+  ]
+}

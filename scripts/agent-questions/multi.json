@@ -1,0 +1,41 @@
+{
+  "name": "c19-multi",
+  "corpus": "spf13/cobra@adbc8813",
+  "scenarios": [
+    {
+      "id": "m1",
+      "turn1": "Which file defines the `Command` struct?",
+      "expect_turn1": ["command.go"],
+      "turn2": "Which package does that file belong to?",
+      "expect_turn2": ["cobra"]
+    },
+    {
+      "id": "m2",
+      "turn1": "Where is the `ParseFlags` method defined?",
+      "expect_turn1": ["command.go"],
+      "turn2": "What is the name of the type that method is attached to?",
+      "expect_turn2": ["Command"]
+    },
+    {
+      "id": "m3",
+      "turn1": "Which file defines `ExecuteC`?",
+      "expect_turn1": ["command.go"],
+      "turn2": "Is that file in the same package as `Command`?",
+      "expect_turn2": ["yes", "same package"]
+    },
+    {
+      "id": "m4",
+      "turn1": "Which file defines the `CompletionOptions` type?",
+      "expect_turn1": ["completions.go"],
+      "turn2": "What is the name of that file's package?",
+      "expect_turn2": ["cobra"]
+    },
+    {
+      "id": "m5",
+      "turn1": "Which functions in `command.go` call `execute`?",
+      "expect_turn1": ["ExecuteC"],
+      "turn2": "Which of those files did you just name?",
+      "expect_turn2": ["command.go"]
+    }
+  ]
+}

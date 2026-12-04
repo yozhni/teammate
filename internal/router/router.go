@@ -215,6 +215,7 @@ func (r *Router) RouteAgent(ctx context.Context, query string) (*RouteResult, er
 	a.SetDebug(r.debug)
 	a.SetProjectRoot(r.projectRoot)
 	a.SetStack(r.builder.StackSummary())
+	a.SetHistory(r.history)
 	answer, err := a.Run(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("agent run: %w", err)

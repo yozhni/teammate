@@ -99,6 +99,63 @@ func createTestSearcher(t *testing.T) index.Searcher {
 	return &agentSearcher{query: graph.CreateQuery(store)}
 }
 
+func TestAgent_SecondRequestCarriesHistory(t *testing.T) {
+	searcher := createTestSearcher(t)
+	client := &mockLLMClient{
+		responses: []string{"<answer>It belongs to package cobra.</answer>"},
+	}
+
+	a := CreateAgent(client, searcher, 50*1024*1024, testBudget)
+	a.SetHistory([]types.Message{
+		{Role: "user", Content: "Which file defines Command?"},
+		{Role: "assistant", Content: "command.go"},
+	})
+
+	if _, err := a.Run(context.Background(), "Which package does that file belong to?"); err != nil {
+		t.Fatalf("Run failed: %v", err)
+	}
+	if len(client.seen) != 1 {
+		t.Fatalf("expected one LLM request, got %d", len(client.seen))
+	}
+	got := client.seen[0]
+	want := []types.Message{
+		{Role: "system", Content: got[0].Content},
+		{Role: "user", Content: "Which file defines Command?"},
+		{Role: "assistant", Content: "command.go"},
+		{Role: "user", Content: "Which package does that file belong to?"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("request has %d messages, want %d: %+v", len(got), len(want), got)
+	}
+	for i := range want {
+		if got[i].Role != want[i].Role || got[i].Content != want[i].Content {
+			t.Errorf("message %d = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+	if strings.Contains(got[3].Content, "<tool") {
+		t.Error("the current query was replaced with a tool instruction")
+	}
+}
+
+func TestAgent_EmptyHistoryNoOp(t *testing.T) {
+	searcher := createTestSearcher(t)
+	client := &mockLLMClient{
+		responses: []string{"<answer>done</answer>"},
+	}
+
+	a := CreateAgent(client, searcher, 50*1024*1024, testBudget)
+	if _, err := a.Run(context.Background(), "explain auth"); err != nil {
+		t.Fatalf("Run failed: %v", err)
+	}
+	got := client.seen[0]
+	if len(got) != 2 {
+		t.Fatalf("request has %d messages, want 2: %+v", len(got), got)
+	}
+	if got[0].Role != "system" || got[1].Role != "user" || got[1].Content != "explain auth" {
+		t.Errorf("unexpected request shape: %+v", got)
+	}
+}
+
 func TestAgent_SingleStep(t *testing.T) {
 	searcher := createTestSearcher(t)
 	client := &mockLLMClient{
@@ -419,6 +476,82 @@ func TestTrimHistory_OverBudgetDropsOldest(t *testing.T) {
 	if len(got) < len(msgs) {
 		t.Logf("dropped %d oldest message pairs", (len(msgs)-len(got))/2)
 	}
+}
+
+func TestTrimHistory_KeepsNewestPairs(t *testing.T) {
+	msgs := []types.Message{
+		{Role: "system", Content: "sys"},
+		{Role: "user", Content: "query"},
+	}
+	for i := 0; i < 5; i++ {
+		msgs = append(msgs,
+			types.Message{Role: "assistant", Content: fmt.Sprintf("call %d", i)},
+			types.Message{Role: "user", Content: strings.Repeat("r", 5000)})
+	}
+
+	a := &Agent{contextBudget: 2000}
+	got := a.trimHistory(msgs)
+
+	if got[0].Role != "system" || got[1].Content != "query" {
+		t.Fatalf("fixed prefix changed: %+v", got[:2])
+	}
+	if !containsMessage(got, "call 4") {
+		t.Error("newest step pair was dropped")
+	}
+	if containsMessage(got, "call 0") {
+		t.Error("oldest step pair survived")
+	}
+}
+
+func TestTrimHistory_HistoryAndQueryPreserved(t *testing.T) {
+	history := []types.Message{
+		{Role: "user", Content: "prior question"},
+		{Role: "assistant", Content: "prior answer"},
+	}
+	msgs := []types.Message{
+		{Role: "system", Content: "sys"},
+		history[0],
+		history[1],
+		{Role: "user", Content: "current query"},
+	}
+	for i := 0; i < 5; i++ {
+		msgs = append(msgs,
+			types.Message{Role: "assistant", Content: fmt.Sprintf("call %d", i)},
+			types.Message{Role: "user", Content: strings.Repeat("r", 5000)})
+	}
+
+	a := &Agent{contextBudget: 2500, history: history}
+	got := a.trimHistory(msgs)
+
+	if len(got) < 4 {
+		t.Fatalf("fixed prefix was truncated: %+v", got)
+	}
+	if got[0].Role != "system" || got[0].Content != "sys" {
+		t.Errorf("system prompt changed: %+v", got[0])
+	}
+	for i, want := range history {
+		if got[1+i] != want {
+			t.Errorf("history message %d = %+v, want %+v", i, got[1+i], want)
+		}
+	}
+	if got[3].Role != "user" || got[3].Content != "current query" {
+		t.Errorf("current query changed: %+v", got[3])
+	}
+	if containsMessage(got, "call 0") {
+		t.Error("oldest step pair survived")
+	}
+	if !containsMessage(got, "call 4") {
+		t.Error("newest step pair was dropped")
+	}
+}
+
+func containsMessage(msgs []types.Message, content string) bool {
+	for _, msg := range msgs {
+		if msg.Content == content {
+			return true
+		}
+	}
+	return false
 }
 
 func TestReadFileTool_WindowCap(t *testing.T) {

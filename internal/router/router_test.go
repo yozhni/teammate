@@ -279,6 +279,43 @@ func TestRouter_RouteAgent(t *testing.T) {
 	}
 }
 
+func TestRouter_RouteAgent_PassesHistory(t *testing.T) {
+	searcher := createTestSearcher(t)
+	var captured []index.Message
+	mock := &mockOllamaClient{
+		chatFunc: func(ctx context.Context, messages []index.Message, opts *llm.ChatOptions) (*llm.ChatResponse, error) {
+			captured = append([]index.Message(nil), messages...)
+			return &llm.ChatResponse{
+				Message: index.Message{Role: "assistant", Content: "<answer>cobra</answer>"},
+			}, nil
+		},
+	}
+
+	r := &Router{
+		client:      mock,
+		loader:      llm.CreatePromptLoader("../../configs/prompts"),
+		builder:     index.CreateContextBuilder(searcher),
+		model:       "test-model",
+		agentBudget: 8000,
+	}
+	r.SetHistory([]types.Message{
+		{Role: "user", Content: "Which file defines Command?"},
+		{Role: "assistant", Content: "command.go"},
+	})
+
+	if _, err := r.RouteAgent(context.Background(), "Which package does that file belong to?"); err != nil {
+		t.Fatalf("RouteAgent failed: %v", err)
+	}
+	if len(captured) != 4 {
+		t.Fatalf("agent saw %d messages, want 4: %+v", len(captured), captured)
+	}
+	if captured[1].Content != "Which file defines Command?" ||
+		captured[2].Content != "command.go" ||
+		captured[3].Content != "Which package does that file belong to?" {
+		t.Errorf("history was not inserted before the query: %+v", captured)
+	}
+}
+
 func TestVerifyReferences_NoRefs(t *testing.T) {
 	input := "No file references here."
 	result := verifyReferences(input)

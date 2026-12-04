@@ -56,6 +56,7 @@ type Agent struct {
 	contextBudget   int
 	maxOutputTokens int
 	stack           string
+	history         []types.Message
 	debug           io.Writer
 }
 
@@ -103,6 +104,12 @@ func (a *Agent) SetStack(summary string) {
 	a.stack = summary
 }
 
+// SetHistory sets prior conversation turns inserted after the system prompt.
+// The slice is copied so a caller can reuse its buffer after the call.
+func (a *Agent) SetHistory(history []types.Message) {
+	a.history = append([]types.Message(nil), history...)
+}
+
 // chatOpts returns the options for a step, applying the output-token cap.
 func (a *Agent) chatOpts() *llm.ChatOptions {
 	if a.maxOutputTokens <= 0 {
@@ -114,10 +121,10 @@ func (a *Agent) chatOpts() *llm.ChatOptions {
 
 // Run executes the agent loop until the LLM produces an answer or max steps is reached.
 func (a *Agent) Run(ctx context.Context, query string) (string, error) {
-	messages := []types.Message{
-		{Role: "system", Content: a.buildSystemPrompt()},
-		{Role: "user", Content: query},
-	}
+	messages := make([]types.Message, 0, 2+len(a.history))
+	messages = append(messages, types.Message{Role: "system", Content: a.buildSystemPrompt()})
+	messages = append(messages, a.history...)
+	messages = append(messages, types.Message{Role: "user", Content: query})
 
 	malformedCalls := 0
 	failedReads := 0
@@ -405,12 +412,14 @@ func snippet(content string, max int) string {
 	return content[:cut] + "…"
 }
 
-// trimHistory drops oldest assistant/user tool-result pairs until the total
-// message history fits the agent's context budget. The system prompt
-// (index 0) and the user query (index 1) are always preserved. Pairs are
-// removed in order, so the most recent reasoning context survives.
+// trimHistory drops the oldest assistant/user tool-result pairs until the total
+// message history fits the agent's context budget. The fixed prefix — the
+// system prompt, the prior conversation and the current query — is always
+// preserved. Pairs are removed from the front of the reasoning steps, so the
+// most recent tool call and its result survive.
 func (a *Agent) trimHistory(msgs []types.Message) []types.Message {
-	if len(msgs) <= 2 {
+	fixed := 1 + len(a.history) + 1 // system + history + current query
+	if len(msgs) <= fixed {
 		return msgs
 	}
 
@@ -419,12 +428,19 @@ func (a *Agent) trimHistory(msgs []types.Message) []types.Message {
 		return msgs
 	}
 
-	keep := 2
-	for total > a.contextBudget && keep+1 < len(msgs) {
-		total -= estimateMessageTokens(msgs[keep : keep+2])
-		keep += 2
+	drop := fixed
+	for total > a.contextBudget && drop+1 < len(msgs) {
+		total -= estimateMessageTokens(msgs[drop : drop+2])
+		drop += 2
 	}
-	return msgs[:keep]
+	if drop == fixed {
+		return msgs
+	}
+
+	out := make([]types.Message, 0, len(msgs)-(drop-fixed))
+	out = append(out, msgs[:fixed]...)
+	out = append(out, msgs[drop:]...)
+	return out
 }
 
 // estimateMessageTokens sums the estimated token count of each message.
