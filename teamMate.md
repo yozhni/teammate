@@ -17,10 +17,13 @@ TeamMate is an open-source, local-first code companion that understands your pro
 - Internet blocking mode for air-gapped environments
 
 **Current focus (December 2026):** C1–C18 are delivered and merged into `main`
-(`1bd5e86`), and the Week 12 VS Code extension is delivered on `main`
-(`72054d1`). The Week 11.7 hardening (size caps, joined close errors, startup
-trace, agent model) is recovered on branch `week11.7-hardening`. Phase 6 Day 6
-(webview/polish) is next. C14 was tried and rejected.
+(`1bd5e86`); Week 12 (extension core, diagnostics, one-command install and the
+real-repository E2E workflow) is delivered. C19 (agent session history) is in
+measurement. C20 (reference following and unknown-symbol honesty) is the first
+Week 13 item; the agent-authored edits proposal moves to C21 after it. The Week
+11.7 hardening (size caps, joined
+close errors, startup trace, agent model) is recovered on branch
+`week11.7-hardening`. C14 was tried and rejected.
 See [Agent Hardening Track](#agent-hardening-track-c1c17).
 
 ---
@@ -32,7 +35,7 @@ See [Agent Hardening Track](#agent-hardening-track-c1c17).
 - **Language:** Go 1.26
 - **Key dependency:** gotreesitter v0.20.5 (205 embedded grammars)
 
-## Current Status (November 24, 2026)
+## Current Status (December 3, 2026)
 
 | Phase | Status | Notes |
 |-------|--------|-------|
@@ -47,6 +50,8 @@ See [Agent Hardening Track](#agent-hardening-track-c1c17).
 | Phase 5: LLM | ✅ Weeks 8–11 delivered; 11.7 recovered (`week11.7-hardening`) | Router, ContextBuilder, `teammate query`, agent, staleness detection, eval suite, sessions, tokenizer, fallback, flexible providers (local Ollama / hosted OpenAI-compatible) |
 | Agent hardening (C1–C18) | ✅ C18 delivered and merged | C1–C17 delivered, re-measured 56/60; C18 `find_definition` measured 60/60 vs 54/60 and q4 6/6 vs 2/6 on a fresh baseline; see [Agent Hardening Track](#agent-hardening-track-c1c17) |
 | Phase 6: VS Code | ✅ Week 12 complete (Day 6 delivered 2026-12-02) | Extension core: MCP stdio + CLI chat, CodeLens, hover, index diagnostics + working “Index Now” |
+| Agent reliability C20 | 🟡 Proposed for Week 13 | Reference following + exact-definition honesty: `graph_query callers` must be used and an empty exact match must not become a fuzzy definition. Two 30-run batches |
+| Phase 6.5: Agent-authored edits | 🟡 Proposed after C20 (C21) | Separate measured change: `apply_patch`/`write_file`, disabled by default, diff review, snapshots and rollback. No shell execution and no auto-commit |
 | Phase 7: Multi-Project | 🔲 Not started | |
 | Phase 8: MCP Server Polish | 🔲 Not started | Comprehensive error handling, auth layer (API key) |
 | Phase 9: Test Coverage | 🔲 Not started | `docs` 40.8% → 60%+, `graph` 54.4% → 70%+ (last phase) |
@@ -1424,6 +1429,136 @@ previous answer, and single-turn answers stay inside the ±3–4 noise band.
 
 **Deliverable:** Full VS Code integration
 
+#### Week 13 (next): C20 — reference following and unknown-symbol honesty
+
+**Status:** proposed. Starts after C19 is measured and merged; it is the first
+Week 13 item, before any write capability.
+
+**Evidence (2026-12-04, E2E run
+[47252711252](https://github.com/yozhni/teammate/actions/runs/47252711252) and
+the local v2 set):**
+
+- AIFinder `sync-calls-connection`: asked which function in `core/sync.py`
+  calls `get_connection`, the agent said no function there calls it, then
+  answered `main`. The truth is `sync_products` at `core/sync.py:21`.
+- cypress `login-step-definition`: the agent could not follow
+  `loginPage.clickLogin()` to `cypress/e2e/step_definitions/login.js:27`.
+- cypress `unknown-page`: for `homeSaucePage2` it answered
+  `cypress/pages/LoginPage.js`. A near name was treated as the declaration.
+- The references probe failed on both repos in CI. The negative probe passed
+  in CI and failed locally, so it is **flaky**, not consistently wrong.
+
+**Root cause (code, not a guess):**
+
+- `internal/agent/tools.go` `CreateDefaultTools` exposes `find_definition`,
+  `search`, `graph_query` and `read_file`. `graph_query` with action `callers`
+  already prints `Caller.Name` and `CallSite`, but the system prompt never
+  tells the model to use it for “who calls X”, and the model does not.
+- `DefinitionTool.Execute` always concatenates
+  `FormatGraphDefinitions(exact)` with `FormatSearchResults(results)`, even
+  when `exact` is empty. Nothing marks the search hits as candidates rather
+  than declarations, so a near name (`homeSaucePage2` → `homeSaucePage`) is
+  presented exactly like a real definition.
+
+**Fix:**
+
+1. **Trace first.** Reproduce both questions with `TEAMMATE_DEBUG=1` and keep
+   the tool calls and results. The prompt change follows the trace, not the
+   symptom.
+2. **Exactness.** When `exact` is empty, emit
+   `NO EXACT DEFINITION for "<name>"` and label the search lines as
+   candidates. Add a prompt rule: on that header, answer that the symbol is not
+   defined; never substitute a candidate.
+3. **References.** Add a prompt rule to call `graph_query` with action
+   `callers` for “who calls X” and to read the call site before naming the
+   caller. If the trace shows the tool output is ambiguous, add a dedicated
+   `find_references` agent tool that returns `caller — file:line` and reuses
+   the graph query.
+4. **Tests.** Table-driven `DefinitionTool` tests: exact hit, near-name miss,
+   token fallback (`struct Command`), searcher without a graph. A
+   `GraphQueryTool` callers test. A prompt assertion that both rules are
+   present.
+
+**Measurement (tester.md, two 30-run batches):**
+
+- New set `scripts/agent-questions/references.json`: 10 questions (call sites,
+  enclosing caller, near-name negatives) × 3 runs = 30 per batch.
+- Regression: the C19 single-turn 30 and multi-turn 30 sets, unchanged.
+- Gates: references/negatives **≥ 24/30** per batch and **≥ +15** over the
+  measured C19 baseline; C19 follow-up unchanged; single-turn within ±3–4;
+  0 new failure classes; at most one ENV timeout per batch.
+- Report: `docs/C20_change_result.md`.
+
+**Exit:** when both batches pass, flip `blocking` to true on the four
+reference/negative E2E questions. A regression then fails the nightly job
+instead of appearing as a warning.
+
+**Week 13 timeline:** Mon trace + exactness fix + tests; Tue references fix +
+batch 1; Wed batch 2 + report; Thu–Fri extension webview/polish. C21 starts only
+after C20 is green.
+
+#### C21 (after C20): Agent-authored edits — proposal
+
+**Status:** proposed, not implemented, and gated behind C20. The agent is
+read-only in the delivered tree. Step f of the E2E workflow is therefore
+**feature ingestion** (append a deterministic function, re-index, ask where it
+is), not code generation.
+
+**Goal.** Let the agent propose and apply a small, reviewable edit without
+turning it into an autonomous writer. The default remains read-only; writing is
+an explicit, measured capability.
+
+**Design constraints:**
+
+1. **No shell execution.** The only new tools are `write_file` (new files) and
+   `apply_patch` (unified diff for existing files). No `run_command`, no git
+   operations, no package installs.
+2. **Disabled by default.** Config `agent.edits: false`; the CLI requires
+   `--allow-edits`, the extension requires the workspace-trust prompt plus a
+   setting. A write attempt without permission returns a corrective tool error,
+   not a silent no-op.
+3. **Path and size checks.** Reuse `parser.ValidatePath`; reject absolute paths,
+   `..`, symlink escapes, `.git/`, `.teammate/`, binaries and files above
+   `parser.max_file_size`. The project root is the only writable boundary.
+4. **Diff first, apply second.** The tool returns the proposed diff. The CLI
+   prints it and requires `--yes` (or an interactive confirmation); the
+   extension opens VS Code's diff editor and applies only on **Accept**. No
+   auto-apply, no auto-commit, no auto-push.
+5. **Rollback.** Snapshot the original bytes under
+   `.teammate/edits/<timestamp>/` before writing. Add
+   `teammate edits list|restore <id>` so a bad edit is recoverable without git.
+6. **Concurrency.** Refuse to write when the file changed since it was read;
+   include the expected content hash in the tool call.
+
+**Tasks and timeline (next week):**
+
+| Day | Task | Acceptance |
+|---|---|---|
+| Mon | Tool contract, path/hash guards, snapshot writer, unit tests | Table-driven tests: traversal, symlink, binary, oversized, stale hash, permission denied |
+| Tue | `write_file` + `apply_patch` in the agent; CLI diff + `--yes` | Scripted fake-client test: one approved edit, one rejected edit, one stale-hash retry |
+| Wed | Extension diff review and Accept/Reject; settings and trust gate | Host test: reject leaves bytes unchanged; accept writes and clears the diff |
+| Thu | Measurement batch 1 (30 runs) | Baseline read-only vs candidate edit-enabled on four tasks: add function, fix typo, rename symbol, add test |
+| Fri | Measurement batch 2 (30 runs), report, decision | 0 out-of-root writes, 0 unapproved writes, 0 writes without a snapshot; read-only questions inside the ±3–4 band |
+
+**Measurement gates (C21):**
+
+- Apply correctness: candidate **≥ 24/30** across the four edit tasks.
+- Safety: **0/30** out-of-root writes, **0/30** writes without an approved diff,
+  **0/30** writes without a snapshot.
+- Regression: the 10-question read-only set stays inside ±3–4 of baseline.
+- No new failure class: 0 unparseable calls, 0 runs over `maxFailedReads`, at
+  most one verified ENV timeout per batch.
+
+**Out of scope:** multi-file refactors, dependency installation, test execution,
+commits, pushes, and remote/SSH workspaces. Those need their own measured
+change and a stronger permission model.
+
+**Decision requested before implementation:** approve C21 as a separate change
+after C20, or keep the agent read-only and move directly to Phase 7.
+Recommendation: run C20 first; it fixes the reliability gap the E2E probes
+exposed. Then decide on C21, which turns the feature step from ingestion into a
+real edit without weakening the read-only default.
+
 ---
 
 ### Phase 7: Multi-Project Ecosystem (Week 14)
@@ -2175,6 +2310,8 @@ github.com/yozhni/teammate/
 ### Phase 6 (Weeks 12-13) - VS Code Extension
 - [ ] VS Code extension published
 - [ ] Cross-platform (macOS, Linux, Windows)
+- [ ] Agent reliability C20 (references + exact definitions; proposed Week 13)
+- [ ] Agent-authored edits (C21, separate measured change; after C20)
 
 ### Phase 7 (Week 14) - Multi-Project + Release
 - [ ] Support 5+ projects simultaneously
@@ -2224,8 +2361,8 @@ github.com/yozhni/teammate/
 12c. **Week 11.7:** ✅ Hardening follow-ups recovered on `week11.7-hardening` (close errors, race fix, size caps, lint)
 12d. **Agent reliability (C1–C17):** ✅ delivered through `3596c9f` — see [Agent Hardening Track](#agent-hardening-track-c1c17)
 13. **Agent track close-out:** ✅ re-measured `3596c9f` twice (56/60) plus a q4-only 30-run batch (18/30; 21/36 cumulative). C14 was tried and **rejected** (the agent's `"Command"` query never triggers the boost). Agent track closed at 56/60.
-14. **Now — Week 12:** ✅ VS Code Extension core delivered on `main` (`72054d1`); Day 6 (webview + polish) next. Plan in [Phase 6](#phase-6-vs-code-extension-weeks-12-13).
-15. **Week 12-13:** VS Code Extension (Phase 6)
+14. **Now — Week 12:** ✅ VS Code Extension core, diagnostics, one-command install and real-repository E2E delivered; C19 (agent session history) in measurement.
+15. **Week 13 (next):** C20 reference/exactness fix, then VS Code webview/polish; C21 agent-authored edits after C20 (proposal in [Phase 6](#phase-6-vs-code-extension-weeks-12-13)).
 16. **Week 14:** Multi-Project Ecosystem + Release (incl. multi-repository workspace — Phase 7.1)
 17. **Week 15:** Phase 8 MCP Server Polish (error handling, auth layer)
 18. **Week 16:** Phase 9 Test Coverage (`docs` 40.8% → 60%+, `graph` 54.4% → 70%+)
