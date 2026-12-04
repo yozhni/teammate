@@ -16,12 +16,14 @@ TeamMate is an open-source, local-first code companion that understands your pro
 - Cross-platform (macOS, Linux, Windows)
 - Internet blocking mode for air-gapped environments
 
-**Current focus (December 2026):** C1–C18 are delivered and merged into `main`
-(`1bd5e86`); Week 12 (extension core, diagnostics, one-command install and the
-real-repository E2E workflow) is delivered. C19 (agent session history) is in
-measurement. C20 (reference following and unknown-symbol honesty) is the first
-Week 13 item; the agent-authored edits proposal moves to C21 after it. The Week
-11.7 hardening (size caps, joined
+**Current focus (December 2026):** C1–C19 are delivered and merged into `main`
+(`7eb2bea`); Week 12 (extension core, diagnostics, one-command install and the
+real-repository E2E workflow) is delivered. C19 (agent session history) is
+measured and merged: multi-turn follow-ups 7/30 and 6/30 before, 28/30 and
+28/30 after, single-turn 30/30 unchanged. The E2E is now nightly-only and
+always cold, with cache reuse tested separately. C20 (reference following and
+unknown-symbol honesty) is the first Week 13 item; the agent-authored edits
+proposal moves to C21 after it. The Week 11.7 hardening (size caps, joined
 close errors, startup trace, agent model) is recovered on branch
 `week11.7-hardening`. C14 was tried and rejected.
 See [Agent Hardening Track](#agent-hardening-track-c1c17).
@@ -35,7 +37,7 @@ See [Agent Hardening Track](#agent-hardening-track-c1c17).
 - **Language:** Go 1.26
 - **Key dependency:** gotreesitter v0.20.5 (205 embedded grammars)
 
-## Current Status (December 3, 2026)
+## Current Status (December 4, 2026)
 
 | Phase | Status | Notes |
 |-------|--------|-------|
@@ -50,7 +52,8 @@ See [Agent Hardening Track](#agent-hardening-track-c1c17).
 | Phase 5: LLM | ✅ Weeks 8–11 delivered; 11.7 recovered (`week11.7-hardening`) | Router, ContextBuilder, `teammate query`, agent, staleness detection, eval suite, sessions, tokenizer, fallback, flexible providers (local Ollama / hosted OpenAI-compatible) |
 | Agent hardening (C1–C18) | ✅ C18 delivered and merged | C1–C17 delivered, re-measured 56/60; C18 `find_definition` measured 60/60 vs 54/60 and q4 6/6 vs 2/6 on a fresh baseline; see [Agent Hardening Track](#agent-hardening-track-c1c17) |
 | Phase 6: VS Code | ✅ Week 12 complete (Day 6 delivered 2026-12-02) | Extension core: MCP stdio + CLI chat, CodeLens, hover, index diagnostics + working “Index Now” |
-| Agent reliability C20 | 🟡 Proposed for Week 13 | Reference following + exact-definition honesty: `graph_query callers` must be used and an empty exact match must not become a fuzzy definition. Two 30-run batches |
+| Agent session history C19 | ✅ Complete and merged (`be34ae6`) | History reaches `Run`; `trimHistory` keeps the newest pairs. Follow-ups 28/30 in both batches vs 7/30 and 6/30; single-turn 30/30 unchanged. Report: `docs/C19_change_result.md` |
+| Agent reliability C20 | 🟡 Plan ready for Week 13 | Reference following + exact-definition honesty: `graph_query callers` must be used and an empty exact match must not become a fuzzy definition. Plan below; two 30-run batches |
 | Phase 6.5: Agent-authored edits | 🟡 Proposed after C20 (C21) | Separate measured change: `apply_patch`/`write_file`, disabled by default, diff review, snapshots and rollback. No shell execution and no auto-commit |
 | Phase 7: Multi-Project | 🔲 Not started | |
 | Phase 8: MCP Server Polish | 🔲 Not started | Comprehensive error handling, auth layer (API key) |
@@ -1397,42 +1400,30 @@ multi-root and remote workspaces.
    GoReleaser + notarization pipeline exists; it is a distribution change, not
    Week 12.
 
-**Deferred Go change — session history for the agent.** The chat panel passes
-`--session teammate-vscode`, and the CLI persists turns, but
-`Router.RouteAgent` creates a fresh agent and does not pass `r.history` to it.
-Follow-up questions are therefore not context-aware. This is a Go-layer gap,
-not an extension bug; the panel needs no change when it is fixed.
+**Session history for the agent — C19, delivered 2026-12-04.** The chat panel
+passes `--session teammate-vscode`, and the CLI persists turns, but
+`Router.RouteAgent` created a fresh agent and did not pass `r.history` to it.
+Follow-up questions were therefore not context-aware. `Run` now builds
+`system → history → query`, `SetHistory` copies the slice, and `trimHistory`
+keeps the fixed prefix and drops the oldest step pairs instead of the newest.
 
-Status: **not part of Week 12 extension core.** Do it as its own measured
-change after the extension work, or before Day 6 only if a Week 12 demo
-requires follow-up questions.
+Status: **delivered** in `be34ae6`, measured with `tester.md` (two 30-run
+batches, not 15):
 
-Scope:
-- `internal/agent`: accept prior turns, insert them after the system prompt,
-  and make `trimHistory` preserve the system prompt, the history block and the
-  current query instead of assuming index 1 is the query.
-- `internal/router`: `RouteAgent` passes `r.history`.
-- Tests: a scripted two-turn test proving the second request contains the
-  first turn, an empty-history no-op test, and a trimming test under budget.
-- Measurement: the full `tester.md` protocol, **two 30-run batches, not 15**.
-  The existing 10-question single-turn set is the regression check; add a
-  multi-turn set for the new behaviour.
+| Batch | Single-turn | Multi-turn follow-ups | Baseline follow-ups |
+|---|---|---|---|
+| 1 | 30/30 | 28/30 | 7/30 |
+| 2 | 30/30 | 28/30 | 6/30 |
 
-Acceptance: a follow-up such as “Which file did you just name?” resolves to the
-previous answer, and single-turn answers stay inside the ±3–4 noise band.
+All five pre-registered gates passed. The remaining follow-up misses are
+package-name hallucinations (`cmd`/`teammate` instead of `cobra`), not lost
+history. Full evidence: `docs/C19_change_result.md`.
 
-#### Week 13: Webview + Polish
-- [ ] Build webview panel with React
-- [ ] Add syntax highlighting for code responses
-- [ ] Implement copy/paste for code snippets
-- [ ] Add configuration UI
+#### Week 13: C20 — reference following and unknown-symbol honesty
 
-**Deliverable:** Full VS Code integration
-
-#### Week 13 (next): C20 — reference following and unknown-symbol honesty
-
-**Status:** proposed. Starts after C19 is measured and merged; it is the first
-Week 13 item, before any write capability.
+**Status: plan ready, nothing implemented.** C19 is measured and merged, so
+this is the first Week 13 item. No code, commit or batch until the plan is
+approved. C21 (agent-authored edits) waits for C20.
 
 **Evidence (2026-12-04, E2E run
 [47252711252](https://github.com/yozhni/teammate/actions/runs/47252711252) and
@@ -1496,6 +1487,31 @@ instead of appearing as a warning.
 **Week 13 timeline:** Mon trace + exactness fix + tests; Tue references fix +
 batch 1; Wed batch 2 + report; Thu–Fri extension webview/polish. C21 starts only
 after C20 is green.
+
+**Risks and mitigations:**
+
+| Risk | Mitigation |
+|---|---|
+| A prompt-only fix does not move a 3B model | The trace decides; add the dedicated tool if the prompt rule fires zero times |
+| The exactness header confuses legitimate search-only symbols | Keep the search fallback, label it as candidates, and test the no-graph path |
+| The negative probe is flaky | Two batches and a 24/30 gate, not a single run |
+| References eat the context budget | The C19 `trimHistory` fix keeps the newest tool result |
+| Scope grows into a general retrieval rewrite | Cap C20 at these two behaviours; no re-ranking, no new index |
+
+**Decisions requested before implementation:**
+
+1. Approve C20 as the first Week 13 item, before C21.
+2. Approve the trace-first rule, and the dedicated `find_references` tool only
+   if the trace proves the prompt alone is insufficient.
+3. Approve promoting the four E2E probes to blocking after both batches pass.
+
+#### Week 13 (after C20): Webview + Polish
+- [ ] Build webview panel with React
+- [ ] Add syntax highlighting for code responses
+- [ ] Implement copy/paste for code snippets
+- [ ] Add configuration UI
+
+**Deliverable:** Full VS Code integration
 
 #### C21 (after C20): Agent-authored edits — proposal
 
@@ -2303,7 +2319,7 @@ github.com/yozhni/teammate/
 - [ ] Staleness detection: missing tests, dead references, signature mismatches
 - [ ] MCP tools delegate to ContextBuilder (no duplicate assembly logic)
 - [ ] Real tokenizer for accurate token budget calculations
-- [ ] Conversation history support (prior turns, summarization)
+- [x] Conversation history support (prior turns; C19, summarization deferred)
 - [x] Stack detection + prompt enrichment
 - [ ] Extend indexed file extensions (config files, infrastructure, dependencies)
 
@@ -2361,8 +2377,8 @@ github.com/yozhni/teammate/
 12c. **Week 11.7:** ✅ Hardening follow-ups recovered on `week11.7-hardening` (close errors, race fix, size caps, lint)
 12d. **Agent reliability (C1–C17):** ✅ delivered through `3596c9f` — see [Agent Hardening Track](#agent-hardening-track-c1c17)
 13. **Agent track close-out:** ✅ re-measured `3596c9f` twice (56/60) plus a q4-only 30-run batch (18/30; 21/36 cumulative). C14 was tried and **rejected** (the agent's `"Command"` query never triggers the boost). Agent track closed at 56/60.
-14. **Now — Week 12:** ✅ VS Code Extension core, diagnostics, one-command install and real-repository E2E delivered; C19 (agent session history) in measurement.
-15. **Week 13 (next):** C20 reference/exactness fix, then VS Code webview/polish; C21 agent-authored edits after C20 (proposal in [Phase 6](#phase-6-vs-code-extension-weeks-12-13)).
+14. **Now — Week 12:** ✅ VS Code Extension core, diagnostics, one-command install and real-repository E2E delivered; C19 (agent session history) measured, merged (`be34ae6`) and pushed; E2E is nightly-only and always cold, with cache reuse tested separately (`d55bd5c`).
+15. **Week 13 (next):** C20 reference/exactness fix, then VS Code webview/polish; C21 agent-authored edits after C20 (proposal in [Phase 6](#phase-6-vs-code-extension-weeks-12-13)). C20 plan is in the Week 13 section above; no separate plan doc.
 16. **Week 14:** Multi-Project Ecosystem + Release (incl. multi-repository workspace — Phase 7.1)
 17. **Week 15:** Phase 8 MCP Server Polish (error handling, auth layer)
 18. **Week 16:** Phase 9 Test Coverage (`docs` 40.8% → 60%+, `graph` 54.4% → 70%+)
