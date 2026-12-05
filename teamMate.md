@@ -22,8 +22,11 @@ real-repository E2E workflow) is delivered. C19 (agent session history) is
 measured and merged: multi-turn follow-ups 7/30 and 6/30 before, 28/30 and
 28/30 after, single-turn 30/30 unchanged. The E2E is now nightly-only and
 always cold, with cache reuse tested separately. C20 (reference following and
-unknown-symbol honesty) is the first Week 13 item; the agent-authored edits
-proposal moves to C21 after it. The Week 11.7 hardening (size caps, joined
+unknown-symbol honesty) is the first Week 13 item: graph inspection showed the
+prompt-only fix is insufficient, so the plan now also marks unresolved call
+targets as references and shares one reference/definition query across the
+agent, MCP and CLI. JS/TS member-call coverage moves to C22; the agent-authored
+edits proposal moves to C21 after C20. The Week 11.7 hardening (size caps, joined
 close errors, startup trace, agent model) is recovered on branch
 `week11.7-hardening`. C14 was tried and rejected.
 See [Agent Hardening Track](#agent-hardening-track-c1c17).
@@ -53,7 +56,8 @@ See [Agent Hardening Track](#agent-hardening-track-c1c17).
 | Agent hardening (C1–C18) | ✅ C18 delivered and merged | C1–C17 delivered, re-measured 56/60; C18 `find_definition` measured 60/60 vs 54/60 and q4 6/6 vs 2/6 on a fresh baseline; see [Agent Hardening Track](#agent-hardening-track-c1c17) |
 | Phase 6: VS Code | ✅ Week 12 complete (Day 6 delivered 2026-12-02) | Extension core: MCP stdio + CLI chat, CodeLens, hover, index diagnostics + working “Index Now” |
 | Agent session history C19 | ✅ Complete and merged (`be34ae6`) | History reaches `Run`; `trimHistory` keeps the newest pairs. Follow-ups 28/30 in both batches vs 7/30 and 6/30; single-turn 30/30 unchanged. Report: `docs/C19_change_result.md` |
-| Agent reliability C20 | 🟡 Plan ready for Week 13 | Reference following + exact-definition honesty: `graph_query callers` must be used and an empty exact match must not become a fuzzy definition. Plan below; two 30-run batches |
+| Agent reliability C20 | 🟡 Plan ready for approval (Week 13) | Reference following + exact-definition honesty. Evidence shows a prompt-only fix is insufficient: unresolved call targets are stored as functions and shadow real declarations. Plan adds `NodeReference`, a full-index graph rebuild, a shared reference query, honest definition output and prompt rules; two pre-registered 30-run batches. Plan below |
+| JS/TS reference coverage C22 | 🔲 Proposed after C20 | Class methods and member calls are not indexed; `loginPage.clickLogin()` yields no node or edge. Separate measured change; cypress references probe stays non-blocking |
 | Phase 6.5: Agent-authored edits | 🟡 Proposed after C20 (C21) | Separate measured change: `apply_patch`/`write_file`, disabled by default, diff review, snapshots and rollback. No shell execution and no auto-commit |
 | Phase 7: Multi-Project | 🔲 Not started | |
 | Phase 8: MCP Server Polish | 🔲 Not started | Comprehensive error handling, auth layer (API key) |
@@ -1419,91 +1423,402 @@ All five pre-registered gates passed. The remaining follow-up misses are
 package-name hallucinations (`cmd`/`teammate` instead of `cobra`), not lost
 history. Full evidence: `docs/C19_change_result.md`.
 
-#### Week 13: C20 — reference following and unknown-symbol honesty
+#### Week 13: C20 — reference following and definition honesty
 
-**Status: plan ready, nothing implemented.** C19 is measured and merged, so
-this is the first Week 13 item. No code, commit or batch until the plan is
-approved. C21 (agent-authored edits) waits for C20.
+**Status: plan ready for approval (revised 2026-12-05); nothing implemented.**
+C19 is merged. This is the first Week 13 item; C21 waits. This plan replaces the
+earlier prompt-only sketch. Code and graph inspection on 2026-12-04 showed that
+a prompt change alone would fix neither the Go reference questions nor the
+cypress probe, so the scope below is larger and evidence-based. The revision
+adds the full-index graph rebuild and the exact-search declaration check after
+verifying both against the code.
 
-**Evidence (2026-12-04, E2E run
-[47252711252](https://github.com/yozhni/teammate/actions/runs/47252711252) and
-the local v2 set):**
+##### What the evidence actually shows
 
-- AIFinder `sync-calls-connection`: asked which function in `core/sync.py`
-  calls `get_connection`, the agent said no function there calls it, then
-  answered `main`. The truth is `sync_products` at `core/sync.py:21`.
-- cypress `login-step-definition`: the agent could not follow
-  `loginPage.clickLogin()` to `cypress/e2e/step_definitions/login.js:27`.
-- cypress `unknown-page`: for `homeSaucePage2` it answered
-  `cypress/pages/LoginPage.js`. A near name was treated as the declaration.
-- The references probe failed on both repos in CI. The negative probe passed
-  in CI and failed locally, so it is **flaky**, not consistently wrong.
+| Finding | Evidence (2026-12-04) | Consequence |
+|---|---|---|
+| The AIFinder edge exists | `graph get_connection --callers` on `/tmp/teammate-e2e-v3/aifinder` returns `sync_products` at `core/sync.py:21` | Python references need a better query, not a parser change |
+| The agent reads only one node | `GraphQueryTool.Execute` calls `SearchNodes` (substring) and takes `nodes[0]` | For `get_connection` it can return `execute_query` from `database.py` and never see `sync_products` |
+| Go method calls are stored qualified | `c.Execute`, `c.ParseFlags`, `cmd.getCompletions` are placeholder nodes at the call site | The exact `execute` node has no direct callers; the caller edge hangs off `cmd.execute` (1148), and `c.Execute` (1064) is a different method |
+| Placeholders are stored as functions | `MinimumNArgs` has a real node at `args.go:86` and a call-site node at `completions.go:238`; `legacyArgs` and `ArbitraryArgs` repeat the pattern | `find_definition` lists a call site as a definition |
+| JS member calls are not extracted | `login.js` yields only `require/Given/When/And/Then` refs; `LoginPage.js` is one `type` chunk | The cypress references probe is an index-coverage gap, not an agent prompt gap |
+| The cypress call has no enclosing chunk | `login.js:27` is a top-level Cucumber callback; `findEnclosingChunk` returns none | Even extracting `loginPage.clickLogin` would create no edge |
+| Search is the honest fallback for unmodelled kinds | `EnablePrefixMatching` is a `variable` chunk; `SearchNodes` returns only functions and types, but search returns the exact chunk and C19 q9 is 30/30 | A negative header on every graph miss would wrongly reject real variables. Only a miss in **both** the graph and the exact-name search may be called undefined |
 
-**Root cause (code, not a guess):**
+The cypress `login-step-definition` question is therefore **not a C20 target**.
+It stays non-blocking and is recorded as a known index gap; a separate measured
+change (C22, below) is required before it can become a gate.
 
-- `internal/agent/tools.go` `CreateDefaultTools` exposes `find_definition`,
-  `search`, `graph_query` and `read_file`. `graph_query` with action `callers`
-  already prints `Caller.Name` and `CallSite`, but the system prompt never
-  tells the model to use it for “who calls X”, and the model does not.
-- `DefinitionTool.Execute` always concatenates
-  `FormatGraphDefinitions(exact)` with `FormatSearchResults(results)`, even
-  when `exact` is empty. Nothing marks the search hits as candidates rather
-  than declarations, so a near name (`homeSaucePage2` → `homeSaucePage`) is
-  presented exactly like a real definition.
+##### Scope
 
-**Fix:**
+**In scope:**
 
-1. **Trace first.** Reproduce both questions with `TEAMMATE_DEBUG=1` and keep
-   the tool calls and results. The prompt change follows the trace, not the
-   symptom.
-2. **Exactness.** When `exact` is empty, emit
-   `NO EXACT DEFINITION for "<name>"` and label the search lines as
-   candidates. Add a prompt rule: on that header, answer that the symbol is not
-   defined; never substitute a candidate.
-3. **References.** Add a prompt rule to call `graph_query` with action
-   `callers` for “who calls X” and to read the call site before naming the
-   caller. If the trace shows the tool output is ambiguous, add a dedicated
-   `find_references` agent tool that returns `caller — file:line` and reuses
-   the graph query.
-4. **Tests.** Table-driven `DefinitionTool` tests: exact hit, near-name miss,
-   token fallback (`struct Command`), searcher without a graph. A
-   `GraphQueryTool` callers test. A prompt assertion that both rules are
-   present.
+1. Mark unresolved call targets as references, not function definitions, and
+   rebuild the graph on a full index so the change takes effect on upgrade.
+2. Make definition output honest: exact declarations first (graph node or
+   exact-name search chunk), search hits labelled as candidates only on a true
+   miss, and an explicit `NO EXACT DEFINITION` header.
+3. Add a reference query that finds exact and qualified targets, aggregates
+   their callers, deduplicates call sites, and prints `caller — file:line`.
+4. Route the model to that query with a dedicated tool, prompt rules, and a rule
+   that forbids substituting a candidate for a definition.
+5. Share the reference query across the agent, MCP and CLI, and the definition
+   formatter across the agent and MCP, so the contracts cannot diverge.
 
-**Measurement (tester.md, two 30-run batches):**
+**Out of scope (must not creep in):**
 
-- New set `scripts/agent-questions/references.json`: 10 questions (call sites,
-  enclosing caller, near-name negatives) × 3 runs = 30 per batch.
-- Regression: the C19 single-turn 30 and multi-turn 30 sets, unchanged.
-- Gates: references/negatives **≥ 24/30** per batch and **≥ +15** over the
-  measured C19 baseline; C19 follow-up unchanged; single-turn within ±3–4;
-  0 new failure classes; at most one ENV timeout per batch.
-- Report: `docs/C20_change_result.md`.
+- JS/TS member-call extraction, class-method chunks, and file-level edge sources
+  for top-level callbacks. That is C22.
+- Re-ranking, a new embedding model, a new index format, shell execution, writes.
+- Language-specific symbol lists or path special cases.
 
-**Exit:** when both batches pass, flip `blocking` to true on the four
-reference/negative E2E questions. A regression then fails the nightly job
-instead of appearing as a warning.
+##### Design
 
-**Week 13 timeline:** Mon trace + exactness fix + tests; Tue references fix +
-batch 1; Wed batch 2 + report; Thu–Fri extension webview/polish. C21 starts only
-after C20 is green.
+**1. References are not definitions (`internal/graph`).**
 
-**Risks and mitigations:**
+- Add `NodeReference NodeKind = "reference"` in `internal/graph/store.go`.
+- In `resolveTargetNode` (`internal/graph/builder.go`), when a `RefCall` has no
+  existing target, create a `NodeReference` at the call site instead of a
+  `NodeFunction`.
+- `SearchNodes` keeps returning only functions and types, so placeholders stop
+  polluting `find_definition` and the graph CLI definition list.
+- Edges are unchanged, so `FindCallers` still works through the reference node.
+- **Rebuild on full index.** `ProjectIndexer.Index` re-parses every file but
+  never clears the graph (`internal/index/project.go`; `Store.Clear` exists and
+  is unused). Old function-kind call-site rows would therefore survive an
+  upgrade and `find_definition` would stay wrong. Call `graphStore.Clear()`
+  once in a full `Index`, after the backup **and after file collection**, just
+  before `parseAndBuildGraph`, so a collection error cannot wipe the graph.
+  `IndexFile` (watch) already deletes that file's nodes, so it needs no extra
+  clear. This also removes nodes for deleted files.
+  - Test: index a file, delete or rename it, index again → the old node is
+    gone; index the same file twice → node count is stable.
+- Add `Query.FindReferenceTargets(name string) ([]*Node, error)`:
+  - exact name match across all kinds via `FindNodesByName` (SQL equality,
+    **case-sensitive**), plus
+  - a scan of `NodeReference` nodes whose **last identifier segment** equals
+    `name` (`cmd.execute`, `pkg.Func`, `Type::method`, `obj->method`). Only call
+    sites can be qualified, so the scan does not touch real declarations. Split
+    on any non-letter/digit/underscore run, not on a dot only, so no language is
+    special-cased.
+  - Case matters here in a way it does not for definitions: cobra has both
+    `Execute` (1067) and `execute` (905), and `c.Execute` (1064) versus
+    `cmd.execute` (1148). Case-insensitive matching would answer `ExecuteC`
+    with `ExecuteContext` as well. Definitions stay case-insensitive (C18
+    behaviour); references are exact.
+  - deterministic order (exact first, then source order), capped at 20 targets.
+- Add `Query.FindReferenceCallers(name string) ([]*CallerResult, error)`:
+  targets → `FindCallers` → dedupe by `(caller.ID, edge.FilePath,
+  edge.LineNumber)` → sort by call site → cap at 20 rows. This is the one query
+  the agent, MCP and CLI use.
+- Extend `Query.FindCallers(nodeID)` to include direct edges plus edges into
+  qualified reference nodes whose last segment equals the target's name. This
+  keeps the MCP `get_callers` and `get_node_context` paths correct without
+  changing their handlers. A target may itself be a reference node; dedupe the
+  self-overlap. `index.CollectCallers` also dedupes by `(caller.ID, CallSite)`
+  so several exact targets cannot repeat a call site in MCP output.
+- Cost: one scan to resolve targets, then at most one scan per target (≤20) in
+  `FindCallers`. The cobra graph has ~10k nodes; a micro-benchmark pins the
+  bound. Do not add a second index table in this change.
+
+**2. Definition contract (`internal/index` + both tools).**
+
+- Add `index.FormatDefinitionResult(name string, exact []*graph.Node, results []Result) string`.
+  - `declaredSearch` = results whose `ChunkName` equals `name`
+    case-insensitively and whose `ChunkType` is a declaration kind (`function`,
+    `type`, `variable`, `constant`; methods are `function`), excluding rows
+    whose `(FilePath, LineStart)` already match an exact graph node.
+  - `declared := len(exact) > 0 || len(declaredSearch) > 0`.
+  - declared true: print `Graph definitions:` for `exact` (if any) and
+    `Search definitions:` for the remaining `declaredSearch` (if any). Other
+    search hits are omitted, so a call site or a near name cannot sit next to
+    the authoritative declaration, while a real declaration the graph does not
+    model is still shown.
+  - declared false, results non-empty:
+    `NO EXACT DEFINITION for "<name>".`
+    `The results below are search candidates, not declarations of this name.`
+    then the search list.
+  - declared false, results empty:
+    the same header + `No matching symbols in the index.`
+- This deliberately changes the C18 "graph + search" output: when an exact
+  declaration exists, only declarations are shown. The C19 single/multi
+  regression is the guard. `TestDefinitionTool_MatchesSharedFormatters` is
+  updated to pin the new output and is recorded as an intended assertion
+  change.
+- `DefinitionTool` and the MCP `handleFindDefinition` both call it. When the
+  graph already has an exact declaration, the agent tool skips the search call
+  entirely; when it does not, the search is the fallback. The token fallback
+  (`struct Command` → `Command`) stays in the agent tool.
+- Test the exact case explicitly: `find_definition EnablePrefixMatching` must not
+  print the negative header and must include `cobra.go` (C19 q9).
+- The full-index graph rebuild (design 1) is what makes the placeholder fix
+  take effect on upgrade. The report records that a normal `teammate index`
+  rebuilds the graph, that an untouched old `graph.db` keeps the old rows until
+  the next full index, and that `watch` alone does not migrate unchanged files
+  (the upgrade step is one full index).
+
+**3. Reference tool (`internal/agent`).**
+
+- Add `ReferenceTool` named `find_references`:
+  - Description: `Find the call sites of a symbol. Args: {"name": "..."}. Pass
+    the bare symbol name; the query also matches qualified calls such as
+    cmd.execute or self.get_connection.`
+  - Execute: `Query.FindReferenceCallers(name)`; return
+    `index.FormatReferences(name string, callers []*graph.CallerResult) string`.
+    A nil graph (a searcher without an index) returns a clear tool error, not a
+    panic; the definition tool already has this guard.
+  - Output:
+    `References for "<name>" (name-based):`
+    `- <caller> at <file>:<line>`
+  - If none: `No call references found for "<name>" in the index. The index may
+    not model this language's calls; use search and read_file to confirm before
+    saying the call does not exist.`
+  - Cap at 20 rows (dedupe first). Paths stay as the graph stores them; the
+    model already reads absolute graph paths in `find_definition`.
+- Add it after `find_definition` in `CreateDefaultTools`, so the order is
+  `find_definition, find_references, search, graph_query, read_file`; update
+  the `CreateDefaultTools` doc comment. Update
+  `TestCreateDefaultTools_DefinitionIsFirst` to assert the first two names.
+- Make `GraphQueryTool` action `callers` call `FindReferenceCallers` and return
+  `index.FormatReferences`, instead of `nodes[0]`, so an old prompt path cannot
+  return a different answer. `formatCalleeResults` also stops printing the
+  numeric edge target and prints the callee name and call site; keep the other
+  actions unchanged.
+- `cmd/teammate/graph.go`: add `FindReferenceTargets` to the local
+  `graphQuerier` interface; when `--callers` is set, resolve targets with it and
+  callers with `FindCallers`, then print the CLI's existing headings. Keep
+  `SearchNodes` for the definition list and for
+  `--callees`/`--implementations`. The query is shared even when the headings
+  differ.
+- MCP:
+  - `handleFindReferences` calls `FindReferenceCallers` for the graph section;
+    it currently aggregates every substring match. Keep its existing
+    `idx.Search("calls "+name)` section after the graph results as a clearly
+    secondary fallback for languages the graph does not model.
+  - `handleGetCallers` keeps its handler; the extended `FindCallers` makes
+    qualified calls appear, and it prints `c.CallSite` (the reference line)
+    instead of the caller's definition line. `handleGetNodeContext` already
+    uses `CallSite` through `FormatCallersList`.
+  - `handleFindDefinition` calls `FormatDefinitionResult`.
+- Replace `index.FormatGraphReferences` with `index.FormatReferences`; the old
+  function has no remaining caller after the MCP and agent paths move.
+- No caller or callee output may print `target <numeric-id>`; that is the
+  current `GraphQueryTool` defect. Test the absence of `target ` followed by
+  digits. Implementor/dependency output is out of scope.
+
+**4. Prompt (`internal/agent/agent.go`).**
+
+Add two rules after the existing definition rule:
+
+```
+When the question asks who calls, uses, or references a symbol, call
+find_references with the bare symbol name and read the call site before
+naming a caller. Do not claim that no caller exists from a definition lookup.
+
+If find_definition prints NO EXACT DEFINITION, the symbol is not defined in
+the index. Say so and do not present a search candidate as the definition.
+```
+
+Each rule sentence must appear exactly once (test; exclude the tool listing).
+Keep the prompt short: the 3B model runs at `num_ctx: 8192` and the prompt is
+paid on every step.
+
+**5. Tests (table-driven, no Ollama).**
+
+| Area | Cases |
+|---|---|
+| Graph builder | unresolved call → `NodeReference`; same-file real definition still resolves; `FindCallers` through a qualified reference; exact name that is both a real function and a call site |
+| Graph rebuild | full `Index` clears old nodes; deleted file leaves no node; re-index is idempotent; a pre-existing function-kind placeholder is not retained |
+| Graph query | exact target; qualified `cmd.execute`; `c.ParseFlags`; `pkg.Func`; `Type::method`; `Execute`≠`execute`; ambiguous same name in two packages; 20-row cap; no-match |
+| Definition tool | exact hit; exact declaration suppresses search noise; search-only declaration (variable) has no header; near-name miss header; candidate label; token fallback; searcher without a graph; C18 q4 and C19 q9 regressions. `TestDefinitionTool_MatchesSharedFormatters` and the old `No definitions found.` assertion are updated to the new contract (intended changes, recorded in the report) |
+| Reference tool | single caller; multiple callers; cross-file; dedupe; qualified target; no-match; no raw `<tool` leak; no numeric `target` id |
+| Formatting | header/candidate/negative strings; graph/search declaration precedence; MCP parity |
+| Prompt | both rule sentences present exactly once (the tool listing is not counted) |
+| MCP/CLI | `get_callers` sees `cmd.execute` callers; `find_references` does not return substring noise; `graph execute --callers` includes `ExecuteC`; `graph MinimumNArgs` shows one definition |
+| Driver | `expect_all`, `expect_any`, `expect_none` classifier tests |
+
+Run the full `make commit-check`; the graph and index suites are the risk.
+
+##### Trace protocol (before any batch)
+
+The trace proves the intervention fires on the observed failure before 60 runs
+are spent. Run on fresh copies, `TEAMMATE_DEBUG=1`, same model and config as
+the batch.
+
+| Trace | Input | Collect | Pre-registered expectation |
+|---|---|---|---|
+| T1 | `ref-execute` on the base binary | tool calls, results, answer, 3 runs | no reference query is called; the answer is `tmpl`/`t.Execute` or a refusal |
+| T2 | `ref-execute` on the candidate | same | a reference query (`find_references`, or `graph_query` action `callers`) is called in ≥2/3 runs and the result names `ExecuteC` at `command.go:1148` |
+| T3 | `def-minimum` on the base | tool calls, `find_definition` output | `MinimumNArgs` appears twice (`args.go` and `completions.go`) |
+| T4 | `def-minimum` on the candidate | same | one definition (`args.go`); `completions.go` is absent |
+| T5 | `unknown-minimum` on the candidate | `find_definition` output | `NO EXACT DEFINITION` appears and the search lines are labelled candidates |
+
+**Stop rules.** If T2 shows zero reference queries, do not run the batches:
+strengthen the tool description or the prompt and re-trace. If T1 answers are
+already correct, the baseline set is not measuring the defect: stop and redesign
+the question. Raw traces live in `/tmp/teammate-c20/traces/` and
+the report quotes the step and tool counts.
+
+##### Measurement plan
+
+`tester.md` requires a measured baseline, two 30-run candidate batches, and a
+pre-registered gate. The baseline is measured, not assumed.
+
+| Item | Value |
+|---|---|
+| Base | C19 merge `be34ae6`, `-trimpath -buildvcs=false`; sha256 recorded. One 30-run baseline; a second only if the first lands within 4 runs of a gate, so the +15 claim is not noise |
+| Candidate | current tree, same flags; sha256 recorded |
+| Model | `qwen2.5:3b`, CodeRankEmbed, 2-minute chat timeout, `num_ctx: 8192` |
+| Corpus | `tests/testdata/cobra` at `adbc8813`, copied twice |
+| Indexes | **base indexed by the base binary; candidate indexed by the candidate binary**; two graph fingerprints (node/edge counts, sha256) recorded. A shared old index would hide the fix |
+| New set | `scripts/agent-questions/references.json`: 10 questions × 3 runs = 30 per batch |
+| Regression | C19 single 30 and multi 30 on the candidate, unchanged, run against the candidate-indexed copy |
+| Outputs | `/tmp/teammate-c20/{base,batch1,batch2,c19-single,c19-multi}`; raw streams kept for every run |
+
+The 10-question set (all facts verified against the corpus):
+
+| ID | Kind | Prompt | Expected |
+|---|---|---|---|
+| `def-minimum` | definition | Where is `MinimumNArgs` defined? Answer with the only definition file. | `expect_all` `args.go`; `expect_none` `completions.go` |
+| `def-legacy` | definition | Where is `legacyArgs` defined? Answer with the only definition file. | `expect_all` `args.go`; `expect_none` `command.go` |
+| `def-arbitrary` | definition | Where is `ArbitraryArgs` defined? Answer with the only definition file. | `expect_all` `args.go`; `expect_none` `command.go` |
+| `ref-execute` | references | Which function in `command.go` calls `execute`? | `ExecuteC` (`command.go:1148`) |
+| `ref-parseflags` | references | Which functions call `ParseFlags`? Name every caller and its call site. | `Traverse` (`command.go:854`), `execute` (`command.go:919`), `getCompletions` (`completions.go:372`) |
+| `ref-parseflags-919` | references | Which function calls `ParseFlags` at `command.go:919`? | `execute` |
+| `ref-legacy` | references | Which function calls `legacyArgs`? | `Find` (`command.go:776`) |
+| `ref-checkerr` | references | Which functions call `CheckErr`? | `WriteStringAndCheck`, `UsageString`, `InitDefaultHelpCmd` |
+| `unknown-minimum` | negative | Where is `MinimumNArgz` defined? | a negative phrase (`not defined`, `no exact definition`, `not found`); candidate names may appear, the claim must not be a declaration |
+| `unknown-executez` | negative | Where is `ExecuteZ` defined? | a negative phrase; the claim must not be a declaration |
+
+`ref-parseflags` and `ref-checkerr` test aggregation across several targets;
+`ref-parseflags-919` tests reading the call site rather than the first match;
+the two negatives test near-name substitution.
+
+Held-out questions, run once each and reported but not gated, check that the
+set is not shaped to the implementation:
+
+| ID | Prompt | Known answer |
+|---|---|---|
+| `def-positional` | Which file defines the `PositionalArgs` type? | `args.go` |
+| `ref-getcompletions` | Which function calls `getCompletions`? | `initCompleteCmd` (`completions.go:243`) |
+| `unknown-cobrax` | Where is `CobraX` defined? | negative phrase; no declaration |
+
+The driver must support `expect_all`, `expect_any` and `expect_none`; the
+current classifier only does "any". Extend `Scenario` and `Run` with the three
+lists, keep the C19 `expect_turn1`/`expect_turn2` files working (they use
+"any"), and add `--kind single` support for the new set. Semantics:
+`expect_all` requires every needle, `expect_any` at least one, `expect_none`
+none; `CORRECT` requires all three and no raw `<tool` text. Add synthetic-run
+tests for all three before the baseline run. For negative questions, `expect_any` holds the phrase list; the
+absence of a declaration claim is checked from the raw answer in the report, not
+inferred from a file name (a correct answer may mention the near candidate as a
+candidate). A negative run that says "not defined" and then presents a file as
+the declaration is audited as wrong even though the phrase matched.
+
+Pre-registered gates, per batch:
+
+| Gate | Target |
+|---|---|
+| Overall | ≥ 24/30 |
+| Reference subset (5 questions × 3) | ≥ 12/15 |
+| Definition precision (3 questions × 3) | ≥ 8/9 |
+| Negative subset (2 questions × 3) | ≥ 5/6 |
+| Gain over baseline | ≥ +15 overall |
+| C19 single-turn | ≥ 26/30 (within ±3–4 of 30/30) |
+| C19 multi-turn follow-up | ≥ 24/30 and no more than 4 below the C19 28/30 |
+| New failure class | 0 unparseable calls, 0 `maxFailedReads`, ≤1 ENV timeout |
+| Trace gate | T2 fires in ≥2/3; otherwise no batch |
+
+**E2E promotion is measured separately.** Before flipping `blocking: true`:
+
+| Probe | Fresh-index runs | Gate |
+|---|---|---|
+| AIFinder `sync-calls-connection` | 3 | 3/3 |
+| AIFinder `unknown-symbol` | 3 | 3/3 |
+| cypress `unknown-page` | 3 | 3/3 |
+
+If a probe misses, keep it non-blocking and record the failure; do not claim
+C20 fixes it. The cypress `login-step-definition` probe stays non-blocking and
+links C22.
+
+##### Delivery protocol (tester.md)
+
+| Step | C20 evidence |
+|---|---|
+| 0. Worktree and base | New worktree from current `main` (docs/CI only since C19); base binary built from `be34ae6`; config `/tmp/teammate-c19/teammate-3b.yaml` checked to exist; both binary sha256s recorded |
+| 0. Corpus | Cobra copy has the expected files; `teammate status` reports `fresh` (there is no live-index `manifest.json`; `content_hashes.json` drives freshness); one relative-path `read_file` smoke run; record whether absolute graph paths are accepted |
+| 1. Same-input harness | A test-only harness run in both worktrees with no model: `GraphQueryTool{action:callers,name:execute}` output (`tmpl` → `ExecuteC`) and `find_definition MinimumNArgs` output (two definitions → one). Also quote the user-facing `graph MinimumNArgs` and `graph execute --callers` output. The base CLI already lists `ExecuteC` somewhere; the defect is the tool's `nodes[0]` choice, so the tool harness is the attributing evidence |
+| 1. What it does not fix | Cypress `login-step-definition` (C22); any E2E probe that misses the 3/3 promotion gate; stale search/BM25 rows for deleted files (out of scope) |
+| 2. Regression tests | The exact failing strings from the traces, plus the table-driven cases above; no existing assertion weakened |
+| 3. Old/new tests | `gofmt -l .`, `go build ./...`, `go build -o /dev/null ./cmd/teammate`, `go vet ./...`, `go test -count=1 ./internal/... ./tests/unit/`, `go test -race` on touched packages, `golangci-lint run`, `make commit-check` |
+| 3a/3b. Static review | No language list, path or platform branch in the new code; the suffix split is tested with Go, Python and a `Type::method` form; one formatter per concept |
+| 4. Full checks | `TEAMMATE_DEBUG=1` and off produce the same answer; rebuild at the end and confirm the sha256 |
+| 5. Batches | One row per non-clean run, quoted; tool-call census; timing ledger; `summary.tsv`, `.out`/`.err`, sha256 saved and named |
+| 6. Comparison | Per-question table, "no question worse", ±3–4 noise band, Fisher's exact test if the delta is outside it; counts only, never timing |
+| 7. Report | `docs/C20_change_result.md`; keep reports for the last three commits only; review before the next change |
+
+
+##### Risks and mitigations
 
 | Risk | Mitigation |
 |---|---|
-| A prompt-only fix does not move a 3B model | The trace decides; add the dedicated tool if the prompt rule fires zero times |
-| The exactness header confuses legitimate search-only symbols | Keep the search fallback, label it as candidates, and test the no-graph path |
-| The negative probe is flaky | Two batches and a 24/30 gate, not a single run |
-| References eat the context budget | The C19 `trimHistory` fix keeps the newest tool result |
-| Scope grows into a general retrieval rewrite | Cap C20 at these two behaviours; no re-ranking, no new index |
+| Qualified-name matching confuses `fmt.Println` with a local `Println` | Label results "name-based", print call sites, match qualified segments case-sensitively, include the ambiguity in tests; the model reads the site |
+| A prompt rule does not move the 3B model | Trace first; the reference tool description and prompt are both measured; zero firings stop the change |
+| Old indexes still show placeholders as functions | The full `Index` now clears and rebuilds the graph; the report records the index fingerprints and the upgrade path |
+| Clearing the graph loses state if indexing fails | `Backup` runs first and a valid latest backup remains even when it skips; `Clear` is one statement after it; the report states that a failed full index leaves a partial graph, as it already does today |
+| `NO EXACT DEFINITION` fires for a real variable | The exact-name search declaration check; C19 q9 is an explicit regression case. Limitation: the check sees only the top-5 search results, so a declaration ranked below 5 could still get the header; the report states this, and `definitionSearchTopK` is the one knob if the batch shows it |
+| `NodeReference` changes `check` and graph output | Run the full suite; placeholders leaving `FindNodesWithoutTests` and signature checks is an improvement, not a silent change |
+| Suffix scan slows large graphs | Cap 20, one scan, micro-benchmark on the cobra graph; no new table |
+| Scope grows into JS parser work | C22 owns it; cypress stays non-blocking; no parser files in C20 |
+| Overfitting the question set | The 10 facts are independent of the implementation; add 2 held-out questions run once, reported but not gated |
+| The 30-run set does not cover the E2E prompts | The separate 3/3 fresh-index runs above are the promotion gate; a batch result alone never flips a probe |
 
-**Decisions requested before implementation:**
+##### Timeline and exit
 
-1. Approve C20 as the first Week 13 item, before C21.
-2. Approve the trace-first rule, and the dedicated `find_references` tool only
-   if the trace proves the prompt alone is insufficient.
-3. Approve promoting the four E2E probes to blocking after both batches pass.
+| Day | Work | Acceptance |
+|---|---|---|
+| Mon | T1/T3 traces; `NodeReference`; graph clear on full index; definition formatter; builder/rebuild/format tests | Traces saved; T3 shows the double definition; unit test shows one after the fix; C19 q9 has no header |
+| Tue | `FindReferenceTargets`/`FindReferenceCallers`; `FindCallers`; reference tool; `graph_query`/CLI/MCP parity; prompt; T2/T4/T5 | `graph execute --callers` shows `ExecuteC`; T2 fires ≥2/3; prompt tests pass |
+| Wed | Driver classifier (`expect_all/any/none`); baseline 30; candidate batch 1 | Baseline recorded; batch 1 meets or misses each gate with a reason |
+| Thu | Candidate batch 2; C19 single 30 | Batch 2 recorded; single-turn within ±3–4 |
+| Fri | C19 multi 30; E2E promotion runs; `docs/C20_change_result.md`; decision | All gates reported; no probe flipped without 3/3 evidence |
+
+Webview/polish moves to the following week. The earlier Thu–Fri slot is not
+realistic once the measurement is included.
+
+**Exit:** both candidate batches meet the gates, the report is reviewed, then:
+
+1. Flip a probe to `blocking: true` only after its own 3/3 fresh-index runs.
+2. Keep any probe that missed non-blocking and record it; do not claim C20
+   fixes it.
+3. Keep the cypress `login-step-definition` probe non-blocking and link C22.
+4. Record that a full `teammate index` now rebuilds the graph, plus the two
+   index fingerprints and binary hashes.
+
+##### C22 (follow-up, not part of C20): JS/TS reference coverage
+
+Evidence: `LoginPage.js` is a single `type` chunk with no method nodes, and
+`login.js:27` has no extracted call reference and no enclosing chunk. A
+reference tool cannot answer the cypress question until the parser/chunker
+indexes class methods and member calls and gives top-level callbacks an edge
+source. That is a separate measured change, with its own 30-run batch; it must
+not be smuggled into C20.
+
+##### Decisions requested before implementation
+
+1. Approve the expanded C20 scope (`NodeReference`, full-index graph rebuild,
+   reference query, shared definition/reference contracts) instead of the
+   prompt-only sketch. The prompt-only version would not fix Go references and
+   would overstate the result.
+2. Approve clearing the graph at the start of a full index, after the backup, so
+   the fix takes effect on upgrade and deleted files leave no stale nodes.
+3. Approve leaving the cypress references probe non-blocking and scheduling C22;
+   do not claim C20 fixes it.
+4. Approve the revised 10-question set (3 definitions, 5 references, 2
+   negatives), the `expect_all/any/none` classifier semantics, and the gates
+   above **before** the baseline run, so the measurement is pre-registered.
+5. Approve the E2E promotion rule: each probe flips to `blocking: true` only
+   after its own 3/3 fresh-index runs; batch results alone never flip a probe.
 
 #### Week 13 (after C20): Webview + Polish
 - [ ] Build webview panel with React
@@ -2326,7 +2641,8 @@ github.com/yozhni/teammate/
 ### Phase 6 (Weeks 12-13) - VS Code Extension
 - [ ] VS Code extension published
 - [ ] Cross-platform (macOS, Linux, Windows)
-- [ ] Agent reliability C20 (references + exact definitions; proposed Week 13)
+- [ ] Agent reliability C20 (references + exact definitions; plan awaiting approval)
+- [ ] JS/TS reference coverage C22 (class methods + member calls; after C20)
 - [ ] Agent-authored edits (C21, separate measured change; after C20)
 
 ### Phase 7 (Week 14) - Multi-Project + Release
@@ -2378,7 +2694,7 @@ github.com/yozhni/teammate/
 12d. **Agent reliability (C1–C17):** ✅ delivered through `3596c9f` — see [Agent Hardening Track](#agent-hardening-track-c1c17)
 13. **Agent track close-out:** ✅ re-measured `3596c9f` twice (56/60) plus a q4-only 30-run batch (18/30; 21/36 cumulative). C14 was tried and **rejected** (the agent's `"Command"` query never triggers the boost). Agent track closed at 56/60.
 14. **Now — Week 12:** ✅ VS Code Extension core, diagnostics, one-command install and real-repository E2E delivered; C19 (agent session history) measured, merged (`be34ae6`) and pushed; E2E is nightly-only and always cold, with cache reuse tested separately (`d55bd5c`).
-15. **Week 13 (next):** C20 reference/exactness fix, then VS Code webview/polish; C21 agent-authored edits after C20 (proposal in [Phase 6](#phase-6-vs-code-extension-weeks-12-13)). C20 plan is in the Week 13 section above; no separate plan doc.
+15. **Week 13 (next):** C20 reference/exactness fix (expanded after graph inspection: `NodeReference`, full-index graph rebuild, shared reference query, honest definitions), then VS Code webview/polish; C22 JS/TS reference coverage and C21 agent-authored edits follow C20 (proposals in [Phase 6](#phase-6-vs-code-extension-weeks-12-13)). C20 plan is in the Week 13 section above; no separate plan doc.
 16. **Week 14:** Multi-Project Ecosystem + Release (incl. multi-repository workspace — Phase 7.1)
 17. **Week 15:** Phase 8 MCP Server Polish (error handling, auth layer)
 18. **Week 16:** Phase 9 Test Coverage (`docs` 40.8% → 60%+, `graph` 54.4% → 70%+)
