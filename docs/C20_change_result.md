@@ -257,6 +257,13 @@ This is the honest scope statement: C20's definition honesty is proven on the Go
 corpus (negatives 5/6 and 6/6). On Python it is 2/3 and on JS 0/3, so C20 does
 **not** claim negative honesty outside Go.
 
+Three pre-existing blocking questions also missed once in three runs:
+`volume-spec-behavior` and `search-products-call` (AIFinder) and
+`home-sauce-methods` (cypress). They are unrelated to C20, but under the same
+rule they now fail the nightly job. They need an owner in the model-stability
+work before the E2E can be reliably green; they are not counted as C20
+evidence.
+
 ## 9. Limits and upgrade notes
 
 - A full `teammate index` now clears and rebuilds the graph. An untouched old

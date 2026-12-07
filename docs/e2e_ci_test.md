@@ -211,6 +211,11 @@ is a rebuild by design and is not expected to reuse hashes.
 
 ## 6. Follow-up
 
+> **Update 2026-12-07 (C20):** the probes described below are now blocking
+> questions. `sync-calls-connection` passed 3/3; `unknown-symbol` (2/3) and the
+> cypress JS questions (0/3) are blocking and red until C23/C22. The promotion
+> language is kept as the record of the earlier decision.
+
 1. Fix the references gap: the agent should read `core/sync.py` and
    `step_definitions/login.js` and report the call site instead of saying the
    call does not exist. When it is reliable, promote the probe to blocking.
