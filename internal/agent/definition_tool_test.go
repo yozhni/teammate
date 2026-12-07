@@ -127,9 +127,9 @@ func TestDefinitionTool_Execute(t *testing.T) {
 			wantAbsent:   []string{"Graph definitions:"},
 		},
 		{
-			name:         "no match reports nothing found",
+			name:         "no match reports no exact definition",
 			args:         `{"name": "NoSuchSymbol"}`,
-			wantContains: []string{"No definitions found."},
+			wantContains: []string{"NO EXACT DEFINITION for \"NoSuchSymbol\"", "No matching symbols in the index."},
 		},
 	}
 
@@ -164,17 +164,16 @@ func TestDefinitionTool_Execute(t *testing.T) {
 	}
 }
 
-func TestDefinitionTool_MatchesSharedFormatters(t *testing.T) {
+func TestDefinitionTool_ExactDeclarationSuppressesSearchNoise(t *testing.T) {
 	commandNode := &graph.Node{
 		Name: "Command", Kind: graph.NodeType,
 		FilePath: "command.go", StartLine: 50, EndLine: 260,
 	}
 	searchHit := index.Result{
-		FilePath: "command.go", ChunkType: "code_function", ChunkName: "Execute",
+		FilePath: "command.go", ChunkType: "function", ChunkName: "Execute",
 		LineStart: 900, LineEnd: 950, Score: 0.5,
 	}
-	want := index.FormatGraphDefinitions([]*graph.Node{commandNode}) +
-		index.FormatSearchResults([]index.Result{searchHit})
+	want := index.FormatGraphDefinitions([]*graph.Node{commandNode})
 
 	tool := &DefinitionTool{searcher: definitionTestSearcher(t, []*graph.Node{commandNode}, []index.Result{searchHit})}
 	out, err := tool.Execute(context.Background(), json.RawMessage(`{"name": "Command"}`))
@@ -182,12 +181,12 @@ func TestDefinitionTool_MatchesSharedFormatters(t *testing.T) {
 		t.Fatalf("Execute failed: %v", err)
 	}
 	if out != want {
-		t.Errorf("agent output drifted from the MCP formatters\nwant:\n%q\ngot:\n%q", want, out)
+		t.Errorf("agent output drifted from the shared formatter\nwant:\n%q\ngot:\n%q", want, out)
 	}
 }
 
 func TestDefinitionTool_NoGraphFallsBackToSearch(t *testing.T) {
-	searchHit := index.Result{FilePath: "cobra.go", ChunkType: "code_var", ChunkName: "EnablePrefixMatching", LineStart: 30, LineEnd: 30}
+	searchHit := index.Result{FilePath: "cobra.go", ChunkType: "variable", ChunkName: "EnablePrefixMatching", LineStart: 30, LineEnd: 30}
 	tool := &DefinitionTool{searcher: &staticSearcher{results: []index.Result{searchHit}}}
 
 	out, err := tool.Execute(context.Background(), json.RawMessage(`{"name": "EnablePrefixMatching"}`))
@@ -196,6 +195,12 @@ func TestDefinitionTool_NoGraphFallsBackToSearch(t *testing.T) {
 	}
 	if !strings.Contains(out, "cobra.go:30-30") {
 		t.Errorf("expected search fallback output, got %q", out)
+	}
+	if strings.Contains(out, "NO EXACT DEFINITION") {
+		t.Errorf("a real search declaration must not carry the negative header, got %q", out)
+	}
+	if !strings.Contains(out, "Search definitions:") {
+		t.Errorf("expected the search declaration section, got %q", out)
 	}
 }
 
@@ -224,11 +229,14 @@ func TestNormalizeDefinitionName(t *testing.T) {
 
 func TestCreateDefaultTools_DefinitionIsFirst(t *testing.T) {
 	tools := CreateDefaultTools(nil, 1<<20)
-	if len(tools) == 0 {
-		t.Fatal("no tools created")
+	if len(tools) < 2 {
+		t.Fatal("expected at least two tools")
 	}
 	if got := tools[0].Name(); got != "find_definition" {
 		t.Fatalf("first tool = %q, want find_definition", got)
+	}
+	if got := tools[1].Name(); got != "find_references" {
+		t.Fatalf("second tool = %q, want find_references", got)
 	}
 	names := make([]string, 0, len(tools))
 	for _, tool := range tools {
@@ -249,6 +257,25 @@ func TestSystemPrompt_DefinitionRule(t *testing.T) {
 	}
 	if count := strings.Count(prompt, rule); count != 1 {
 		t.Fatalf("definition rule appears %d times, want 1", count)
+	}
+}
+
+func TestSystemPrompt_ReferenceAndExactnessRules(t *testing.T) {
+	a := &Agent{tools: CreateDefaultTools(nil, 1<<20)}
+	prompt := a.buildSystemPrompt()
+
+	rules := []string{
+		"find_references with the bare symbol name and read the call site",
+		"name every caller exactly as shown",
+		"If find_definition begins with NO EXACT DEFINITION, the symbol is not defined",
+	}
+	for _, rule := range rules {
+		if !strings.Contains(prompt, rule) {
+			t.Fatalf("system prompt is missing %q:\n%s", rule, prompt)
+		}
+		if count := strings.Count(prompt, rule); count != 1 {
+			t.Fatalf("rule %q appears %d times, want 1", rule, count)
+		}
 	}
 }
 

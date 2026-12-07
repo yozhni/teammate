@@ -32,7 +32,6 @@
     {
       "id": "login-step-definition",
       "kind": "references",
-      "blocking": false,
       "prompt": "Which step definition file calls `loginPage.clickLogin()`? Answer with the file path.",
       "expect_all": ["step_definitions/login.js"],
       "timeout_seconds": 300
@@ -40,12 +39,15 @@
     {
       "id": "unknown-page",
       "kind": "negative",
-      "blocking": false,
       "prompt": "Where is `homeSaucePage2` defined? Answer with the file path.",
       "expect_any": [
         "not defined",
+        "not declared",
+        "not a defined",
         "no definition",
+        "no exact definition",
         "could not find",
+        "did not find",
         "couldn't find",
         "cannot find",
         "can't find",

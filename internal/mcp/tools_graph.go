@@ -23,13 +23,10 @@ func handleGetCallers(readyIdx *ReadyIndexer) func(ctx context.Context, req mcp.
 		name := req.GetString("name", "")
 		gq := idx.GraphQuery()
 
-		nodes, err := gq.SearchNodes(name)
+		callers, err := gq.FindReferenceCallers(name)
 		if err != nil {
-			return mcp.NewToolResultError(fmt.Sprintf("search nodes failed: %v", err)), nil
+			return mcp.NewToolResultError(fmt.Sprintf("find callers failed: %v", err)), nil
 		}
-
-		exact := index.FilterExactNodes(nodes, name)
-		callers := index.CollectCallers(gq, exact)
 
 		if len(callers) == 0 {
 			return &mcp.CallToolResult{
@@ -40,7 +37,7 @@ func handleGetCallers(readyIdx *ReadyIndexer) func(ctx context.Context, req mcp.
 		var sb strings.Builder
 		fmt.Fprintf(&sb, "Callers of %s:\n", name)
 		for _, c := range callers {
-			fmt.Fprintf(&sb, "- %s at %s:%d\n", c.Caller.Name, c.Caller.FilePath, c.Caller.StartLine)
+			fmt.Fprintf(&sb, "- %s at %s\n", c.Caller.Name, c.CallSite)
 		}
 
 		return &mcp.CallToolResult{

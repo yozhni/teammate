@@ -609,3 +609,152 @@ func TestQuery_FindSignatureMismatches_NoMismatches(t *testing.T) {
 		t.Errorf("expected 0 mismatches, got %d", len(mismatches))
 	}
 }
+
+func TestQuery_FindReferenceCallers(t *testing.T) {
+	store := createTestStore(t)
+	query := CreateQuery(store)
+
+	// A real declaration with no direct callers.
+	if _, err := store.UpsertNode(&Node{
+		Name: "execute", Kind: NodeFunction, FilePath: "command.go", StartLine: 905,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	executeCID, err := store.UpsertNode(&Node{
+		Name: "ExecuteC", Kind: NodeFunction, FilePath: "command.go", StartLine: 1148,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	refID, err := store.UpsertNode(&Node{
+		Name: "cmd.execute", Kind: NodeReference, FilePath: "command.go", StartLine: 1148,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.UpsertNode(&Node{
+		Name: "Execute", Kind: NodeFunction, FilePath: "command.go", StartLine: 1067,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.UpsertEdge(&Edge{
+		SourceID: executeCID, TargetID: refID, Kind: EdgeCalls,
+		FilePath: "command.go", LineNumber: 1148,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	callers, err := query.FindReferenceCallers("execute")
+	if err != nil {
+		t.Fatalf("FindReferenceCallers failed: %v", err)
+	}
+	if len(callers) != 1 {
+		t.Fatalf("expected 1 caller, got %d", len(callers))
+	}
+	if callers[0].Caller.Name != "ExecuteC" {
+		t.Errorf("caller = %q, want ExecuteC", callers[0].Caller.Name)
+	}
+	if callers[0].CallSite != "command.go:1148" {
+		t.Errorf("call site = %q, want command.go:1148", callers[0].CallSite)
+	}
+
+	// Case-sensitive: Execute is a different symbol and has no callers.
+	uppercase, err := query.FindReferenceCallers("Execute")
+	if err != nil {
+		t.Fatalf("FindReferenceCallers(Execute) failed: %v", err)
+	}
+	if len(uppercase) != 0 {
+		t.Errorf("Execute must not inherit execute's callers, got %d", len(uppercase))
+	}
+
+	// A qualified query resolves the reference node directly.
+	qualified, err := query.FindReferenceCallers("cmd.execute")
+	if err != nil {
+		t.Fatalf("FindReferenceCallers(cmd.execute) failed: %v", err)
+	}
+	if len(qualified) != 1 || qualified[0].Caller.Name != "ExecuteC" {
+		t.Errorf("qualified query = %+v, want ExecuteC", qualified)
+	}
+}
+
+func TestQuery_FindReferenceTargets_Cap(t *testing.T) {
+	store := createTestStore(t)
+	query := CreateQuery(store)
+
+	for i := 0; i < maxReferenceTargets+5; i++ {
+		if _, err := store.UpsertNode(&Node{
+			Name: "target", Kind: NodeFunction, FilePath: "file.go", StartLine: i + 1,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	targets, err := query.FindReferenceTargets("target")
+	if err != nil {
+		t.Fatalf("FindReferenceTargets failed: %v", err)
+	}
+	if len(targets) != maxReferenceTargets {
+		t.Errorf("got %d targets, want %d", len(targets), maxReferenceTargets)
+	}
+}
+
+func TestLastIdentifierSegment(t *testing.T) {
+	tests := []struct {
+		name string
+		want string
+	}{
+		{name: "execute", want: "execute"},
+		{name: "cmd.execute", want: "execute"},
+		{name: "pkg.Func", want: "Func"},
+		{name: "Type::method", want: "method"},
+		{name: "obj->method", want: "method"},
+		{name: "self.get_connection", want: "get_connection"},
+		{name: "Type.method.field", want: "field"},
+		{name: "::", want: ""},
+		{name: "", want: ""},
+	}
+	for _, tt := range tests {
+		if got := lastIdentifierSegment(tt.name); got != tt.want {
+			t.Errorf("lastIdentifierSegment(%q) = %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestQuery_FindReferenceCallers_UnqualifiedCrossFile(t *testing.T) {
+	store := createTestStore(t)
+	query := CreateQuery(store)
+
+	// Python shape: the declaration is in database.py, the call is an
+	// unqualified get_connection() in sync.py.
+	if _, err := store.UpsertNode(&Node{
+		Name: "get_connection", Kind: NodeFunction, FilePath: "core/database.py", StartLine: 10,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	callerID, err := store.UpsertNode(&Node{
+		Name: "sync_products", Kind: NodeFunction, FilePath: "core/sync.py", StartLine: 21,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	refID, err := store.UpsertNode(&Node{
+		Name: "get_connection", Kind: NodeReference, FilePath: "core/sync.py", StartLine: 21,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.UpsertEdge(&Edge{
+		SourceID: callerID, TargetID: refID, Kind: EdgeCalls,
+		FilePath: "core/sync.py", LineNumber: 21,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	callers, err := query.FindReferenceCallers("get_connection")
+	if err != nil {
+		t.Fatalf("FindReferenceCallers failed: %v", err)
+	}
+	if len(callers) != 1 || callers[0].Caller.Name != "sync_products" {
+		t.Errorf("callers = %+v, want sync_products", callers)
+	}
+}

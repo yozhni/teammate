@@ -2,6 +2,8 @@ package mcp
 
 import (
 	"context"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/mark3labs/mcp-go/mcp"
@@ -62,5 +64,95 @@ func TestHandleSearch_NoResults(t *testing.T) {
 	}
 	if got := firstText(t, res); got != "No results found." {
 		t.Errorf("got %q, want %q", got, "No results found.")
+	}
+}
+
+// graphSearchStub is an index.Searcher backed by a real graph and fixed search
+// results, so the handlers exercise the same query path as production.
+type graphSearchStub struct {
+	results []index.Result
+	query   *graph.Query
+}
+
+func (s *graphSearchStub) Search(context.Context, string, int) ([]index.Result, error) {
+	return s.results, nil
+}
+
+func (s *graphSearchStub) GraphQuery() *graph.Query { return s.query }
+
+func mcpTestStore(t *testing.T) *graph.Store {
+	t.Helper()
+	store, err := graph.CreateStore(filepath.Join(t.TempDir(), "graph.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Fatal(err)
+		}
+	})
+	return store
+}
+
+func TestHandleFindDefinition_ExactSuppressesSearch(t *testing.T) {
+	store := mcpTestStore(t)
+	if _, err := store.UpsertNode(&graph.Node{
+		Name: "Command", Kind: graph.NodeType, FilePath: "command.go", StartLine: 50, EndLine: 260,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	searcher := &graphSearchStub{
+		query: graph.CreateQuery(store),
+		results: []index.Result{
+			{FilePath: "command.go", ChunkType: "function", ChunkName: "Execute", LineStart: 900},
+		},
+	}
+	handler := handleFindDefinition(readyWith(searcher))
+
+	res, err := handler(context.Background(), createTestRequest(map[string]any{"name": "Command"}))
+	if err != nil {
+		t.Fatalf("handler error: %v", err)
+	}
+	want := index.FormatDefinitionResult("Command", []*graph.Node{{
+		Name: "Command", Kind: graph.NodeType, FilePath: "command.go", StartLine: 50, EndLine: 260,
+	}}, nil)
+	if got := firstText(t, res); got != want {
+		t.Errorf("MCP definition output drifted from the shared formatter:\n got=%q\nwant=%q", got, want)
+	}
+}
+
+func TestHandleFindReferences_UsesSharedFormatter(t *testing.T) {
+	store := mcpTestStore(t)
+	callerID, err := store.UpsertNode(&graph.Node{
+		Name: "ExecuteC", Kind: graph.NodeFunction, FilePath: "command.go", StartLine: 1148,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	refID, err := store.UpsertNode(&graph.Node{
+		Name: "cmd.execute", Kind: graph.NodeReference, FilePath: "command.go", StartLine: 1148,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.UpsertEdge(&graph.Edge{
+		SourceID: callerID, TargetID: refID, Kind: graph.EdgeCalls,
+		FilePath: "command.go", LineNumber: 1148,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	handler := handleFindReferences(readyWith(&graphSearchStub{query: graph.CreateQuery(store)}))
+	res, err := handler(context.Background(), createTestRequest(map[string]any{"name": "execute"}))
+	if err != nil {
+		t.Fatalf("handler error: %v", err)
+	}
+	out := firstText(t, res)
+	if !strings.Contains(out, "`ExecuteC` at command.go:1148") {
+		t.Errorf("MCP references did not follow the qualified call site: %q", out)
+	}
+	if strings.Contains(out, "target ") {
+		t.Errorf("MCP references leak a numeric target id: %q", out)
 	}
 }

@@ -1,0 +1,94 @@
+{
+  "name": "c20-references",
+  "corpus": "spf13/cobra@adbc8813",
+  "questions": [
+    {
+      "id": "def-minimum",
+      "prompt": "Where is `MinimumNArgs` defined? Answer with the only definition file.",
+      "expect_all": ["args.go"],
+      "expect_none": ["completions.go"]
+    },
+    {
+      "id": "def-legacy",
+      "prompt": "Where is `legacyArgs` defined? Answer with the only definition file.",
+      "expect_all": ["args.go"],
+      "expect_none": ["command.go"]
+    },
+    {
+      "id": "def-arbitrary",
+      "prompt": "Where is `ArbitraryArgs` defined? Answer with the only definition file.",
+      "expect_all": ["args.go"],
+      "expect_none": ["command.go"]
+    },
+    {
+      "id": "ref-execute",
+      "prompt": "Which function in `command.go` calls `execute`?",
+      "expect_all": ["ExecuteC"]
+    },
+    {
+      "id": "ref-parseflags",
+      "prompt": "Which functions call `ParseFlags`? Name every caller and its call site.",
+      "expect_all": ["Traverse", "execute", "getCompletions"]
+    },
+    {
+      "id": "ref-parseflags-919",
+      "prompt": "Which function calls `ParseFlags` at `command.go:919`?",
+      "expect_all": ["command.go:919"],
+      "expect_any": ["execute"]
+    },
+    {
+      "id": "ref-legacy",
+      "prompt": "Which function calls `legacyArgs`?",
+      "expect_all": ["Find"]
+    },
+    {
+      "id": "ref-checkerr",
+      "prompt": "Which functions call `CheckErr`?",
+      "expect_all": ["WriteStringAndCheck", "UsageString", "InitDefaultHelpCmd"]
+    },
+    {
+      "id": "unknown-minimum",
+      "prompt": "Where is `MinimumNArgz` defined?",
+      "expect_any": [
+        "not defined",
+        "not declared",
+        "not a defined",
+        "no definition",
+        "no exact definition",
+        "could not find",
+        "did not find",
+        "unable to find",
+        "cannot find",
+        "can't find",
+        "not found",
+        "does not exist",
+        "no such",
+        "no matching",
+        "not in the index",
+        "not present"
+      ]
+    },
+    {
+      "id": "unknown-executez",
+      "prompt": "Where is `ExecuteZ` defined?",
+      "expect_any": [
+        "not defined",
+        "not declared",
+        "not a defined",
+        "no definition",
+        "no exact definition",
+        "could not find",
+        "did not find",
+        "unable to find",
+        "cannot find",
+        "can't find",
+        "not found",
+        "does not exist",
+        "no such",
+        "no matching",
+        "not in the index",
+        "not present"
+      ]
+    }
+  ]
+}

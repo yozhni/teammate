@@ -83,7 +83,13 @@ func (pi *ProjectIndexer) Index(ctx context.Context, root string) (*IndexStats, 
 	}
 	logElapsed(start, "Found %d source files.", len(files))
 
-	// Phase 4: Parse and build graph
+	// Phase 4: Parse and build graph. A full index rebuilds the graph from
+	// scratch. Clearing after collection means a collection error leaves the
+	// previous graph intact, and call-site nodes from an older index layout
+	// cannot survive the upgrade.
+	if err := pi.graphStore.Clear(); err != nil {
+		return nil, fmt.Errorf("clear graph: %w", err)
+	}
 	allTexts, allIDs, allMeta, parseErrors := pi.parseAndBuildGraph(ctx, files)
 	stats.Files = len(files) - len(parseErrors)
 	stats.Errors = append(stats.Errors, parseErrors...)

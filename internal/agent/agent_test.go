@@ -295,6 +295,18 @@ func TestExtractAnswer(t *testing.T) {
 	}
 }
 
+// TestExtractAnswer_MultipleBlocks covers the split reply from batch 2,
+// def-legacy r2/r3: the model put the lead-in sentence in one block and the
+// file path in the next, and the old first-block-only rule dropped the path.
+func TestExtractAnswer_MultipleBlocks(t *testing.T) {
+	content := "<answer>The definition is in the file:</answer>\n" +
+		"<answer>args.go</answer>"
+	want := "The definition is in the file: args.go"
+	if got := extractAnswer(content); got != want {
+		t.Errorf("extractAnswer = %q, want %q", got, want)
+	}
+}
+
 func TestExtractAnswer_NoAnswer(t *testing.T) {
 	answer := extractAnswer("no answer tags here")
 	if answer != "" {

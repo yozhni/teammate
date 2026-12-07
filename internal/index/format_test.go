@@ -130,3 +130,104 @@ func TestFormatCalleesList_Empty(t *testing.T) {
 		t.Errorf("expected '(none)' in output:\n%s", output)
 	}
 }
+
+func TestFormatDefinitionResult(t *testing.T) {
+	command := &graph.Node{
+		Name: "Command", Kind: graph.NodeType,
+		FilePath: "command.go", StartLine: 50, EndLine: 260,
+	}
+
+	tests := []struct {
+		name     string
+		symbol   string
+		exact    []*graph.Node
+		results  []Result
+		contains []string
+		absent   []string
+	}{
+		{
+			name:     "exact graph declaration suppresses search noise",
+			symbol:   "Command",
+			exact:    []*graph.Node{command},
+			results:  []Result{{FilePath: "command.go", ChunkType: "function", ChunkName: "Execute", LineStart: 900}},
+			contains: []string{"Graph definitions:", "Command [type] command.go:50-260"},
+			absent:   []string{"Search definitions:", "NO EXACT DEFINITION", "Execute"},
+		},
+		{
+			name:     "search-only declaration is not a miss",
+			symbol:   "EnablePrefixMatching",
+			results:  []Result{{FilePath: "cobra.go", ChunkType: "variable", ChunkName: "EnablePrefixMatching", LineStart: 30}},
+			contains: []string{"Search definitions:", "cobra.go:30"},
+			absent:   []string{"NO EXACT DEFINITION"},
+		},
+		{
+			name:     "near name is labelled a candidate",
+			symbol:   "MinimumNArgz",
+			results:  []Result{{FilePath: "args.go", ChunkType: "function", ChunkName: "MinimumNArgs", LineStart: 86}},
+			contains: []string{`NO EXACT DEFINITION for "MinimumNArgz"`, "search candidates", "MinimumNArgs", `No row above declares "MinimumNArgz".`},
+		},
+		{
+			name:     "true miss",
+			symbol:   "NoSuchSymbol",
+			contains: []string{`NO EXACT DEFINITION for "NoSuchSymbol"`, "No matching symbols in the index."},
+		},
+		{
+			name:     "graph declaration is not repeated as a search declaration",
+			symbol:   "Command",
+			exact:    []*graph.Node{command},
+			results:  []Result{{FilePath: "command.go", ChunkType: "type", ChunkName: "Command", LineStart: 50}},
+			contains: []string{"Graph definitions:"},
+			absent:   []string{"Search definitions:"},
+		},
+		{
+			name:     "absolute and relative paths are the same declaration",
+			symbol:   "Command",
+			exact:    []*graph.Node{{Name: "Command", Kind: graph.NodeType, FilePath: "/repo/command.go", StartLine: 50}},
+			results:  []Result{{FilePath: "command.go", ChunkType: "type", ChunkName: "Command", LineStart: 50}},
+			contains: []string{"Graph definitions:"},
+			absent:   []string{"Search definitions:"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out := FormatDefinitionResult(tt.symbol, tt.exact, tt.results)
+			for _, want := range tt.contains {
+				if !strings.Contains(out, want) {
+					t.Errorf("output missing %q:\n%s", want, out)
+				}
+			}
+			for _, absent := range tt.absent {
+				if strings.Contains(out, absent) {
+					t.Errorf("output unexpectedly contains %q:\n%s", absent, out)
+				}
+			}
+		})
+	}
+}
+
+func TestFormatReferences(t *testing.T) {
+	callers := []*graph.CallerResult{
+		{Caller: &graph.Node{Name: "ExecuteC"}, CallSite: "command.go:1148"},
+		{Caller: &graph.Node{Name: "Traverse"}, CallSite: "command.go:854"},
+	}
+
+	out := FormatReferences("execute", callers)
+	for _, want := range []string{`References for "execute" (name-based):`, "`ExecuteC` at command.go:1148", "`Traverse` at command.go:854", "Callers: `ExecuteC`, `Traverse` (2 call sites)."} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q:\n%s", want, out)
+		}
+	}
+
+	empty := FormatReferences("NoSuchSymbol", nil)
+	if !strings.Contains(empty, "No call references found") {
+		t.Errorf("no-match output = %q", empty)
+	}
+
+	single := FormatReferences("legacyArgs", []*graph.CallerResult{
+		{Caller: &graph.Node{Name: "Find"}, CallSite: "command.go:776"},
+	})
+	if !strings.Contains(single, "Callers: `Find` (1 call site).") {
+		t.Errorf("single-caller summary missing the caller name:\n%s", single)
+	}
+}

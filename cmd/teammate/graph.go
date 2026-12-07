@@ -12,6 +12,7 @@ import (
 
 type graphQuerier interface {
 	SearchNodes(query string) ([]*graph.Node, error)
+	FindReferenceTargets(name string) ([]*graph.Node, error)
 	FindCallers(nodeID int64) ([]*graph.CallerResult, error)
 	FindCallees(nodeID int64) ([]*graph.CalleeResult, error)
 	FindImplementations(typeID int64) ([]*graph.ImplementorResult, error)
@@ -71,6 +72,10 @@ func loadGraphIndexer(root string) (*index.Indexer, func(), error) {
 }
 
 func queryGraph(gq graphQuerier, name string, showCallers, showCallees, showImpls bool) error {
+	if showCallers {
+		return queryGraphCallers(gq, name, showCallees, showImpls)
+	}
+
 	nodes, err := gq.SearchNodes(name)
 	if err != nil {
 		return fmt.Errorf("search nodes: %w", err)
@@ -85,9 +90,6 @@ func queryGraph(gq graphQuerier, name string, showCallers, showCallees, showImpl
 
 	for _, node := range nodes {
 		printNodeHeader(node)
-		if err := printNodeCallers(gq, node.ID, showCallers); err != nil {
-			return err
-		}
 		if err := printNodeCallees(gq, node.ID, showCallees); err != nil {
 			return err
 		}
@@ -99,25 +101,98 @@ func queryGraph(gq graphQuerier, name string, showCallers, showCallees, showImpl
 	return nil
 }
 
-func printNodeHeader(node *graph.Node) {
-	fmt.Printf("%s [%s] %s:%d-%d\n", node.Name, node.Kind, node.FilePath, node.StartLine, node.EndLine)
-}
-
-func printNodeCallers(gq graphQuerier, nodeID int64, show bool) error {
-	if !show {
+// queryGraphCallers resolves exact and qualified targets with the shared
+// reference query, then prints each target's callers once. A qualified call
+// such as cmd.execute belongs to the bare execute declaration, so following
+// only direct edges would lose it.
+func queryGraphCallers(gq graphQuerier, name string, showCallees, showImpls bool) error {
+	targets, err := gq.FindReferenceTargets(name)
+	if err != nil {
+		return fmt.Errorf("find reference targets: %w", err)
+	}
+	if len(targets) == 0 {
+		fmt.Fprintf(os.Stderr, "No functions matching %q found.\n", name)
 		return nil
 	}
-	results, err := gq.FindCallers(nodeID)
+
+	blocks, err := collectCallerBlocks(gq, targets, showCallees, showImpls)
 	if err != nil {
-		return fmt.Errorf("find callers: %w", err)
+		return err
 	}
-	if len(results) > 0 {
-		fmt.Printf("  Called by:\n")
-		for _, cr := range results {
-			fmt.Printf("    %s at %s\n", cr.Caller.Name, cr.CallSite)
+	if len(blocks) == 0 {
+		fmt.Fprintf(os.Stderr, "No callers found for %q.\n", name)
+		return nil
+	}
+
+	fmt.Fprintf(os.Stderr, "Found %d matching functions:\n\n", len(blocks))
+	return printCallerBlocks(gq, blocks, showCallees, showImpls)
+}
+
+// callerBlock pairs a resolved target with the callers not shown yet.
+type callerBlock struct {
+	node    *graph.Node
+	callers []*graph.CallerResult
+}
+
+// collectCallerBlocks resolves callers for every target and drops call sites
+// already printed for an earlier target, so an exact node and a qualified
+// reference node cannot repeat a caller.
+func collectCallerBlocks(gq graphQuerier, targets []*graph.Node, showCallees, showImpls bool) ([]callerBlock, error) {
+	seen := make(map[string]bool)
+	var blocks []callerBlock
+	for _, node := range targets {
+		callers, err := gq.FindCallers(node.ID)
+		if err != nil {
+			return nil, fmt.Errorf("find callers: %w", err)
 		}
+		fresh := freshCallers(callers, seen)
+		if len(fresh) == 0 && !showCallees && !showImpls {
+			continue
+		}
+		blocks = append(blocks, callerBlock{node: node, callers: fresh})
+	}
+	return blocks, nil
+}
+
+// freshCallers keeps the callers whose call site is not in seen yet and marks
+// the kept ones.
+func freshCallers(callers []*graph.CallerResult, seen map[string]bool) []*graph.CallerResult {
+	var fresh []*graph.CallerResult
+	for _, caller := range callers {
+		key := fmt.Sprintf("%d|%s", caller.Caller.ID, caller.CallSite)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		fresh = append(fresh, caller)
+	}
+	return fresh
+}
+
+// printCallerBlocks prints one block per target with its callers, callees and
+// implementations.
+func printCallerBlocks(gq graphQuerier, blocks []callerBlock, showCallees, showImpls bool) error {
+	for _, block := range blocks {
+		printNodeHeader(block.node)
+		if len(block.callers) > 0 {
+			fmt.Printf("  Called by:\n")
+			for _, caller := range block.callers {
+				fmt.Printf("    %s at %s\n", caller.Caller.Name, caller.CallSite)
+			}
+		}
+		if err := printNodeCallees(gq, block.node.ID, showCallees); err != nil {
+			return err
+		}
+		if err := printNodeImplementations(gq, block.node.ID, showImpls); err != nil {
+			return err
+		}
+		fmt.Println()
 	}
 	return nil
+}
+
+func printNodeHeader(node *graph.Node) {
+	fmt.Printf("%s [%s] %s:%d-%d\n", node.Name, node.Kind, node.FilePath, node.StartLine, node.EndLine)
 }
 
 func printNodeCallees(gq graphQuerier, nodeID int64, show bool) error {

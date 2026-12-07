@@ -450,3 +450,60 @@ func TestBuilder_BuildFromFile_IntegratesChunksAndRefs(t *testing.T) {
 		t.Error("expected Login to be caller of Helper")
 	}
 }
+
+func TestBuilder_UnresolvedCallCreatesReferenceNode(t *testing.T) {
+	store := createTestStore(t)
+	builder := CreateBuilder(store)
+
+	chunks := []parser.Chunk{
+		{Type: parser.ChunkFunction, Name: "caller", StartRow: 230, EndRow: 245},
+	}
+	refs := []parser.Reference{
+		{Kind: parser.RefCall, Name: "MinimumNArgs", FilePath: "completions.go", StartLine: 238, EndLine: 238},
+	}
+
+	if err := builder.BuildFromReferences(refs, "completions.go", chunks); err != nil {
+		t.Fatalf("BuildFromReferences failed: %v", err)
+	}
+
+	nodes, err := store.FindNodesByName("MinimumNArgs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(nodes) != 1 {
+		t.Fatalf("expected 1 node, got %d", len(nodes))
+	}
+	if nodes[0].Kind != NodeReference {
+		t.Errorf("unresolved call kind = %q, want %q", nodes[0].Kind, NodeReference)
+	}
+}
+
+func TestBuilder_SameFileDefinitionIsNotAReference(t *testing.T) {
+	store := createTestStore(t)
+	builder := CreateBuilder(store)
+
+	chunks := []parser.Chunk{
+		{Type: parser.ChunkFunction, Name: "helper", StartRow: 0, EndRow: 5},
+	}
+	if err := builder.BuildFromChunks(chunks, "helper.go", "main"); err != nil {
+		t.Fatalf("BuildFromChunks failed: %v", err)
+	}
+
+	refs := []parser.Reference{
+		{Kind: parser.RefCall, Name: "helper", FilePath: "helper.go", StartLine: 3, EndLine: 3},
+	}
+	if err := builder.BuildFromReferences(refs, "helper.go", chunks); err != nil {
+		t.Fatalf("BuildFromReferences failed: %v", err)
+	}
+
+	nodes, err := store.FindNodesByName("helper")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(nodes) != 1 {
+		t.Fatalf("expected the definition node only, got %d nodes", len(nodes))
+	}
+	if nodes[0].Kind != NodeFunction {
+		t.Errorf("same-file call kind = %q, want %q", nodes[0].Kind, NodeFunction)
+	}
+}

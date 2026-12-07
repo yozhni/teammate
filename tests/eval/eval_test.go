@@ -665,7 +665,21 @@ func TestEvalGraphQuery_NodeContext(t *testing.T) {
 		t.Fatal("no Execute node found")
 	}
 
-	ctx, err := gq.GetNodeContext(nodes[0].ID)
+	// SearchNodes is a case-insensitive substring search, so it also returns
+	// execute and ExecuteC. This test is about the exact Execute method, not
+	// whichever match the store happened to return first.
+	var nodeID int64
+	for _, n := range nodes {
+		if n.Name == "Execute" {
+			nodeID = n.ID
+			break
+		}
+	}
+	if nodeID == 0 {
+		t.Fatalf("no exact Execute node among %d matches", len(nodes))
+	}
+
+	ctx, err := gq.GetNodeContext(nodeID)
 	if err != nil {
 		t.Fatalf("GetNodeContext(Execute) error: %v", err)
 	}
@@ -674,8 +688,8 @@ func TestEvalGraphQuery_NodeContext(t *testing.T) {
 	t.Logf("  Callers: %d", len(ctx.Callers))
 	t.Logf("  Callees: %d", len(ctx.Callees))
 
-	if !strings.Contains(ctx.Node.Name, "Execute") {
-		t.Errorf("expected node name to contain 'Execute', got %s", ctx.Node.Name)
+	if ctx.Node.Name != "Execute" {
+		t.Errorf("expected the exact Execute node, got %s", ctx.Node.Name)
 	}
 }
 

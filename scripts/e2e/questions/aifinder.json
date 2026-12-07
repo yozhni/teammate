@@ -17,7 +17,6 @@
     {
       "id": "sync-calls-connection",
       "kind": "references",
-      "blocking": false,
       "prompt": "Which function in `core/sync.py` calls `get_connection`? Answer with the function name.",
       "expect_all": ["sync_products"],
       "timeout_seconds": 300
@@ -40,12 +39,15 @@
     {
       "id": "unknown-symbol",
       "kind": "negative",
-      "blocking": false,
       "prompt": "Where is `parse_invoice_pdf` defined? Answer with the file path.",
       "expect_any": [
         "not defined",
+        "not declared",
+        "not a defined",
         "no definition",
+        "no exact definition",
         "could not find",
+        "did not find",
         "couldn't find",
         "cannot find",
         "can't find",

@@ -135,6 +135,35 @@ func TestHasToolTagOutsideAnswer(t *testing.T) {
 	}
 }
 
+// quotedLeadingCall is the exact answer text from the C20 batch 1,
+// unknown-minimum r3 run: the model pasted the previous tool call at the start
+// of its <answer>, and the raw tag reached stdout.
+const quotedLeadingCall = `<answer><tool name="find_definition" args>{"name": "MinimumNArgz"}⟩ resulted in NO EXACT DEFINITION.</answer>`
+
+// TestAgent_AnswerStartingWithToolTagIsNotReturned pins the C12 rule for a tag
+// inside the answer: only a leading tag is a malformed call attempt, because
+// prose may quote the tag later. The loop must retry and return the clean
+// answer instead of putting the raw tag on stdout.
+func TestAgent_AnswerStartingWithToolTagIsNotReturned(t *testing.T) {
+	client := &mockLLMClient{responses: []string{
+		quotedLeadingCall,
+		"<answer>MinimumNArgz is not defined in the index.</answer>",
+	}}
+	a := CreateAgent(client, createTestSearcher(t), 50*1024*1024, testBudget)
+	a.tools = []Tool{&mockTool{name: "search", result: "unused"}}
+
+	answer, err := a.Run(context.Background(), "where is MinimumNArgz")
+	if err != nil {
+		t.Fatalf("Run failed: %v", err)
+	}
+	if strings.Contains(answer, "<tool") {
+		t.Errorf("answer contains raw tool syntax: %q", answer)
+	}
+	if !strings.Contains(answer, "not defined") {
+		t.Errorf("answer = %q, want the clean negative answer", answer)
+	}
+}
+
 // TestSnippetKeepsRuneBoundary checks the truncation used in the failure
 // message: it must cut at max bytes without leaving half a rune behind.
 func TestSnippetKeepsRuneBoundary(t *testing.T) {

@@ -120,7 +120,7 @@ func (a *Agent) chatOpts() *llm.ChatOptions {
 }
 
 // Run executes the agent loop until the LLM produces an answer or max steps is reached.
-func (a *Agent) Run(ctx context.Context, query string) (string, error) {
+func (a *Agent) Run(ctx context.Context, query string) (string, error) { //nolint:gocognit // flat protocol loop: parse call, else answer, else malformed retry
 	messages := make([]types.Message, 0, 2+len(a.history))
 	messages = append(messages, types.Message{Role: "system", Content: a.buildSystemPrompt()})
 	messages = append(messages, a.history...)
@@ -158,6 +158,21 @@ func (a *Agent) Run(ctx context.Context, query string) (string, error) {
 		}
 
 		if answer := extractAnswer(content); answer != "" {
+			// The answer itself can begin with an unclosed tool tag the model
+			// pasted from its previous step (batch 1, unknown-minimum r3).
+			// Returning it puts "<tool …>" on stdout, the C12 defect; ask for a
+			// clean answer instead of executing the quoted call.
+			if startsWithToolTag(answer) {
+				malformedCalls++
+				if malformedCalls > maxMalformedCalls {
+					a.traceOutcome("unparseable tool call")
+					return "", fmt.Errorf("agent produced %d unparseable tool calls in a row; last reply: %s", malformedCalls, snippet(content, 200))
+				}
+				a.traceOutcome("answer began with tool syntax; asked for a clean answer")
+				messages = append(messages, types.Message{Role: "assistant", Content: content})
+				messages = append(messages, types.Message{Role: "user", Content: malformedCallReminder})
+				continue
+			}
 			a.traceOutcome("answer")
 			return answer, nil
 		}
@@ -205,6 +220,18 @@ func (a *Agent) buildSystemPrompt() string {
 When the question asks which file defines or declares a symbol, call
 find_definition with the bare symbol name (for example "Command") before
 searching.
+
+When the question asks who calls, uses, or references a symbol, call
+find_references with the bare symbol name and read the call site before
+naming a caller. Do not claim that no caller exists from a definition lookup.
+When find_references lists callers, name every caller exactly as shown,
+including the same caller at different call sites. Do not answer with only a
+file or a line.
+
+If find_definition begins with NO EXACT DEFINITION, the symbol is not defined in
+the index. Begin your answer with "<name> is not defined in the index." Do not
+name a file as its definition; the rows below the header are candidates for a
+different symbol.
 
 When you need to use a tool, respond with:
 <tool name="tool_name" args>{"arg1": "value1"}</tool>
@@ -355,13 +382,37 @@ func jsonObject(s string) (string, bool) {
 	return "", false
 }
 
+// extractAnswer returns the text of every complete <answer>…</answer> block in
+// order, joined by a space. The model sometimes splits one answer across two
+// blocks: a lead-in sentence, then the value. Taking only the first block
+// truncated the answer and dropped the file path (batch 2, def-legacy r2/r3).
 func extractAnswer(content string) string {
-	start := strings.Index(content, "<answer>")
-	end := strings.Index(content, "</answer>")
-	if start == -1 || end == -1 {
-		return ""
+	var parts []string
+	rest := content
+	for {
+		start := strings.Index(rest, "<answer>")
+		if start == -1 {
+			break
+		}
+		rest = rest[start+len("<answer>"):]
+		end := strings.Index(rest, "</answer>")
+		if end == -1 {
+			break
+		}
+		if part := strings.TrimSpace(rest[:end]); part != "" {
+			parts = append(parts, part)
+		}
+		rest = rest[end+len("</answer>"):]
 	}
-	return strings.TrimSpace(content[start+len("<answer>") : end])
+	return strings.Join(parts, " ")
+}
+
+// startsWithToolTag reports whether an extracted answer begins with a tool tag
+// rather than prose. Prose may quote the tag later ("Use <tool …> to search.");
+// only a leading tag is treated as a malformed call attempt, because returning
+// it puts the raw tag on stdout.
+func startsWithToolTag(answer string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(answer)), "<tool")
 }
 
 // answerSpan returns the byte offsets of the first complete <answer>…</answer>

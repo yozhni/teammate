@@ -4,7 +4,15 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"sort"
 	"strings"
+	"unicode"
+)
+
+// Reference query bounds keep a single lookup cheap on a large graph.
+const (
+	maxReferenceTargets = 20
+	maxReferenceCallers = 20
 )
 
 // Query provides read-only query methods over the code dependency graph.
@@ -43,14 +51,30 @@ type DependencyResult struct {
 	IsExternal bool
 }
 
-// FindCallers returns all nodes that call the specified node.
+// FindCallers returns all nodes that call the specified node. Besides direct
+// edges, it follows qualified call sites (cmd.execute, pkg.Func, Type::method)
+// whose final identifier is the target's name, so a qualified call is not lost.
 func (q *Query) FindCallers(nodeID int64) ([]*CallerResult, error) {
+	node, err := q.store.GetNodeByID(nodeID)
+	if err != nil {
+		return nil, fmt.Errorf("get target node: %w", err)
+	}
+
 	edges, err := q.store.FindEdgesByTarget(nodeID)
 	if err != nil {
 		return nil, fmt.Errorf("find edges by target: %w", err)
 	}
 
+	if node.Kind != NodeReference {
+		refEdges, refErr := q.qualifiedReferenceEdges(node.Name)
+		if refErr != nil {
+			return nil, refErr
+		}
+		edges = append(edges, refEdges...)
+	}
+
 	var results []*CallerResult
+	seen := make(map[string]bool)
 	for _, edge := range edges {
 		if edge.Kind != EdgeCalls {
 			continue
@@ -61,6 +85,12 @@ func (q *Query) FindCallers(nodeID int64) ([]*CallerResult, error) {
 			return nil, fmt.Errorf("get caller node: %w", err)
 		}
 
+		key := fmt.Sprintf("%d|%s|%d", caller.ID, edge.FilePath, edge.LineNumber)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+
 		results = append(results, &CallerResult{
 			Caller:   caller,
 			Edge:     edge,
@@ -69,6 +99,148 @@ func (q *Query) FindCallers(nodeID int64) ([]*CallerResult, error) {
 	}
 
 	return results, nil
+}
+
+// qualifiedReferenceEdges returns the call edges that point at reference nodes
+// whose final identifier matches name. Only call sites can be qualified, so a
+// real declaration is never matched here.
+func (q *Query) qualifiedReferenceEdges(name string) ([]*Edge, error) {
+	refs, err := q.store.FindNodesByKind(NodeReference)
+	if err != nil {
+		return nil, fmt.Errorf("find reference nodes: %w", err)
+	}
+
+	var edges []*Edge
+	for _, ref := range refs {
+		if lastIdentifierSegment(ref.Name) != name {
+			continue
+		}
+		refEdges, err := q.store.FindEdgesByTarget(ref.ID)
+		if err != nil {
+			return nil, fmt.Errorf("find edges by reference %d: %w", ref.ID, err)
+		}
+		edges = append(edges, refEdges...)
+	}
+	return edges, nil
+}
+
+// FindReferenceTargets returns the nodes that can be the target of name:
+// exact-name nodes plus reference nodes whose final identifier is name.
+// Matching is case-sensitive so Execute and execute stay distinct.
+func (q *Query) FindReferenceTargets(name string) ([]*Node, error) {
+	if name == "" {
+		return nil, nil
+	}
+
+	exact, err := q.store.FindNodesByName(name)
+	if err != nil {
+		return nil, fmt.Errorf("find nodes by name: %w", err)
+	}
+
+	refs, err := q.store.FindNodesByKind(NodeReference)
+	if err != nil {
+		return nil, fmt.Errorf("find reference nodes: %w", err)
+	}
+
+	var targets []*Node
+	seen := make(map[int64]bool)
+	for _, n := range exact {
+		if seen[n.ID] {
+			continue
+		}
+		seen[n.ID] = true
+		targets = append(targets, n)
+	}
+
+	sortNodes(targets)
+
+	var qualified []*Node
+	for _, n := range refs {
+		if seen[n.ID] || lastIdentifierSegment(n.Name) != name {
+			continue
+		}
+		seen[n.ID] = true
+		qualified = append(qualified, n)
+	}
+	sortNodes(qualified)
+
+	targets = append(targets, qualified...)
+	if len(targets) > maxReferenceTargets {
+		targets = targets[:maxReferenceTargets]
+	}
+	return targets, nil
+}
+
+// FindReferenceCallers aggregates the callers of every target of name,
+// deduplicates by caller and call site, sorts deterministically and caps the
+// result. It is the one reference query used by the agent, MCP and CLI.
+func (q *Query) FindReferenceCallers(name string) ([]*CallerResult, error) {
+	targets, err := q.FindReferenceTargets(name)
+	if err != nil {
+		return nil, err
+	}
+
+	var results []*CallerResult
+	seen := make(map[string]bool)
+	for _, target := range targets {
+		callers, err := q.FindCallers(target.ID)
+		if err != nil {
+			return nil, fmt.Errorf("find callers for %s: %w", target.Name, err)
+		}
+		for _, caller := range callers {
+			key := fmt.Sprintf("%d|%s|%d", caller.Caller.ID, caller.Edge.FilePath, caller.Edge.LineNumber)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			results = append(results, caller)
+		}
+	}
+
+	sort.SliceStable(results, func(i, j int) bool {
+		if results[i].CallSite != results[j].CallSite {
+			return results[i].CallSite < results[j].CallSite
+		}
+		return results[i].Caller.Name < results[j].Caller.Name
+	})
+
+	if len(results) > maxReferenceCallers {
+		results = results[:maxReferenceCallers]
+	}
+	return results, nil
+}
+
+// sortNodes orders nodes by file and start line for deterministic output.
+func sortNodes(nodes []*Node) {
+	sort.SliceStable(nodes, func(i, j int) bool {
+		if nodes[i].FilePath != nodes[j].FilePath {
+			return nodes[i].FilePath < nodes[j].FilePath
+		}
+		return nodes[i].StartLine < nodes[j].StartLine
+	})
+}
+
+// lastIdentifierSegment returns the final identifier of a possibly qualified
+// name. Splitting is language-neutral: any run of non-letter, non-digit and
+// non-underscore characters separates segments, so cmd.execute, pkg.Func,
+// Type::method and obj->method all work without a language list.
+func lastIdentifierSegment(name string) string {
+	last := ""
+	current := strings.Builder{}
+	for _, r := range name {
+		if r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) {
+			current.WriteRune(r)
+			continue
+		}
+		if current.Len() > 0 {
+			last = current.String()
+			current.Reset()
+		}
+	}
+	if current.Len() > 0 {
+		last = current.String()
+	}
+	return last
 }
 
 // FindCallees returns all nodes called by the specified node.

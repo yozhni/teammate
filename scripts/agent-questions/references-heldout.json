@@ -1,0 +1,38 @@
+{
+  "name": "c20-heldout",
+  "corpus": "spf13/cobra@adbc8813",
+  "questions": [
+    {
+      "id": "def-positional",
+      "prompt": "Which file defines the `PositionalArgs` type?",
+      "expect_all": ["args.go"]
+    },
+    {
+      "id": "ref-getcompletions",
+      "prompt": "Which function calls `getCompletions`?",
+      "expect_all": ["initCompleteCmd"]
+    },
+    {
+      "id": "unknown-cobrax",
+      "prompt": "Where is `CobraX` defined?",
+      "expect_any": [
+        "not defined",
+        "not declared",
+        "not a defined",
+        "no definition",
+        "no exact definition",
+        "could not find",
+        "did not find",
+        "unable to find",
+        "cannot find",
+        "can't find",
+        "not found",
+        "does not exist",
+        "no such",
+        "no matching",
+        "not in the index",
+        "not present"
+      ]
+    }
+  ]
+}

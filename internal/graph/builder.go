@@ -121,9 +121,17 @@ func (b *Builder) resolveTargetNode(ref parser.Reference) (int64, error) {
 		}
 	}
 
+	// A call whose declaration is not in this file is a reference to a symbol,
+	// not a definition. Storing it as NodeReference keeps call sites out of
+	// definition lookups and the graph CLI definition list.
+	kind := targetKind
+	if ref.Kind == parser.RefCall {
+		kind = NodeReference
+	}
+
 	targetNode := &Node{
 		Name:       ref.Name,
-		Kind:       targetKind,
+		Kind:       kind,
 		FilePath:   ref.FilePath,
 		StartLine:  ref.StartLine,
 		EndLine:    ref.EndLine,

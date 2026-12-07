@@ -61,21 +61,20 @@ func handleFindDefinition(readyIdx *ReadyIndexer) func(ctx context.Context, req 
 
 		exact := index.FilterExactNodes(allNodes, name)
 
-		results, err := idx.Search(ctx, name, 5)
-		if err != nil {
-			return mcp.NewToolResultError(fmt.Sprintf("code search failed: %v", err)), nil
+		// An exact graph declaration is authoritative; skip search so a call
+		// site or a near name cannot sit next to it. Search is the fallback for
+		// declaration kinds the graph does not model.
+		var results []index.Result
+		if len(exact) == 0 {
+			results, err = idx.Search(ctx, name, 5)
+			if err != nil {
+				return mcp.NewToolResultError(fmt.Sprintf("code search failed: %v", err)), nil
+			}
 		}
 
-		var sb strings.Builder
-		sb.WriteString(index.FormatGraphDefinitions(exact))
-		sb.WriteString(index.FormatSearchResults(results))
-
-		if len(exact) == 0 && len(results) == 0 {
-			sb.WriteString("No definitions found.")
-		}
-
+		text := index.FormatDefinitionResult(name, exact, results)
 		return &mcp.CallToolResult{
-			Content: []mcp.Content{mcp.TextContent{Type: "text", Text: sb.String()}},
+			Content: []mcp.Content{mcp.TextContent{Type: "text", Text: text}},
 		}, nil
 	}
 }
@@ -94,21 +93,22 @@ func handleFindReferences(readyIdx *ReadyIndexer) func(ctx context.Context, req 
 
 		gq := idx.GraphQuery()
 
-		nodes, err := gq.SearchNodes(name)
+		callers, err := gq.FindReferenceCallers(name)
 		if err != nil {
-			return mcp.NewToolResultError(fmt.Sprintf("search nodes failed: %v", err)), nil
+			return mcp.NewToolResultError(fmt.Sprintf("find references failed: %v", err)), nil
 		}
 
 		var sb strings.Builder
-		sb.WriteString(index.FormatGraphReferences(gq, nodes, name))
+		sb.WriteString(index.FormatReferences(name, callers))
 
-		codeResults, err := idx.Search(ctx, "calls "+name, 10)
-		if err == nil {
-			sb.WriteString(index.FormatCodeReferences(codeResults))
-		}
-
-		if sb.Len() == 0 {
-			sb.WriteString("No references found.")
+		// Keep the lexical search as a secondary fallback for languages whose
+		// calls the graph does not model. It runs only when the graph found
+		// nothing, so it cannot bury resolved call sites in noise.
+		if len(callers) == 0 {
+			codeResults, err := idx.Search(ctx, "calls "+name, 10)
+			if err == nil && len(codeResults) > 0 {
+				sb.WriteString(index.FormatCodeReferences(codeResults))
+			}
 		}
 
 		return &mcp.CallToolResult{

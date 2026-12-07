@@ -64,19 +64,6 @@ func FilterExactNodes(nodes []*graph.Node, name string) []*graph.Node {
 	return exact
 }
 
-// CollectCallers gathers callers for all given nodes.
-func CollectCallers(gq *graph.Query, nodes []*graph.Node) []*graph.CallerResult {
-	var callers []*graph.CallerResult
-	for _, n := range nodes {
-		nodeCallers, err := gq.FindCallers(n.ID)
-		if err != nil {
-			continue
-		}
-		callers = append(callers, nodeCallers...)
-	}
-	return callers
-}
-
 // CollectCallees gathers callees for all given nodes.
 func CollectCallees(gq *graph.Query, nodes []*graph.Node) []*graph.CalleeResult {
 	var callees []*graph.CalleeResult
@@ -126,16 +113,118 @@ func FormatNodeContext(nc *graph.NodeContext) string {
 	return sb.String()
 }
 
-// FormatGraphReferences formats graph references for a given name.
-func FormatGraphReferences(gq *graph.Query, nodes []*graph.Node, name string) string {
-	callers := CollectCallers(gq, nodes)
+// declarationChunkTypes reports whether a chunk type declares a symbol.
+var declarationChunkTypes = map[string]bool{
+	"function": true,
+	"type":     true,
+	"variable": true,
+	"constant": true,
+}
+
+// FormatDefinitionResult renders a definition lookup honestly. An exact graph
+// node or an exact-name search declaration is authoritative; other search hits
+// are candidates only and are labelled as such. A true miss carries the
+// NO EXACT DEFINITION header so the agent cannot present a near name as the
+// definition.
+func FormatDefinitionResult(name string, exact []*graph.Node, results []Result) string {
+	declared := exactSearchDeclarations(name, exact, results)
+
+	if len(exact) > 0 || len(declared) > 0 {
+		var sb strings.Builder
+		sb.WriteString(FormatGraphDefinitions(exact))
+		if len(declared) > 0 {
+			sb.WriteString("Search definitions:\n")
+			sb.WriteString(FormatSearchResults(declared))
+		}
+		return sb.String()
+	}
+
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "NO EXACT DEFINITION for %q.\n", name)
+	if len(results) == 0 {
+		sb.WriteString("No matching symbols in the index.")
+		return sb.String()
+	}
+	sb.WriteString("The symbol is not declared in the index. The results below are search candidates, not declarations of this name.\n")
+	sb.WriteString(FormatSearchResults(results))
+	fmt.Fprintf(&sb, "No row above declares %q.\n", name)
+	return sb.String()
+}
+
+// exactSearchDeclarations returns the search results that declare name exactly
+// and are not already shown as an exact graph node.
+func exactSearchDeclarations(name string, exact []*graph.Node, results []Result) []Result {
+	var declared []Result
+	for _, r := range results {
+		if !strings.EqualFold(r.ChunkName, name) {
+			continue
+		}
+		if !declarationChunkTypes[r.ChunkType] {
+			continue
+		}
+		if matchesGraphNode(r, exact) {
+			continue
+		}
+		declared = append(declared, r)
+	}
+	return declared
+}
+
+// matchesGraphNode reports whether a search result points at one of the exact
+// graph nodes. Search and graph paths can be absolute or relative, so the
+// comparison accepts either form ending at a path separator.
+func matchesGraphNode(r Result, nodes []*graph.Node) bool {
+	for _, n := range nodes {
+		if n.StartLine != r.LineStart {
+			continue
+		}
+		if n.FilePath == r.FilePath {
+			return true
+		}
+		if pathSuffixMatch(n.FilePath, r.FilePath) || pathSuffixMatch(r.FilePath, n.FilePath) {
+			return true
+		}
+	}
+	return false
+}
+
+// pathSuffixMatch reports whether child is a path-separated suffix of parent.
+// Both slash styles are accepted so a Windows index and a slash-normalised
+// search result still compare equal.
+func pathSuffixMatch(parent, child string) bool {
+	for _, sep := range []string{"/", "\\"} {
+		if strings.HasSuffix(parent, sep+child) {
+			return true
+		}
+	}
+	return false
+}
+
+// FormatReferences renders the call sites of a symbol. The output is explicitly
+// name-based because the graph does not resolve types.
+func FormatReferences(name string, callers []*graph.CallerResult) string {
 	if len(callers) == 0 {
-		return ""
+		return fmt.Sprintf("No call references found for %q in the index. The index may not model this language's calls; use search and read_file to confirm before saying the call does not exist.\n", name)
 	}
 	var sb strings.Builder
-	sb.WriteString("References:\n")
+	fmt.Fprintf(&sb, "References for %q (name-based):\n", name)
+	seen := make(map[string]bool)
+	var names []string
 	for _, c := range callers {
-		fmt.Fprintf(&sb, "- %s calls %s at %s\n", c.Caller.Name, name, c.CallSite)
+		fmt.Fprintf(&sb, "- `%s` at %s\n", c.Caller.Name, c.CallSite)
+		if !seen[c.Caller.Name] {
+			seen[c.Caller.Name] = true
+			names = append(names, "`"+c.Caller.Name+"`")
+		}
 	}
+	fmt.Fprintf(&sb, "Callers: %s (%d call %s).\n", strings.Join(names, ", "), len(callers), pluralWord(len(callers), "site", "sites"))
 	return sb.String()
+}
+
+// pluralWord picks the singular or plural noun for n.
+func pluralWord(n int, singular, pluralForm string) string {
+	if n == 1 {
+		return singular
+	}
+	return pluralForm
 }

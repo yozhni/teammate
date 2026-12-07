@@ -76,10 +76,29 @@ class Run:
     def correct(self) -> bool:
         return self.verdict == "CORRECT"
 
-    def classify(self, expect_any: list[str]) -> None:
-        """Sets the verdict from the captured streams."""
-        self.expected = list(expect_any)
-        self.matched = any(needle.lower() in self.stdout.lower() for needle in expect_any)
+    def classify(
+        self,
+        expect_all: list[str] | None = None,
+        expect_any: list[str] | None = None,
+        expect_none: list[str] | None = None,
+    ) -> None:
+        """Sets the verdict from the captured streams.
+
+        expect_all requires every needle, expect_any requires at least one,
+        expect_none requires none. CORRECT needs all three plus no raw tool tag.
+        """
+        expect_all = list(expect_all or [])
+        expect_any = list(expect_any or [])
+        expect_none = list(expect_none or [])
+
+        self.expected = expect_all + expect_any + expect_none
+        text = self.stdout.lower()
+
+        missing_all = [needle for needle in expect_all if needle.lower() not in text]
+        has_any = not expect_any or any(needle.lower() in text for needle in expect_any)
+        has_none = any(needle.lower() in text for needle in expect_none)
+        self.matched = not missing_all and has_any and not has_none
+
         self.steps = len(STEP_PATTERN.findall(self.stderr))
         self.tools = len(TOOL_PATTERN.findall(self.stderr))
         self.outcome_answer = "outcome: answer" in self.stderr
@@ -106,6 +125,9 @@ class Scenario:
     turn2: str = ""
     expect_turn1: list[str] = field(default_factory=list)
     expect_turn2: list[str] = field(default_factory=list)
+    expect_all: list[str] = field(default_factory=list)
+    expect_any: list[str] = field(default_factory=list)
+    expect_none: list[str] = field(default_factory=list)
 
 
 def parse_args() -> argparse.Namespace:
@@ -133,7 +155,9 @@ def load_scenarios(path: Path, kind: str) -> tuple[list[Scenario], dict[str, Any
                 Scenario(
                     scenario_id=item["id"],
                     turn1=item["prompt"],
-                    expect_turn1=list(item["expect_all"]),
+                    expect_all=list(item.get("expect_all", [])),
+                    expect_any=list(item.get("expect_any", [])),
+                    expect_none=list(item.get("expect_none", [])),
                 )
             )
     else:
@@ -277,7 +301,10 @@ def main() -> int:
             first = execute_with_retry(
                 args, repo, scenario.turn1, session, refresh=args.kind == "multi"
             )
-            first.classify(scenario.expect_turn1)
+            if args.kind == "single":
+                first.classify(scenario.expect_all, scenario.expect_any, scenario.expect_none)
+            else:
+                first.classify(expect_any=scenario.expect_turn1)
             first.turn = 1
             first.run = run_number
             write_run(out_dir, scenario.scenario_id, run_number, 1, first)
@@ -287,7 +314,7 @@ def main() -> int:
                 second = execute_with_retry(
                     args, repo, scenario.turn2, session, refresh=False
                 )
-                second.classify(scenario.expect_turn2)
+                second.classify(expect_any=scenario.expect_turn2)
                 second.turn = 2
                 second.run = run_number
                 write_run(out_dir, scenario.scenario_id, run_number, 2, second)
@@ -300,6 +327,9 @@ def main() -> int:
                 "turn2": scenario.turn2,
                 "expect_turn1": scenario.expect_turn1,
                 "expect_turn2": scenario.expect_turn2,
+                "expect_all": scenario.expect_all,
+                "expect_any": scenario.expect_any,
+                "expect_none": scenario.expect_none,
                 "runs": records,
             }
         )

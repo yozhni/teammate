@@ -3,6 +3,7 @@ package index
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/yozhni/teammate/internal/graph"
@@ -233,5 +234,78 @@ func writeFile(t *testing.T, dir, name, content string) {
 	t.Helper()
 	if err := os.WriteFile(dir+"/"+name, []byte(content), 0644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestProjectIndexer_IndexClearsStaleGraphNodes proves that a full index
+// rebuilds the graph instead of layering new nodes over the old ones. Without
+// the clear, an old function-kind call-site placeholder survives an upgrade.
+func TestProjectIndexer_IndexClearsStaleGraphNodes(t *testing.T) {
+	mockClient := &mockOllamaClient{}
+	mockVector := &mockVectorStore{}
+	mockBM25 := &mockBM25Store{}
+	mockBackup := &mockBackupService{}
+
+	p := parser.CreateParser()
+
+	tmpDir := t.TempDir()
+	graphStore, err := graph.CreateStore(filepath.Join(tmpDir, "graph.db"))
+	if err != nil {
+		t.Fatalf("failed to create graph store: %v", err)
+	}
+	defer func() {
+		if err := graphStore.Close(); err != nil {
+			t.Errorf("failed to close graph store: %v", err)
+		}
+	}()
+
+	if _, err := graphStore.UpsertNode(&graph.Node{
+		Name: "Stale", Kind: graph.NodeFunction, FilePath: "deleted.go", StartLine: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	pi := CreateProjectIndexer(
+		CreateFileCollector([]string{}, nil),
+		CreateDocCollector([]string{}, 50*1024*1024),
+		p,
+		graph.CreateBuilder(graphStore),
+		graphStore,
+		CreateChunkEmbedder(mockClient, mockVector, mockBM25, 32),
+		mockBackup,
+		false,
+		[]string{"vendor"},
+		t.TempDir(),
+		nil,
+	)
+
+	root := t.TempDir()
+	source := []byte("package main\n\nfunc Live() {}\n")
+	if err := os.WriteFile(filepath.Join(root, "a.go"), source, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx := context.Background()
+	if _, err := pi.Index(ctx, root); err != nil {
+		t.Fatalf("first Index failed: %v", err)
+	}
+
+	stale, err := graphStore.FindNodesByName("Stale")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stale) != 0 {
+		t.Errorf("stale node survived the full index: %+v", stale)
+	}
+
+	if _, err := pi.Index(ctx, root); err != nil {
+		t.Fatalf("second Index failed: %v", err)
+	}
+	live, err := graphStore.FindNodesByName("Live")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(live) != 1 {
+		t.Errorf("re-index should not duplicate Live, got %d nodes", len(live))
 	}
 }

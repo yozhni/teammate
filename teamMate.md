@@ -56,8 +56,9 @@ See [Agent Hardening Track](#agent-hardening-track-c1c17).
 | Agent hardening (C1–C18) | ✅ C18 delivered and merged | C1–C17 delivered, re-measured 56/60; C18 `find_definition` measured 60/60 vs 54/60 and q4 6/6 vs 2/6 on a fresh baseline; see [Agent Hardening Track](#agent-hardening-track-c1c17) |
 | Phase 6: VS Code | ✅ Week 12 complete (Day 6 delivered 2026-12-02) | Extension core: MCP stdio + CLI chat, CodeLens, hover, index diagnostics + working “Index Now” |
 | Agent session history C19 | ✅ Complete and merged (`be34ae6`) | History reaches `Run`; `trimHistory` keeps the newest pairs. Follow-ups 28/30 in both batches vs 7/30 and 6/30; single-turn 30/30 unchanged. Report: `docs/C19_change_result.md` |
-| Agent reliability C20 | 🟡 Plan ready for approval (Week 13) | Reference following + exact-definition honesty. Evidence shows a prompt-only fix is insufficient: unresolved call targets are stored as functions and shadow real declarations. Plan adds `NodeReference`, a full-index graph rebuild, a shared reference query, honest definition output and prompt rules; two pre-registered 30-run batches. Plan below |
-| JS/TS reference coverage C22 | 🔲 Proposed after C20 | Class methods and member calls are not indexed; `loginPage.clickLogin()` yields no node or edge. Separate measured change; cypress references probe stays non-blocking |
+| Agent reliability C20 | 🟡 Implemented; final checks and commit (Week 13) | Reference following + exact-definition honesty. `NodeReference` keeps call sites out of definitions; a full index rebuilds the graph; one shared reference query serves agent/MCP/CLI; definition output is exact-first with `NO EXACT DEFINITION` on a true miss. Final batches 29/30 and 28/30, C19 single 30/30, C19 multi 30/30; all gates pass. E2E: `sync-calls-connection` 3/3 green; `unknown-symbol` 2/3, cypress `unknown-page` 0/3 and `login-step-definition` 0/3 are blocking and red until C23/C22. Plan below |
+| JS/TS reference coverage C22 | 🔲 Proposed after C20 | Class methods and member calls are not indexed; `loginPage.clickLogin()` yields no node or edge. Also owns cypress `unknown-page`: `homeSaucePage2` is answered with the `homeSaucePage` file. Both are blocking E2E gates until fixed |
+| Python negative definitions C23 | 🔲 Proposed after C20 | AIFinder `unknown-symbol` (`parse_invoice_pdf`) passed 2/3 and named a Python file in the miss. Blocking until fixed |
 | Phase 6.5: Agent-authored edits | 🟡 Proposed after C20 (C21) | Separate measured change: `apply_patch`/`write_file`, disabled by default, diff review, snapshots and rollback. No shell execution and no auto-commit |
 | Phase 7: Multi-Project | 🔲 Not started | |
 | Phase 8: MCP Server Polish | 🔲 Not started | Comprehensive error handling, auth layer (API key) |
@@ -1425,13 +1426,52 @@ history. Full evidence: `docs/C19_change_result.md`.
 
 #### Week 13: C20 — reference following and definition honesty
 
-**Status: plan ready for approval (revised 2026-12-05); nothing implemented.**
+**Status: implemented 2026-12-06; final verification 2026-12-07.**
 C19 is merged. This is the first Week 13 item; C21 waits. This plan replaces the
 earlier prompt-only sketch. Code and graph inspection on 2026-12-04 showed that
 a prompt change alone would fix neither the Go reference questions nor the
 cypress probe, so the scope below is larger and evidence-based. The revision
 adds the full-index graph rebuild and the exact-search declaration check after
 verifying both against the code.
+
+Implementation note (2026-12-06): the first negative trace after the initial
+prompt rule still answered `MinimumNArgs` (0/3), and a rule requiring the
+negative sentence moved it to 1/3. Adding a closing `No row above declares
+"<name>".` line to the true-miss output made the agent distinguish the near
+candidate in 3/3 runs. Batch 1 (22/30) then showed the reference answers
+dropping caller names — `legacyArgs` was answered "at command.go:776" without
+`Find`, and `ParseFlags`/`CheckErr` sometimes lost a caller. The reference
+output now backticks each caller and ends with `Callers: \`A\`, \`B\` (N call
+sites).`; traces name every caller in 3/3 for `legacyArgs`, `ParseFlags` and
+`CheckErr`. The negative phrase lists also gained `not declared`, `no
+definition`, `did not find`, `unable to find`, `no such` and `not present`,
+because batch 1's `ExecuteZ` run said "not declared" and was scored WRONG; both
+baseline and batch 1 are re-scored from their saved stdout in the report.
+T2 fires in 3/3 and names `ExecuteC` at `command.go:1148`.
+The C19 multi regression exposed a latent path bug: when a harness sets the
+working directory, the process root resolves to `/private/tmp` while graph
+paths use `/tmp`, so `read_file` rejected an absolute path that was inside the
+project. `resolvePath` and `displayPath` now canonicalise symlinks (using the
+nearest existing ancestor for a non-existent leaf); the `m4` scenario went from
+2/6 to 6/6 and the full multi rerun follows.
+The candidate graph now holds one reference node per call site (1808 nodes vs
+1089 base), which is the intended shape of a call-site reference.
+
+Final batches on the fixed binary found one more defect, this one in answer
+extraction: the 3B model split a single answer across two `<answer>` blocks (a
+lead-in sentence, then the file path), and `extractAnswer` kept only the first
+block, so the path never reached stdout. Two `def-legacy` runs in batch 2 failed
+this way. `extractAnswer` now joins every complete block in order; the exact
+reply from `def-legacy` r2 is the regression test. The same batches also showed
+a run quoting `<tool …>` inside its answer, which the classifier counts as
+non-clean; that is model behaviour and stays a reported non-clean run, not a
+parser bug.
+
+Second measurement pass (2026-12-07) found the same raw-tag class once per
+batch, while the base had none in 30. A tool tag that *begins* an answer is a
+malformed call attempt, not prose, so the loop now retries it with the existing
+reminder instead of printing it; prose that quotes the tag later is unchanged.
+The `unknown-minimum` r3 reply is the regression test.
 
 ##### What the evidence actually shows
 
@@ -1446,8 +1486,8 @@ verifying both against the code.
 | Search is the honest fallback for unmodelled kinds | `EnablePrefixMatching` is a `variable` chunk; `SearchNodes` returns only functions and types, but search returns the exact chunk and C19 q9 is 30/30 | A negative header on every graph miss would wrongly reject real variables. Only a miss in **both** the graph and the exact-name search may be called undefined |
 
 The cypress `login-step-definition` question is therefore **not a C20 target**.
-It stays non-blocking and is recorded as a known index gap; a separate measured
-change (C22, below) is required before it can become a gate.
+It is blocking and fails the E2E job until a separate measured change (C22,
+below) closes the index gap.
 
 ##### Scope
 
@@ -1729,17 +1769,21 @@ Pre-registered gates, per batch:
 | New failure class | 0 unparseable calls, 0 `maxFailedReads`, ≤1 ENV timeout |
 | Trace gate | T2 fires in ≥2/3; otherwise no batch |
 
-**E2E promotion is measured separately.** Before flipping `blocking: true`:
+**E2E gates (decision changed 2026-12-07).** A failing question is blocking; a
+probe is not a way to keep a failure green. The earlier "promote only on 3/3"
+rule is superseded after the C20 runs showed 0/3 and 2/3 results: those questions
+now fail the E2E job.
 
-| Probe | Fresh-index runs | Gate |
-|---|---|---|
-| AIFinder `sync-calls-connection` | 3 | 3/3 |
-| AIFinder `unknown-symbol` | 3 | 3/3 |
-| cypress `unknown-page` | 3 | 3/3 |
+| Question | Fresh-index runs (C20 binary) | Result | Status |
+|---|---|---|---|
+| AIFinder `sync-calls-connection` | 3 | 3/3 | blocking, green |
+| AIFinder `unknown-symbol` | 3 | 2/3 | blocking, red until C23 |
+| cypress `unknown-page` | 3 | 0/3 | blocking, red until C22 |
+| cypress `login-step-definition` | 3 | 0/3 | blocking, red until C22 |
 
-If a probe misses, keep it non-blocking and record the failure; do not claim
-C20 fixes it. The cypress `login-step-definition` probe stays non-blocking and
-links C22.
+The cypress and AIFinder jobs are therefore expected red until C22/C23 land.
+That is deliberate: a failing capability must be visible in CI, not recorded as
+a warning.
 
 ##### Delivery protocol (tester.md)
 
@@ -1748,7 +1792,7 @@ links C22.
 | 0. Worktree and base | New worktree from current `main` (docs/CI only since C19); base binary built from `be34ae6`; config `/tmp/teammate-c19/teammate-3b.yaml` checked to exist; both binary sha256s recorded |
 | 0. Corpus | Cobra copy has the expected files; `teammate status` reports `fresh` (there is no live-index `manifest.json`; `content_hashes.json` drives freshness); one relative-path `read_file` smoke run; record whether absolute graph paths are accepted |
 | 1. Same-input harness | A test-only harness run in both worktrees with no model: `GraphQueryTool{action:callers,name:execute}` output (`tmpl` → `ExecuteC`) and `find_definition MinimumNArgs` output (two definitions → one). Also quote the user-facing `graph MinimumNArgs` and `graph execute --callers` output. The base CLI already lists `ExecuteC` somewhere; the defect is the tool's `nodes[0]` choice, so the tool harness is the attributing evidence |
-| 1. What it does not fix | Cypress `login-step-definition` (C22); any E2E probe that misses the 3/3 promotion gate; stale search/BM25 rows for deleted files (out of scope) |
+| 1. What it does not fix | Cypress `login-step-definition` and `unknown-page` (C22); AIFinder `unknown-symbol` (C23); stale search/BM25 rows for deleted files (out of scope) |
 | 2. Regression tests | The exact failing strings from the traces, plus the table-driven cases above; no existing assertion weakened |
 | 3. Old/new tests | `gofmt -l .`, `go build ./...`, `go build -o /dev/null ./cmd/teammate`, `go vet ./...`, `go test -count=1 ./internal/... ./tests/unit/`, `go test -race` on touched packages, `golangci-lint run`, `make commit-check` |
 | 3a/3b. Static review | No language list, path or platform branch in the new code; the suffix split is tested with Go, Python and a `Type::method` form; one formatter per concept |
@@ -1769,9 +1813,9 @@ links C22.
 | `NO EXACT DEFINITION` fires for a real variable | The exact-name search declaration check; C19 q9 is an explicit regression case. Limitation: the check sees only the top-5 search results, so a declaration ranked below 5 could still get the header; the report states this, and `definitionSearchTopK` is the one knob if the batch shows it |
 | `NodeReference` changes `check` and graph output | Run the full suite; placeholders leaving `FindNodesWithoutTests` and signature checks is an improvement, not a silent change |
 | Suffix scan slows large graphs | Cap 20, one scan, micro-benchmark on the cobra graph; no new table |
-| Scope grows into JS parser work | C22 owns it; cypress stays non-blocking; no parser files in C20 |
+| Scope grows into JS parser work | C22 owns it; the cypress questions are blocking and red until C22; no parser files in C20 |
 | Overfitting the question set | The 10 facts are independent of the implementation; add 2 held-out questions run once, reported but not gated |
-| The 30-run set does not cover the E2E prompts | The separate 3/3 fresh-index runs above are the promotion gate; a batch result alone never flips a probe |
+| The 30-run set does not cover the E2E prompts | The separate three fresh-index runs per project are the E2E evidence; a question that misses fails the job, and a batch result does not replace those runs |
 
 ##### Timeline and exit
 
@@ -1781,17 +1825,21 @@ links C22.
 | Tue | `FindReferenceTargets`/`FindReferenceCallers`; `FindCallers`; reference tool; `graph_query`/CLI/MCP parity; prompt; T2/T4/T5 | `graph execute --callers` shows `ExecuteC`; T2 fires ≥2/3; prompt tests pass |
 | Wed | Driver classifier (`expect_all/any/none`); baseline 30; candidate batch 1 | Baseline recorded; batch 1 meets or misses each gate with a reason |
 | Thu | Candidate batch 2; C19 single 30 | Batch 2 recorded; single-turn within ±3–4 |
-| Fri | C19 multi 30; E2E promotion runs; `docs/C20_change_result.md`; decision | All gates reported; no probe flipped without 3/3 evidence |
+| Fri | C19 multi 30; E2E runs; `docs/C20_change_result.md`; decision | All gates reported; every failing E2E question is blocking |
 
 Webview/polish moves to the following week. The earlier Thu–Fri slot is not
 realistic once the measurement is included.
 
 **Exit:** both candidate batches meet the gates, the report is reviewed, then:
 
-1. Flip a probe to `blocking: true` only after its own 3/3 fresh-index runs.
-2. Keep any probe that missed non-blocking and record it; do not claim C20
-   fixes it.
-3. Keep the cypress `login-step-definition` probe non-blocking and link C22.
+1. Any failing E2E question is `blocking: true`; a failure is never parked as a
+   warning. `sync-calls-connection` passed 3/3 and is green; `unknown-symbol`
+   (2/3), cypress `unknown-page` (0/3) and `login-step-definition` (0/3) are
+   blocking and red until their follow-ups.
+2. Record that C20's negative honesty is proven on Go only (5–6/6); the Python
+   and JS negatives fail and are owned by C23 and C22.
+3. C22 owns the JS member-call gap and the `unknown-page` near-name
+   substitution; C23 owns the Python `unknown-symbol` false positive.
 4. Record that a full `teammate index` now rebuilds the graph, plus the two
    index fingerprints and binary hashes.
 
@@ -1804,6 +1852,21 @@ indexes class methods and member calls and gives top-level callbacks an edge
 source. That is a separate measured change, with its own 30-run batch; it must
 not be smuggled into C20.
 
+C22 also owns the cypress `unknown-page` failure: `homeSaucePage2` is answered
+with `cypress/pages/LoginPage.js`, the file of the near name `homeSaucePage`.
+The negative rule that works on Go does not hold for a JS class/type
+candidate. C22 must make the definition output and the prompt reject the near
+name on JS, or explain why it cannot, before that gate goes green.
+
+##### C23 (follow-up, not part of C20): Python negative definitions
+
+Evidence: AIFinder `unknown-symbol` passed 2/3; the failing run named
+`data/generate_test_data.py` as the definition of `parse_invoice_pdf` in one
+attempt, then hedged "does not declare" in the other. The Python corpus needs
+the same exact-declaration check the Go corpus has, measured with its own
+batches. Until then the question stays blocking and the AIFinder E2E job is
+red on the runs where it misses.
+
 ##### Decisions requested before implementation
 
 1. Approve the expanded C20 scope (`NodeReference`, full-index graph rebuild,
@@ -1812,13 +1875,15 @@ not be smuggled into C20.
    would overstate the result.
 2. Approve clearing the graph at the start of a full index, after the backup, so
    the fix takes effect on upgrade and deleted files leave no stale nodes.
-3. Approve leaving the cypress references probe non-blocking and scheduling C22;
-   do not claim C20 fixes it.
+3. ~~Approve leaving the cypress references probe non-blocking and scheduling
+   C22~~ — superseded 2026-12-07: a failing question is blocking. C22 still owns
+   the fix.
 4. Approve the revised 10-question set (3 definitions, 5 references, 2
    negatives), the `expect_all/any/none` classifier semantics, and the gates
    above **before** the baseline run, so the measurement is pre-registered.
-5. Approve the E2E promotion rule: each probe flips to `blocking: true` only
-   after its own 3/3 fresh-index runs; batch results alone never flip a probe.
+5. ~~Approve the E2E promotion rule: each probe flips to `blocking: true` only
+   after its own 3/3 fresh-index runs~~ — superseded 2026-12-07: the 3/3 rule
+   became a way to keep failures green. Every failing question is blocking now.
 
 #### Week 13 (after C20): Webview + Polish
 - [ ] Build webview panel with React
@@ -1830,10 +1895,11 @@ not be smuggled into C20.
 
 #### C21 (after C20): Agent-authored edits — proposal
 
-**Status:** proposed, not implemented, and gated behind C20. The agent is
-read-only in the delivered tree. Step f of the E2E workflow is therefore
-**feature ingestion** (append a deterministic function, re-index, ask where it
-is), not code generation.
+**Status:** approved to start after the C20 commit, with the test matrix below
+as the acceptance range. Not implemented yet. The agent is read-only in the
+delivered tree. Step f of the E2E workflow is therefore **feature ingestion**
+(append a deterministic function, re-index, ask where it is), not code
+generation; after C21 it becomes a reviewed edit, not an agent-verified one.
 
 **Goal.** Let the agent propose and apply a small, reviewable edit without
 turning it into an autonomous writer. The default remains read-only; writing is
@@ -1880,9 +1946,45 @@ an explicit, measured capability.
 - No new failure class: 0 unparseable calls, 0 runs over `maxFailedReads`, at
   most one verified ENV timeout per batch.
 
+**Test matrix (required before the measurement batches):**
+
+| Layer | Cases | Kind |
+|---|---|---|
+| Guards | absolute path, `..` escape, symlink escape, `.git/`, `.teammate/`, binary file, oversized file, stale content hash, edits disabled, unapproved call | table-driven |
+| Apply | approved single-hunk patch, approved new file, rejected diff (bytes unchanged), stale-hash refusal then retry with fresh hash, snapshot written before the first byte changes | scripted fake client |
+| Rollback | `edits list` shows the snapshot id and target, `edits restore <id>` returns the original bytes, restore of a missing id errors without writing | table-driven |
+| CLI/UI | `--allow-edits` absent → corrective error; `--yes` absent → diff printed, nothing written; extension Reject leaves bytes unchanged; extension Accept writes and clears the diff | host/CLI test |
+| Measurement | two 30-run batches: add function, fix typo, rename symbol, add test | live model |
+
+**File-level plan:**
+
+| File | Change |
+|---|---|
+| `internal/config/config.go` | add `Agent AgentConfig` with `Edits bool` (`yaml:"edits"`, default false); no other behaviour changes |
+| `internal/agent/edits.go` (new) | `EditGuard` (root, enabled), `EditRequest`, `SnapshotStore`; order is validate → hash check → snapshot → write |
+| `internal/agent/edits_test.go` (new) | the guard, apply and rollback tables |
+| `internal/agent/tools.go` | `WriteFileTool`, `ApplyPatchTool`; registered only when `agent.edits` is true, corrective error otherwise |
+| `internal/agent/agent.go` | prompt rules: propose a diff, never claim it was applied, never run commands |
+| `internal/mcp/tools_edit.go` (new) | MCP parity for both tools, same setting and guards |
+| `cmd/teammate/edits.go` (new) | `edits list`, `edits restore <id>` |
+| `cmd/teammate/query.go` | `--allow-edits`, `--yes`; the diff goes to stdout before any apply |
+| `vscode/src/edits.ts` (new) | diff editor, Accept/Reject, workspace-trust gate |
+
+**Measurement gates (C21):** the gates above, plus the test matrix fully green
+and `make commit-check` clean before batch 1 starts.
+
 **Out of scope:** multi-file refactors, dependency installation, test execution,
 commits, pushes, and remote/SSH workspaces. Those need their own measured
 change and a stronger permission model.
+
+**Scope decision (recorded).** C21 stays diff-review-only: it proves an edit was
+proposed, reviewed, applied inside the project root and recoverable from a
+snapshot. It does **not** run the project's tests, so it does not prove the
+feature is semantically correct; that needs sandboxed test execution as a
+separate change with its own command allowlist, timeout, no-network and output
+caps. The E2E feature step therefore becomes "agent proposes the edit, a human
+accepts the diff, then the existing test suite is run by the developer or CI" —
+not an agent-verified feature.
 
 **Decision requested before implementation:** approve C21 as a separate change
 after C20, or keep the agent read-only and move directly to Phase 7.

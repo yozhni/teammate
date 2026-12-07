@@ -75,6 +75,50 @@ func TestReadFileTool_ResolvePath(t *testing.T) {
 	}
 }
 
+// TestReadFileTool_ResolvePathThroughSymlinkedRoot covers the temp-directory
+// case: the root is /private/tmp/... while the path copied from the graph is
+// /tmp/..., the same directory through a symlink. It must be accepted, and a
+// symlink that points outside the root must still be rejected.
+func TestReadFileTool_ResolvePathThroughSymlinkedRoot(t *testing.T) {
+	root := t.TempDir()
+	aliasParent := t.TempDir()
+	alias := filepath.Join(aliasParent, "alias")
+	if err := os.Symlink(root, alias); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	writeFile(t, filepath.Join(root, "command.go"), "package cobra\n")
+	tool := &ReadFileTool{maxFileSize: 1 << 20, root: root}
+
+	got, err := tool.resolvePath(filepath.Join(alias, "command.go"))
+	if err != nil {
+		t.Fatalf("resolvePath through symlinked root: %v", err)
+	}
+	if got != "command.go" {
+		t.Errorf("resolvePath = %q, want command.go", got)
+	}
+
+	outside := t.TempDir()
+	outsideAlias := filepath.Join(t.TempDir(), "outside")
+	if err := os.Symlink(outside, outsideAlias); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if _, err := tool.resolvePath(filepath.Join(outsideAlias, "secret.go")); err == nil || !strings.Contains(err.Error(), "outside the project") {
+		t.Errorf("symlinked outside path err = %v, want outside-the-project", err)
+	}
+}
+
+// TestDisplayPath_SymlinkedRoot keeps the same equivalence for displayed paths.
+func TestDisplayPath_SymlinkedRoot(t *testing.T) {
+	root := t.TempDir()
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(root, alias); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if got := displayPath(root, filepath.Join(alias, "command.go")); got != "command.go" {
+		t.Errorf("displayPath through symlinked root = %q, want command.go", got)
+	}
+}
+
 // TestReadFileTool_AbsolutePathWithoutRootRejected keeps the pre-C8 behaviour
 // when no project root is configured: absolute paths are refused.
 func TestReadFileTool_AbsolutePathWithoutRootRejected(t *testing.T) {

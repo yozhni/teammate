@@ -45,9 +45,12 @@ var definitionKindWords = map[string]bool{
 // CreateDefaultTools returns the standard set of tools available to the agent.
 // find_definition comes first: definition questions are the ones the lexical
 // search ranks worst, so the authoritative lookup must be the first option.
+// find_references follows it: caller questions must not be answered from a
+// definition lookup.
 func CreateDefaultTools(searcher index.Searcher, maxFileSize int) []Tool {
 	return []Tool{
 		&DefinitionTool{searcher: searcher},
+		&ReferenceTool{searcher: searcher},
 		&SearchTool{searcher: searcher},
 		&GraphQueryTool{searcher: searcher},
 		&ReadFileTool{maxFileSize: maxFileSize},
@@ -110,18 +113,18 @@ func (t *DefinitionTool) Execute(ctx context.Context, args json.RawMessage) (str
 		}
 	}
 
+	// An exact declaration is authoritative; a search hit cannot improve on
+	// it and would only add noise. Search is the fallback for symbols the
+	// parser does not model, such as package-level variables.
+	if len(exact) > 0 {
+		return index.FormatDefinitionResult(name, exact, nil), nil
+	}
+
 	results, err := t.searcher.Search(ctx, lookup, definitionSearchTopK)
 	if err != nil {
 		return "", fmt.Errorf("search: %w", err)
 	}
-
-	var sb strings.Builder
-	sb.WriteString(index.FormatGraphDefinitions(exact))
-	sb.WriteString(index.FormatSearchResults(results))
-	if len(exact) == 0 && len(results) == 0 {
-		sb.WriteString("No definitions found.")
-	}
-	return sb.String(), nil
+	return index.FormatDefinitionResult(name, exact, results), nil
 }
 
 // exactDefinitionNodes returns graph nodes whose name equals name, ignoring
@@ -152,6 +155,47 @@ func normalizeDefinitionName(raw string) string {
 		kept = append(kept, word)
 	}
 	return strings.Join(kept, " ")
+}
+
+// ReferenceTool resolves the call sites of a symbol through the code graph.
+// Call sites are matched by name and by the final identifier of a qualified
+// call, so cmd.execute and self.get_connection resolve without a language list.
+type ReferenceTool struct {
+	searcher index.Searcher
+}
+
+// Name returns the tool name.
+func (t *ReferenceTool) Name() string { return "find_references" }
+
+// Description returns the tool description.
+func (t *ReferenceTool) Description() string {
+	return `Find the call sites of a symbol. Args: {"name": "..."}. Pass the bare symbol name; the query also matches qualified calls such as cmd.execute or self.get_connection.`
+}
+
+// Execute runs the shared reference query and formats its call sites.
+func (t *ReferenceTool) Execute(ctx context.Context, args json.RawMessage) (string, error) {
+	var params struct {
+		Name string `json:"name"`
+	}
+	if err := decodeArgs(args, &params, []string{"name"}, []string{"name"}); err != nil {
+		return "", err
+	}
+
+	name := strings.TrimSpace(strings.Trim(params.Name, "`'\""))
+	if name == "" {
+		return "", fmt.Errorf("argument \"name\" is empty")
+	}
+
+	gq := t.searcher.GraphQuery()
+	if gq == nil {
+		return "", fmt.Errorf("the code graph is not available for this index")
+	}
+
+	callers, err := gq.FindReferenceCallers(name)
+	if err != nil {
+		return "", fmt.Errorf("find references: %w", err)
+	}
+	return index.FormatReferences(name, callers), nil
 }
 
 // SearchTool searches indexed code by natural language query.
@@ -237,6 +281,21 @@ func (t *GraphQueryTool) Execute(ctx context.Context, args json.RawMessage) (str
 	}
 
 	gq := t.searcher.GraphQuery()
+	if gq == nil {
+		return "", fmt.Errorf("the code graph is not available for this index")
+	}
+
+	// Callers use the shared reference query: it resolves exact and qualified
+	// targets, aggregates their edges and deduplicates call sites. Going
+	// through SearchNodes and nodes[0] would answer with one substring match.
+	if params.Action == "callers" {
+		results, err := gq.FindReferenceCallers(params.Name)
+		if err != nil {
+			return "", fmt.Errorf("find callers: %w", err)
+		}
+		return index.FormatReferences(params.Name, results), nil
+	}
+
 	nodes, err := gq.SearchNodes(params.Name)
 	if err != nil {
 		return "", fmt.Errorf("search nodes: %w", err)
@@ -247,12 +306,6 @@ func (t *GraphQueryTool) Execute(ctx context.Context, args json.RawMessage) (str
 
 	node := nodes[0]
 	switch params.Action {
-	case "callers":
-		results, err := gq.FindCallers(node.ID)
-		if err != nil {
-			return "", fmt.Errorf("find callers: %w", err)
-		}
-		return formatCallerResults(results), nil
 	case "callees":
 		results, err := gq.FindCallees(node.ID)
 		if err != nil {
@@ -276,24 +329,13 @@ func (t *GraphQueryTool) Execute(ctx context.Context, args json.RawMessage) (str
 	}
 }
 
-func formatCallerResults(results []*graph.CallerResult) string {
-	if len(results) == 0 {
-		return "No callers found."
-	}
-	var sb strings.Builder
-	for _, r := range results {
-		fmt.Fprintf(&sb, "- %s calls target %d at %s\n", r.Caller.Name, r.Edge.TargetID, r.CallSite)
-	}
-	return sb.String()
-}
-
 func formatCalleeResults(results []*graph.CalleeResult) string {
 	if len(results) == 0 {
 		return "No callees found."
 	}
 	var sb strings.Builder
 	for _, r := range results {
-		fmt.Fprintf(&sb, "- %s calls target %d at %s\n", r.Callee.Name, r.Edge.TargetID, r.CallSite)
+		fmt.Fprintf(&sb, "- %s at %s\n", r.Callee.Name, r.CallSite)
 	}
 	return sb.String()
 }
@@ -344,13 +386,17 @@ func (t *ReadFileTool) Description() string {
 }
 
 // resolvePath maps a path sent by the model to a path relative to the project
-// root. Absolute paths are accepted only when they lie inside the root.
+// root. Absolute paths are accepted only when they lie inside the root. Both
+// sides are canonicalised first, because a temp directory can be reached as
+// /tmp/... while the process root is /private/tmp/... (macOS) or through any
+// other symlink; without this, an absolute graph path is wrongly called
+// outside the project.
 func (t *ReadFileTool) resolvePath(p string) (string, error) {
 	if filepath.IsAbs(p) {
 		if t.root == "" {
 			return "", fmt.Errorf("absolute paths not allowed; use a path relative to the project root")
 		}
-		rel, err := filepath.Rel(t.root, p)
+		rel, err := filepath.Rel(canonicalPath(t.root), canonicalPath(p))
 		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			return "", fmt.Errorf("path is outside the project; use a path relative to the project root")
 		}
@@ -359,13 +405,36 @@ func (t *ReadFileTool) resolvePath(p string) (string, error) {
 	return validateAgentPath(p)
 }
 
+// canonicalPath resolves symlinks when the path exists and falls back to the
+// nearest existing ancestor otherwise. It is used only for containment checks,
+// never for opening the file, so the caller keeps the project-relative path.
+func canonicalPath(p string) string {
+	clean := filepath.Clean(p)
+	if resolved, err := filepath.EvalSymlinks(clean); err == nil {
+		return resolved
+	}
+	cur := clean
+	var rest []string
+	for {
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return clean
+		}
+		rest = append([]string{filepath.Base(cur)}, rest...)
+		cur = parent
+		if resolved, err := filepath.EvalSymlinks(cur); err == nil {
+			return filepath.Join(append([]string{resolved}, rest...)...)
+		}
+	}
+}
+
 // displayPath shows a result path relative to root when it lies inside it,
 // so the model copies relative paths into later tool calls.
 func displayPath(root, path string) string {
 	if root == "" || !filepath.IsAbs(path) {
 		return path
 	}
-	rel, err := filepath.Rel(root, path)
+	rel, err := filepath.Rel(canonicalPath(root), canonicalPath(path))
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return path
 	}

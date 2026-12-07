@@ -157,7 +157,7 @@ func TestToolArgs_ValidArgumentsUnchanged(t *testing.T) {
 			name: "graph_query action and name",
 			tool: &GraphQueryTool{searcher: searcher},
 			args: `{"action": "callers", "name": "Execute"}`,
-			want: "No nodes found matching",
+			want: "No call references found",
 		},
 	}
 
