@@ -56,7 +56,7 @@ See [Agent Hardening Track](#agent-hardening-track-c1c17).
 | Agent hardening (C1–C18) | ✅ C18 delivered and merged | C1–C17 delivered, re-measured 56/60; C18 `find_definition` measured 60/60 vs 54/60 and q4 6/6 vs 2/6 on a fresh baseline; see [Agent Hardening Track](#agent-hardening-track-c1c17) |
 | Phase 6: VS Code | ✅ Week 12 complete (Day 6 delivered 2026-12-02) | Extension core: MCP stdio + CLI chat, CodeLens, hover, index diagnostics + working “Index Now” |
 | Agent session history C19 | ✅ Complete and merged (`be34ae6`) | History reaches `Run`; `trimHistory` keeps the newest pairs. Follow-ups 28/30 in both batches vs 7/30 and 6/30; single-turn 30/30 unchanged. Report: `docs/C19_change_result.md` |
-| Agent reliability C20 | 🟡 Implemented; final checks and commit (Week 13) | Reference following + exact-definition honesty. `NodeReference` keeps call sites out of definitions; a full index rebuilds the graph; one shared reference query serves agent/MCP/CLI; definition output is exact-first with `NO EXACT DEFINITION` on a true miss. Final batches 29/30 and 28/30, C19 single 30/30, C19 multi 30/30; all gates pass. E2E: `sync-calls-connection` 3/3 green; `unknown-symbol` 2/3, cypress `unknown-page` 0/3 and `login-step-definition` 0/3 are blocking and red until C23/C22. Plan below |
+| Agent reliability C20 | ✅ Delivered in `7cd77ba` (Week 13) | Reference following + exact-definition honesty. `NodeReference` keeps call sites out of definitions; a full index rebuilds the graph; one shared reference query serves agent/MCP/CLI; definition output is exact-first with `NO EXACT DEFINITION` on a true miss. Final batches 29/30 and 28/30, C19 single 30/30, C19 multi 30/30; all gates pass. E2E: `sync-calls-connection` 3/3 green; `unknown-symbol` 2/3, cypress `unknown-page` 0/3 and `login-step-definition` 0/3 are blocking and red until C23/C22. Plan below |
 | JS/TS reference coverage C22 | 🔲 Proposed after C20 | Class methods and member calls are not indexed; `loginPage.clickLogin()` yields no node or edge. Also owns cypress `unknown-page`: `homeSaucePage2` is answered with the `homeSaucePage` file. Both are blocking E2E gates until fixed |
 | Python negative definitions C23 | 🔲 Proposed after C20 | AIFinder `unknown-symbol` (`parse_invoice_pdf`) passed 2/3 and named a Python file in the miss. Blocking until fixed |
 | Phase 6.5: Agent-authored edits | 🟡 Proposed after C20 (C21) | Separate measured change: `apply_patch`/`write_file`, disabled by default, diff review, snapshots and rollback. No shell execution and no auto-commit |
@@ -1426,7 +1426,8 @@ history. Full evidence: `docs/C19_change_result.md`.
 
 #### Week 13: C20 — reference following and definition honesty
 
-**Status: implemented 2026-12-06; final verification 2026-12-07.**
+**Status: delivered in `7cd77ba` on 2026-12-07; full result in
+`docs/C20_change_result.md`.**
 C19 is merged. This is the first Week 13 item; C21 waits. This plan replaces the
 earlier prompt-only sketch. Code and graph inspection on 2026-12-04 showed that
 a prompt change alone would fix neither the Go reference questions nor the
