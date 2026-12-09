@@ -2189,6 +2189,31 @@ weekly job. Stalls are counted and reported separately from passes.
 - Red suites block delivery, so an ambiguous harness error still fails safe;
   it is a usability problem, not a safety hole.
 
+#### C21 remainder — schedule for the week of 2026-12-14
+
+Order is fixed by dependency: behaviour changes must land before the measured
+batches, and the extension comes before CI so the smoke exercises the real UI
+path. Effort is focused work, not calendar promises.
+
+| Day | Work | Effort | Done when |
+|-----|------|--------|-----------|
+| Mon 2026-12-14 | **O8** refusal budget | 0.5-0.75 h | Refusals no longer consume `MaxSteps`; 3 consecutive identical refusals abort with `ErrRefusalLoop`; tests for both |
+| Tue 2026-12-15 | **O5** MCP write gating | 2-3 h | `write_file`/`apply_patch`/`run_tests` register only under `agent.edits: allow` or `--allow-edits`; denied and unconfigured servers expose read-only tools; tests |
+| Wed 2026-12-16 | **O6a** CLI approval channel | 1-2 h | `teammate feature` can ask approve/reject over stdin when `agent.plan: manual`; NDJSON request/response documented and tested |
+| Wed 2026-12-16 | **O6b** extension runner | 2 h | VS Code spawns the feature run, streams events, sends approval, shows progress; tests |
+| Thu 2026-12-17 | **O6c** plan/diff/report webview + trust settings | 2-3 h | Plan, diff stat and report render in the webview; workspace trust and `agent.edits` surfaced; `make extension-test` green |
+| Fri 2026-12-18 | **O10** formal measurement | 2-2.5 h | Two 30-run batches, stall count reported separately, `docs/C21_change_result.md` published, gate ≥26/30 |
+| Fri 2026-12-18 | **O7** CI smoke (only if O10 is green) | 1-2 h | Nightly two-run smoke is observational; weekly `feature-eval.yml` added; monthly minutes stay under 2,000 |
+| Unscheduled | **O4** Docker sandbox | ~1 h + host | Blocked: this machine has no Docker daemon. Needs a host with a daemon before the isolation claim can be made |
+
+**Decision recorded for O8 (2026-12-09).** Refusals do not count toward
+`MaxSteps`; three consecutive identical refusals abort the run with a clear
+error. Measured reason: the 3B model repeated the same refused action 8 and 11
+times, exhausting the budget without progress.
+
+**Explicitly not next week.** O4 stays open until a Docker host exists. O7 does
+not run before O10 is green. No new C-number is opened; all of this is C21.
+
 ---
 
 ### Phase 7: Multi-Project Ecosystem (Week 14)
@@ -2942,7 +2967,7 @@ github.com/yozhni/teammate/
 - [ ] Cross-platform (macOS, Linux, Windows)
 - [x] Agent reliability C20 (references + exact definitions; delivered in `7cd77ba`)
 - [ ] JS/TS reference coverage C22 (class methods + member calls; after C20)
-- [ ] Agent feature delivery (C21: plan, tests, edits, test loop, commit/push; after C20) — deterministic core and CLI implemented 2026-12-08; live eval and UI pending
+- [ ] Agent feature delivery (C21: plan, tests, edits, test loop, commit/push; after C20) — deterministic core and CLI implemented 2026-12-08; checkpoints `061c8ab` and `711a63d`; live eval, MCP write gating and UI scheduled for the week of 2026-12-14
 
 ### Phase 7 (Week 14) - Multi-Project + Release
 - [ ] Support 5+ projects simultaneously
@@ -2993,7 +3018,7 @@ github.com/yozhni/teammate/
 12d. **Agent reliability (C1–C17):** ✅ delivered through `3596c9f` — see [Agent Hardening Track](#agent-hardening-track-c1c17)
 13. **Agent track close-out:** ✅ re-measured `3596c9f` twice (56/60) plus a q4-only 30-run batch (18/30; 21/36 cumulative). C14 was tried and **rejected** (the agent's `"Command"` query never triggers the boost). Agent track closed at 56/60.
 14. **Now — Week 12:** ✅ VS Code Extension core, diagnostics, one-command install and real-repository E2E delivered; C19 (agent session history) measured, merged (`be34ae6`) and pushed; E2E is nightly-only and always cold, with cache reuse tested separately (`d55bd5c`).
-15. **Week 13 (current):** C20 delivered in `7cd77ba`. The blocking E2E gates remain C23 (Python negative definitions) and C22 (JS/TS reference coverage). C21 implementation started 2026-12-08: deterministic guards, runner, worktree/git policy, pipeline, single-model adapter and CLI are in place; MCP write surface, extension UI, CI feature smoke and live measurement are pending. The C21 plan is in the Week 13 section above; no separate plan doc.
+15. **Week 13 (current):** C20 delivered in `7cd77ba`. The blocking E2E gates remain C23 (Python negative definitions) and C22 (JS/TS reference coverage). C21 implementation started 2026-12-08: deterministic guards, runner, worktree/git policy, pipeline, single-model adapter and CLI are in place. Two checkpoints landed on `c21-live-evidence`: `061c8ab` (pipeline fixes, O1/O2, Git-env hardening) and `711a63d` (O3 stall observability, O9 model/credential config). O4 Docker, O5 MCP write gating, O6 extension UI, O7 CI smoke, O8 refusal budget and O10 formal batches are scheduled for the week of 2026-12-14 in the Week 13 section above; no separate plan doc.
 16. **Week 14:** Multi-Project Ecosystem + Release (incl. multi-repository workspace — Phase 7.1)
 17. **Week 15:** Phase 8 MCP Server Polish (error handling, auth layer)
 18. **Week 16:** Phase 9 Test Coverage (`docs` 40.8% → 60%+, `graph` 54.4% → 70%+)
