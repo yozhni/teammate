@@ -270,6 +270,15 @@ func (a *AgentConfig) validateBudgets() error {
 	return nil
 }
 
+// EffectiveAgentModel returns the model used for multi-step agent work: the
+// explicit agent model, otherwise the chat model.
+func (c *LLMConfig) EffectiveAgentModel() string {
+	if c.AgentModel != "" {
+		return c.AgentModel
+	}
+	return c.ChatModel
+}
+
 // LatencyConfig holds budgets for the live latency test
 // (tests/integration/latency_test.go). Not used by production code paths.
 type LatencyConfig struct {

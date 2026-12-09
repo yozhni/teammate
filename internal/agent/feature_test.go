@@ -790,3 +790,37 @@ func TestRunFeature_RefusesUnreadExistingFile(t *testing.T) {
 		t.Fatalf("calc.go was modified without a read:\n%s", content)
 	}
 }
+
+// TestRunFeature_EmitsModelTimings verifies every model call reports its wall
+// time, so a slow run is attributable to a specific call.
+func TestRunFeature_EmitsModelTimings(t *testing.T) {
+	repo := featureRepo(t)
+	model := &scriptedModel{plan: subPlan(), actions: []FeatureAction{editAction(subImpl)}}
+	var calls []ModelCall
+	observer := func(event FeatureEvent) {
+		if event.Type == EventModel {
+			call, ok := event.Data.(ModelCall)
+			if !ok {
+				t.Fatalf("model event data = %T", event.Data)
+			}
+			calls = append(calls, call)
+		}
+	}
+	report, err := runScripted(t, repo, model, featureConfig(), func(opts *FeatureOptions) {
+		opts.Observer = observer
+	})
+	if err != nil {
+		t.Fatalf("run: %v\n%s", err, report.Summary())
+	}
+	if len(calls) == 0 {
+		t.Fatal("no model timing events")
+	}
+	if calls[0].Stage != "plan" {
+		t.Fatalf("first stage = %q, want plan", calls[0].Stage)
+	}
+	for _, call := range calls {
+		if call.Err != "" {
+			t.Fatalf("unexpected error in %s call: %s", call.Stage, call.Err)
+		}
+	}
+}

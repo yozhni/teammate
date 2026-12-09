@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -97,6 +98,9 @@ func (c *ollamaClient) Chat(ctx context.Context, messages []types.Message, opts 
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
+		if isTimeoutError(err) {
+			return nil, fmt.Errorf("ollama request timed out after %s: the model may be stalled or the host under memory pressure (the server can keep generating after the client gives up)", c.timeout)
+		}
 		return nil, fmt.Errorf("connect to ollama: %w (is Ollama running?)", err)
 	}
 	defer closeInto(&err, resp.Body)
@@ -698,4 +702,15 @@ func numCtxPtr(numCtx int) *int {
 		return nil
 	}
 	return &numCtx
+}
+
+// isTimeoutError reports whether err is a network timeout rather than a
+// connection failure. A timeout is not "Ollama is down": the request reached
+// the server and the answer was too slow.
+func isTimeoutError(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var netErr net.Error
+	return errors.As(err, &netErr) && netErr.Timeout()
 }

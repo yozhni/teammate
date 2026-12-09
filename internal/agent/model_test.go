@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -13,6 +14,7 @@ import (
 type fakeLLM struct {
 	replies     []string
 	doneReasons []string
+	errs        []error
 	index       int
 	prompts     [][]types.Message
 	options     []*llm.ChatOptions
@@ -23,6 +25,10 @@ func (f *fakeLLM) Chat(_ context.Context, messages []types.Message, options *llm
 	f.prompts = append(f.prompts, messages)
 	f.options = append(f.options, options)
 	index := f.index
+	if index < len(f.errs) && f.errs[index] != nil {
+		f.index++
+		return nil, f.errs[index]
+	}
 	reply := ""
 	if index < len(f.replies) {
 		reply = f.replies[index]
@@ -281,5 +287,23 @@ func TestNextPrompt_EndsWithCompleteFileContract(t *testing.T) {
 	}
 	if last := strings.TrimSpace(strings.Split(strings.TrimSpace(prompt), "\n")[strings.Count(strings.TrimSpace(prompt), "\n")]); last != "- calc/calc.go: package calc" {
 		t.Fatalf("last line = %q, want the file contract line", last)
+	}
+}
+
+// TestLLMFeatureModel_DoesNotRetryClientErrors verifies a timed-out or failed
+// call is returned immediately. Retrying would queue another request behind the
+// server task that is still running; measured once at 683s for 68 tokens.
+func TestLLMFeatureModel_DoesNotRetryClientErrors(t *testing.T) {
+	client := &fakeLLM{errs: []error{context.DeadlineExceeded, context.DeadlineExceeded}}
+	model, err := NewLLMFeatureModel(client, 5, 10, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = model.Next(context.Background(), FeatureState{MaxSteps: 10, Hashes: map[string]string{}})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("error = %v, want DeadlineExceeded", err)
+	}
+	if len(client.prompts) != 1 {
+		t.Fatalf("client called %d times, want 1", len(client.prompts))
 	}
 }

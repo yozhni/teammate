@@ -38,6 +38,10 @@ const (
 	EventPlan = "plan"
 	// EventBaseline reports the red test run on the base.
 	EventBaseline = "baseline"
+	// EventModel reports one model call's wall time and outcome. It exists so a
+	// slow run can be diagnosed: one live run spent 683s generating 68 tokens
+	// (0.10 tok/s) and the batch log alone could not say which call it was.
+	EventModel = "model"
 	// EventEdit reports one applied file write.
 	EventEdit = "edit"
 	// EventRefused reports a recoverable model action the harness refused.
@@ -63,6 +67,16 @@ func emitFeatureEvent(opts FeatureOptions, eventType string, data any) {
 		return
 	}
 	opts.Observer(FeatureEvent{Type: eventType, Time: time.Now().UTC().Format(time.RFC3339Nano), Data: data})
+}
+
+// ModelCall is one model request's measured wall time.
+type ModelCall struct {
+	// Stage is "plan" or "next".
+	Stage string `json:"stage"`
+	// Duration is the measured wall time of the call.
+	Duration time.Duration `json:"duration"`
+	// Err is empty on success.
+	Err string `json:"err,omitempty"`
 }
 
 // FeatureOptions configures one end-to-end feature run.
@@ -280,7 +294,9 @@ func draftPlan(ctx context.Context, opts FeatureOptions, worktree string) (Featu
 	if err != nil {
 		return FeaturePlan{}, err
 	}
+	planStart := time.Now()
 	plan, err := opts.Model.Plan(ctx, opts.Requirement, files)
+	emitFeatureEvent(opts, EventModel, ModelCall{Stage: "plan", Duration: time.Since(planStart), Err: errText(err)})
 	if err != nil {
 		return FeaturePlan{}, fmt.Errorf("draft plan: %w", err)
 	}
@@ -370,7 +386,9 @@ func implement(ctx context.Context, opts FeatureOptions, plan FeaturePlan,
 		if err := ctx.Err(); err != nil {
 			return "", fmt.Errorf("%w: %w", ErrBudgetExceeded, err)
 		}
+		callStart := time.Now()
 		action, err := opts.Model.Next(ctx, state)
+		emitFeatureEvent(opts, EventModel, ModelCall{Stage: "next", Duration: time.Since(callStart), Err: errText(err)})
 		if err != nil {
 			return "", fmt.Errorf("model action at step %d: %w", state.Step, err)
 		}
@@ -456,6 +474,14 @@ func refuseAction(opts FeatureOptions, state *FeatureState, err error) error {
 	state.LastError = err.Error()
 	emitFeatureEvent(opts, EventRefused, state.LastError)
 	return nil
+}
+
+// errText renders an error for an event without wrapping it.
+func errText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
 }
 
 // runMeasuredTest runs the configured command and records the measured

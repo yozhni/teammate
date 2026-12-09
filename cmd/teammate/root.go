@@ -36,6 +36,7 @@ func createRootCmd() *cobra.Command {
 		createCheckCmd(),
 		createFeatureCmd(),
 		createEditsCmd(),
+		createAuthCmd(),
 	)
 
 	return cmd

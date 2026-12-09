@@ -81,10 +81,11 @@ func runFeatureCmd(cmd *cobra.Command, opts featureCLIOptions) error {
 		return fmt.Errorf("load config: %w", err)
 	}
 
-	agentCfg := *cfg
-	if cfg.LLM.AgentModel != "" {
-		agentCfg.LLM.ChatModel = cfg.LLM.AgentModel
+	if _, source := llm.ResolveKey(cfg.LLM.Provider, cfg.LLM.APIKey); source == llm.KeySourceConfig {
+		fmt.Fprintln(os.Stderr, "warning: llm.api_key is plaintext in config; move it with `teammate auth set-key`")
 	}
+	agentCfg := *cfg
+	agentCfg.LLM.ChatModel = cfg.LLM.EffectiveAgentModel()
 	if modelTimeout, err := cfg.Agent.ModelTimeoutDuration(); err == nil {
 		agentCfg.LLM.ChatTimeout = modelTimeout.String()
 	}

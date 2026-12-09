@@ -2149,7 +2149,14 @@ fixes below the same tests were 0/5.
 | O9 | Model selection and credentials must be fully config-driven | Local/online switch, model name, base URL and key must be set per user without editing code | See "Model configuration" below |
 | O10 | Measurement protocol | A single batch is not a delivery claim | Two 30-run batches, see "Batch size" below |
 
-**Model configuration (O9) — planned, not implemented.**
+**Implemented 2026-12-09 (second checkpoint).** O1 duplicate-symbol guard, O2
+unread-file test, O3 (per-call timing events, no retry after a client timeout,
+accurate timeout message), O9 (environment > keychain > plaintext with a
+warning; `agent_model` first-class; `teammate auth set-key|clear|status`).
+Still open: O4 Docker, O5 MCP gating, O6 extension UI, O7 CI smoke, O8 refusal
+budget, O10 formal batches.
+
+**Model configuration (O9) — implemented.**
 
 - Provider, model name and base URL already come from config
   (`llm.provider`, `llm.chat_model`, `llm.agent_model`, `llm.base_url`,

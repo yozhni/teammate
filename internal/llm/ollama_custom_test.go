@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yozhni/teammate/internal/types"
 )
 
 // TestCustomClient_Chat verifies the custom HTTP client can send a chat message.
@@ -622,5 +624,32 @@ func TestCustomClient_ChatStream_SlowProgress(t *testing.T) {
 	}
 	if collected != "xxx" {
 		t.Errorf("expected %q, got %q", "xxx", collected)
+	}
+}
+
+// TestOllamaChatTimeoutMessage verifies a slow server is reported as a timeout,
+// not as "Ollama is not running". Measured live: a 683s generation for 68
+// tokens was cut by the client timeout, and the old message sent the reader
+// looking for a dead server instead of a stalled model.
+func TestOllamaChatTimeoutMessage(t *testing.T) {
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(300 * time.Millisecond)
+		w.Header().Set("Content-Type", "application/json")
+		if _, err := w.Write([]byte(`{"message":{"role":"assistant","content":"late"}}`)); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer slow.Close()
+
+	client := CreateOllamaClient("m", slow.URL, 50*time.Millisecond, "", 0)
+	_, err := client.Chat(context.Background(), []types.Message{{Role: "user", Content: "hi"}}, nil)
+	if err == nil {
+		t.Fatal("expected a timeout error")
+	}
+	if !strings.Contains(err.Error(), "timed out after") {
+		t.Fatalf("error = %v, want a timeout message", err)
+	}
+	if strings.Contains(err.Error(), "is Ollama running?") {
+		t.Fatalf("timeout misreported as a connection failure: %v", err)
 	}
 }

@@ -87,28 +87,24 @@ func TestCreateEmbedClient_HostedOverride(t *testing.T) {
 	}
 }
 
-func TestResolveAPIKey_Precedence(t *testing.T) {
+func TestResolveAPIKey_EnvBeatsConfig(t *testing.T) {
 	t.Setenv("TEAMMATE_API_KEY", "")
 	t.Setenv("OPENAI_API_KEY", "env-openai")
 
-	// Config wins.
-	if got := resolveAPIKey("cfg", []string{"OPENAI_API_KEY"}); got != "cfg" {
-		t.Errorf("config key = %q, want cfg", got)
-	}
-	// Provider env when no config key.
-	if got := resolveAPIKey("", []string{"OPENAI_API_KEY"}); got != "env-openai" {
-		t.Errorf("provider env key = %q, want env-openai", got)
+	// Environment wins over a plaintext config key.
+	if got := resolveAPIKey(ProviderOpenAI, "cfg", []string{"OPENAI_API_KEY"}); got != "env-openai" {
+		t.Errorf("key = %q, want env-openai", got)
 	}
 	// Generic env beats provider env.
 	t.Setenv("TEAMMATE_API_KEY", "generic")
-	if got := resolveAPIKey("", []string{"OPENAI_API_KEY"}); got != "generic" {
-		t.Errorf("generic env key = %q, want generic", got)
+	if got := resolveAPIKey(ProviderOpenAI, "cfg", []string{"OPENAI_API_KEY"}); got != "generic" {
+		t.Errorf("key = %q, want generic", got)
 	}
-	// None set.
+	// With no environment, the config key is still a last resort.
 	t.Setenv("TEAMMATE_API_KEY", "")
 	t.Setenv("OPENAI_API_KEY", "")
-	if got := resolveAPIKey("", []string{"OPENAI_API_KEY"}); got != "" {
-		t.Errorf("empty key = %q, want empty", got)
+	if got := resolveAPIKey("openai_compat", "cfg", []string{"OPENAI_API_KEY"}); got != "cfg" {
+		t.Errorf("key = %q, want cfg", got)
 	}
 }
 

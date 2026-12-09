@@ -2,7 +2,6 @@ package llm
 
 import (
 	"fmt"
-	"os"
 	"time"
 
 	"github.com/yozhni/teammate/internal/config"
@@ -148,7 +147,7 @@ func newClient(spec clientSpec) (LLMClient, error) {
 		keyEnvs = preset.keyEnvs
 	}
 
-	return CreateOpenAICompatClient(spec.model, baseURL, resolveAPIKey(spec.apiKey, keyEnvs), spec.timeout), nil
+	return CreateOpenAICompatClient(spec.model, baseURL, resolveAPIKey(provider, spec.apiKey, keyEnvs), spec.timeout), nil
 }
 
 // resolveBaseURL returns the provider endpoint. For Ollama it falls back to the
@@ -164,21 +163,12 @@ func resolveBaseURL(provider, baseURL, ollamaURL string) string {
 	return baseURL
 }
 
-// resolveAPIKey resolves a hosted provider key: config value, then the generic
-// TEAMMATE_API_KEY, then the provider-standard environment variables.
-func resolveAPIKey(configKey string, providerEnvs []string) string {
-	if configKey != "" {
-		return configKey
-	}
-	if v := os.Getenv(genericKeyEnv); v != "" {
-		return v
-	}
-	for _, env := range providerEnvs {
-		if v := os.Getenv(env); v != "" {
-			return v
-		}
-	}
-	return ""
+// resolveAPIKey resolves a hosted provider key: environment first, then the OS
+// keychain, then plaintext config. Environment and keychain win so a key in
+// config.yaml cannot silently override a protected one.
+func resolveAPIKey(provider, configKey string, providerEnvs []string) string {
+	key, _ := defaultKeyLookup().Resolve(provider, configKey, providerEnvs)
+	return key
 }
 
 // parseTimeout parses a duration string, returning fallback when empty/invalid.

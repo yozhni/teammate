@@ -157,3 +157,26 @@ func TestTestTimeoutDuration(t *testing.T) {
 		t.Errorf("override timeout = %v, want 90s", override)
 	}
 }
+
+// TestEffectiveAgentModel verifies the agent model falls back to the chat model
+// and that an explicit agent model wins.
+func TestEffectiveAgentModel(t *testing.T) {
+	tests := []struct {
+		name  string
+		agent string
+		chat  string
+		want  string
+	}{
+		{name: "explicit agent model", agent: "qwen2.5:3b", chat: "qwen2.5-coder:7b", want: "qwen2.5:3b"},
+		{name: "falls back to chat model", chat: "qwen2.5-coder:7b", want: "qwen2.5-coder:7b"},
+		{name: "empty", want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := LLMConfig{AgentModel: tt.agent, ChatModel: tt.chat}
+			if got := cfg.EffectiveAgentModel(); got != tt.want {
+				t.Fatalf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
