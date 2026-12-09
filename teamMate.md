@@ -2145,7 +2145,7 @@ fixes below the same tests were 0/5.
 | O5 | MCP write tools not gated | Write surface can bypass `agent.edits` | Register write tools only under `allow` or `--allow-edits`; tests |
 | O6 | Extension feature UI not built | The user cannot test the feature flow in VS Code | NDJSON protocol, approval handshake, plan/diff/report webview, trust settings, tests |
 | O7 | CI feature smoke and weekly eval not built | No daily signal on real model work | Nightly two-run smoke (observational until the pilot clears), weekly eval |
-| O8 | Refusals consume the step budget | A refusal loop (observed 11x) exhausts the budget without progress | Decide: do not count refusals, or cap consecutive refusals |
+| O8 | Refusals consume the step budget | A refusal loop (observed 11x) exhausts the budget without progress | Done 2026-12-09: refusals spend no step; 3 identical refusals abort with `ErrRefusalLoop`; 9 total refusals bound the rest |
 | O9 | Model selection and credentials must be fully config-driven | Local/online switch, model name, base URL and key must be set per user without editing code | See "Model configuration" below |
 | O10 | Measurement protocol | A single batch is not a delivery claim | Two 30-run batches, see "Batch size" below |
 
@@ -2153,8 +2153,17 @@ fixes below the same tests were 0/5.
 unread-file test, O3 (per-call timing events, no retry after a client timeout,
 accurate timeout message), O9 (environment > keychain > plaintext with a
 warning; `agent_model` first-class; `teammate auth set-key|clear|status`).
-Still open: O4 Docker, O5 MCP gating, O6 extension UI, O7 CI smoke, O8 refusal
-budget, O10 formal batches.
+Still open: O4 Docker, O5 MCP gating, O6 extension UI, O7 CI smoke, O10 formal
+batches.
+
+**O8 implemented 2026-12-09, before its scheduled slot.** Refusals no longer
+spend a step; three consecutive identical refusals abort with `ErrRefusalLoop`;
+nine total refusals bound mistakes that alternate, so free refusals cannot make
+the loop endless. Evidence is a forced branch, not a batch: both tests were red
+on `711a63d` (budget exceeded after 2 steps; 10 model calls instead of 3) and are
+green after. `tester.md` §0a now records the rule this exposed: an internal
+property is proven by a test that forces it; a live batch is only a regression
+check, and a batch that never executes the branch is not evidence.
 
 **Model configuration (O9) — implemented.**
 
@@ -2197,7 +2206,7 @@ path. Effort is focused work, not calendar promises.
 
 | Day | Work | Effort | Done when |
 |-----|------|--------|-----------|
-| Mon 2026-12-14 | **O8** refusal budget | 0.5-0.75 h | Refusals no longer consume `MaxSteps`; 3 consecutive identical refusals abort with `ErrRefusalLoop`; tests for both |
+| Mon 2026-12-14 | **O8** refusal budget | done 2026-12-09 | Refusals no longer consume `MaxSteps`; 3 consecutive identical refusals abort with `ErrRefusalLoop`; tests for both |
 | Tue 2026-12-15 | **O5** MCP write gating | 2-3 h | `write_file`/`apply_patch`/`run_tests` register only under `agent.edits: allow` or `--allow-edits`; denied and unconfigured servers expose read-only tools; tests |
 | Wed 2026-12-16 | **O6a** CLI approval channel | 1-2 h | `teammate feature` can ask approve/reject over stdin when `agent.plan: manual`; NDJSON request/response documented and tested |
 | Wed 2026-12-16 | **O6b** extension runner | 2 h | VS Code spawns the feature run, streams events, sends approval, shows progress; tests |

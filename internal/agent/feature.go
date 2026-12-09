@@ -28,6 +28,10 @@ var (
 	// identifier that already exists in the same package, so the package would
 	// not compile. The run fails safe either way; this makes the reason clear.
 	ErrDuplicateTestSymbol = errors.New("drafted test redeclares an existing symbol")
+	// ErrRefusalLoop means the model repeated the same refused action and made
+	// no progress. The 3B model was measured looping on one refusal 8-11 times;
+	// aborting is cheaper than letting it spend the whole step budget.
+	ErrRefusalLoop = errors.New("model repeated the same refused action")
 )
 
 // Feature event types emitted to the CLI and extension.
@@ -359,11 +363,63 @@ func writePlanTests(applier *EditApplier, plan FeaturePlan) ([]EditResult, error
 	return results, nil
 }
 
+// maxIdenticalRefusals is the number of consecutive identical refusals after
+// which the run aborts with ErrRefusalLoop. Measured: the 3B model repeated one
+// refusal 8 and 11 times and spent the whole step budget on it.
+const maxIdenticalRefusals = 3
+
+// maxTotalRefusals bounds refusals that differ from each other. Without it,
+// alternating two mistakes would be free now that a refusal spends no step.
+const maxTotalRefusals = 9
+
+// refusalTracker counts refused actions so they do not consume the step budget
+// without bound.
+type refusalTracker struct {
+	identical int
+	total     int
+	last      string
+}
+
+// record counts one refusal and returns ErrRefusalLoop or ErrBudgetExceeded
+// when the run must stop.
+func (r *refusalTracker) record(message string) error {
+	r.total++
+	if message == r.last {
+		r.identical++
+	} else {
+		r.identical = 1
+		r.last = message
+	}
+	if r.identical >= maxIdenticalRefusals {
+		return fmt.Errorf("%w: %d identical refusals: %s", ErrRefusalLoop, r.identical, message)
+	}
+	if r.total > maxTotalRefusals {
+		return fmt.Errorf("%w: %d refusals without progress", ErrBudgetExceeded, r.total)
+	}
+	return nil
+}
+
+// reset clears the consecutive run after the model makes progress.
+func (r *refusalTracker) reset() {
+	r.identical = 0
+	r.last = ""
+}
+
+// stepResult is the outcome of one model action inside the loop.
+type stepResult struct {
+	claim      string
+	done       bool
+	progressed bool
+}
+
 // implement runs the edit/test loop until the model says done, the budget is
 // exhausted or the context ends. A successful return does not mean green: the
 // caller always runs the final test itself.
 //
-//nolint:gocognit // one switch over the three model actions.
+// A refused action is fed back to the model but does not consume a step, so a
+// model that keeps repeating one mistake cannot exhaust the budget without
+// making a decision. Refusals are bounded by maxIdenticalRefusals and
+// maxTotalRefusals instead.
 func implement(ctx context.Context, opts FeatureOptions, plan FeaturePlan,
 	applier *EditApplier, runner *TestRunner, report *FeatureReport) (string, error) {
 	state := FeatureState{
@@ -382,69 +438,104 @@ func implement(ctx context.Context, opts FeatureOptions, plan FeaturePlan,
 	}
 	preloadPlanFiles(applier.guard, plan.Files, &state)
 
-	for state.Step = 0; state.Step < plan.MaxSteps; state.Step++ {
+	steps := 0
+	refusals := &refusalTracker{}
+	maxIterations := plan.MaxSteps + maxTotalRefusals + 1
+	for iterations := 0; steps < plan.MaxSteps; iterations++ {
+		if iterations > maxIterations {
+			return "", fmt.Errorf("%w: %d iterations without progress", ErrBudgetExceeded, iterations)
+		}
 		if err := ctx.Err(); err != nil {
 			return "", fmt.Errorf("%w: %w", ErrBudgetExceeded, err)
 		}
-		callStart := time.Now()
-		action, err := opts.Model.Next(ctx, state)
-		emitFeatureEvent(opts, EventModel, ModelCall{Stage: "next", Duration: time.Since(callStart), Err: errText(err)})
+		state.Step = steps
+		action, err := nextAction(ctx, opts, state)
 		if err != nil {
-			return "", fmt.Errorf("model action at step %d: %w", state.Step, err)
+			return "", err
 		}
-		switch action.Kind {
-		case ActionDone:
-			return action.Claim, nil
-		case ActionEdit:
-			claim, done, err := applyModelEdit(ctx, opts, plan, applier, runner, report, &state, action, changed)
-			if err != nil {
-				return "", err
-			}
-			if done {
-				return claim, nil
-			}
-		case ActionRead:
-			read, err := readFileForModel(applier.guard, action.Path)
-			if err != nil {
-				if fatal := refuseAction(opts, &state, err); fatal != nil {
-					return "", fatal
-				}
-				continue
-			}
-			state.LastError = ""
-			state.Reads = append(state.Reads, read)
-			state.Hashes[read.Path] = read.Hash
-			state.Files = appendNew(state.Files, read.Path)
-		case ActionTest:
-			if _, err := runMeasuredTest(ctx, opts, runner, report, &state); err != nil {
-				return "", err
-			}
-		default:
-			state.LastError = fmt.Sprintf("%v: %q", ErrInvalidAction, action.Kind)
-			emitFeatureEvent(opts, EventRefused, state.LastError)
+		result, err := applyStep(ctx, opts, plan, applier, runner, report, &state, action, changed, refusals)
+		if err != nil {
+			return "", err
+		}
+		if result.done {
+			return result.claim, nil
+		}
+		if result.progressed {
+			steps++
+			refusals.reset()
 		}
 	}
 	return "", fmt.Errorf("%w: %d steps used without done", ErrBudgetExceeded, plan.MaxSteps)
+}
+
+// nextAction asks the model for one action and records its wall time.
+func nextAction(ctx context.Context, opts FeatureOptions, state FeatureState) (FeatureAction, error) {
+	callStart := time.Now()
+	action, err := opts.Model.Next(ctx, state)
+	emitFeatureEvent(opts, EventModel, ModelCall{Stage: "next", Duration: time.Since(callStart), Err: errText(err)})
+	if err != nil {
+		return FeatureAction{}, fmt.Errorf("model action at step %d: %w", state.Step, err)
+	}
+	return action, nil
+}
+
+// applyStep executes one action and reports whether it spent a step.
+func applyStep(ctx context.Context, opts FeatureOptions, plan FeaturePlan,
+	applier *EditApplier, runner *TestRunner, report *FeatureReport,
+	state *FeatureState, action FeatureAction, changed map[string]bool,
+	refusals *refusalTracker) (stepResult, error) {
+	switch action.Kind {
+	case ActionDone:
+		return stepResult{claim: action.Claim, done: true}, nil
+	case ActionEdit:
+		outcome, err := applyModelEdit(ctx, opts, plan, applier, runner, report, state, action, changed, refusals)
+		return outcome, err
+	case ActionRead:
+		return readStep(opts, applier, state, action, refusals)
+	case ActionTest:
+		_, err := runMeasuredTest(ctx, opts, runner, report, state)
+		return stepResult{progressed: err == nil}, err
+	default:
+		fatal := recordRefusal(opts, state, refusals, fmt.Sprintf("%v: %q", ErrInvalidAction, action.Kind))
+		return stepResult{}, fatal
+	}
+}
+
+// readStep reads one file for the model and reports a refusal when it fails.
+func readStep(opts FeatureOptions, applier *EditApplier, state *FeatureState,
+	action FeatureAction, refusals *refusalTracker) (stepResult, error) {
+	read, err := readFileForModel(applier.guard, action.Path)
+	if err != nil {
+		if fatal := refuseAction(opts, state, refusals, err); fatal != nil {
+			return stepResult{}, fatal
+		}
+		return stepResult{}, nil
+	}
+	state.LastError = ""
+	state.Reads = append(state.Reads, read)
+	state.Hashes[read.Path] = read.Hash
+	state.Files = appendNew(state.Files, read.Path)
+	return stepResult{progressed: true}, nil
 }
 
 // applyModelEdit prepares and applies one edit, then measures the suite. It
 // returns done with a claim when the edit turned the suite green.
 func applyModelEdit(ctx context.Context, opts FeatureOptions, plan FeaturePlan,
 	applier *EditApplier, runner *TestRunner, report *FeatureReport,
-	state *FeatureState, action FeatureAction, changed map[string]bool) (string, bool, error) {
+	state *FeatureState, action FeatureAction, changed map[string]bool,
+	refusals *refusalTracker) (stepResult, error) {
 	action, err := prepareAction(applier.guard, action, *state)
 	if err != nil {
-		return "", false, refuseAction(opts, state, err)
+		return stepResult{}, refuseAction(opts, state, refusals, err)
 	}
 	result, err := applyAction(applier, action)
 	if err != nil {
-		return "", false, refuseAction(opts, state, err)
+		return stepResult{}, refuseAction(opts, state, refusals, err)
 	}
 	state.LastError = ""
 	if previous, ok := state.Hashes[result.Path]; ok && previous == result.Hash {
-		state.LastError = fmt.Sprintf("edit did not change %s; use the last test output to make a different change", result.Path)
-		emitFeatureEvent(opts, EventRefused, state.LastError)
-		return "", false, nil
+		return stepResult{}, recordRefusal(opts, state, refusals,
+			fmt.Sprintf("edit did not change %s; use the last test output to make a different change", result.Path))
 	}
 	recordEdit(report, result)
 	emitFeatureEvent(opts, EventEdit, result)
@@ -453,27 +544,33 @@ func applyModelEdit(ctx context.Context, opts FeatureOptions, plan FeaturePlan,
 	state.Hashes[result.Path] = result.Hash
 	state.Files = appendNew(state.Files, result.Path)
 	if len(changed) > plan.MaxFiles {
-		return "", false, fmt.Errorf("%w: more than %d files edited", ErrBudgetExceeded, plan.MaxFiles)
+		return stepResult{}, fmt.Errorf("%w: more than %d files edited", ErrBudgetExceeded, plan.MaxFiles)
 	}
 	test, err := runMeasuredTest(ctx, opts, runner, report, state)
 	if err != nil {
-		return "", false, err
+		return stepResult{}, err
 	}
 	if test.Passed() {
-		return "auto-test green after edit", true, nil
+		return stepResult{claim: "auto-test green after edit", done: true, progressed: true}, nil
 	}
-	return "", false, nil
+	return stepResult{progressed: true}, nil
 }
 
 // refuseAction reports a recoverable refusal and returns a fatal error
 // unchanged. A refused action is fed back to the model in the next prompt.
-func refuseAction(opts FeatureOptions, state *FeatureState, err error) error {
+func refuseAction(opts FeatureOptions, state *FeatureState, refusals *refusalTracker, err error) error {
 	if isFatalActionError(err) {
 		return err
 	}
-	state.LastError = err.Error()
-	emitFeatureEvent(opts, EventRefused, state.LastError)
-	return nil
+	return recordRefusal(opts, state, refusals, err.Error())
+}
+
+// recordRefusal feeds one refusal back to the model. It returns ErrRefusalLoop
+// or ErrBudgetExceeded when the refusal bound is reached.
+func recordRefusal(opts FeatureOptions, state *FeatureState, refusals *refusalTracker, message string) error {
+	state.LastError = message
+	emitFeatureEvent(opts, EventRefused, message)
+	return refusals.record(message)
 }
 
 // errText renders an error for an event without wrapping it.

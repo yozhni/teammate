@@ -824,3 +824,89 @@ func TestRunFeature_EmitsModelTimings(t *testing.T) {
 		}
 	}
 }
+
+// TestRunFeature_RefusalsDoNotConsumeBudget proves the O8 property directly: a
+// refused action is fed back to the model but does not spend a step. Before the
+// change this run fails with ErrBudgetExceeded after two refusals even though
+// the model was never wrong twice in a row.
+func TestRunFeature_RefusalsDoNotConsumeBudget(t *testing.T) {
+	repo := featureRepo(t)
+	plan := subPlan()
+	plan.MaxSteps = 2
+	model := &scriptedModel{
+		plan: plan,
+		actions: []FeatureAction{
+			{Kind: ActionRead, Path: "calc/nope1.go"},
+			{Kind: ActionRead, Path: "calc/nope2.go"},
+			{Kind: ActionRead, Path: "calc/nope3.go"},
+			editAction(subImpl),
+		},
+	}
+	report, err := runScripted(t, repo, model, featureConfig())
+	if err != nil {
+		t.Fatalf("run: %v\n%s", err, report.Summary())
+	}
+	if len(model.states) != len(model.actions) {
+		t.Fatalf("model called %d times, want %d", len(model.states), len(model.actions))
+	}
+}
+
+// TestRunFeature_IdenticalRefusalLoopAborts proves the second O8 property: three
+// consecutive identical refusals end the run with ErrRefusalLoop instead of
+// burning the whole step budget. Before the change the run costs MaxSteps calls
+// and returns ErrBudgetExceeded.
+func TestRunFeature_IdenticalRefusalLoopAborts(t *testing.T) {
+	repo := featureRepo(t)
+	model := &scriptedModel{plan: subPlan()}
+	for i := 0; i < 12; i++ {
+		model.actions = append(model.actions, FeatureAction{Kind: ActionRead, Path: "calc/nope.go"})
+	}
+	report, err := runScripted(t, repo, model, featureConfig())
+	if !errors.Is(err, ErrRefusalLoop) {
+		t.Fatalf("error = %v, want ErrRefusalLoop\n%s", err, report.Summary())
+	}
+	if len(model.states) != 3 {
+		t.Fatalf("model called %d times, want 3", len(model.states))
+	}
+}
+
+// alternatingRefusalModel refuses with two different messages forever, so the
+// identical-refusal bound never fires and the total bound must stop it.
+type alternatingRefusalModel struct {
+	calls int
+}
+
+// Plan implements FeatureModel and fills the budgets scriptedModel would fill.
+func (m *alternatingRefusalModel) Plan(_ context.Context, requirement string, _ []string) (FeaturePlan, error) {
+	plan := subPlan()
+	plan.Requirement = requirement
+	plan.MaxFiles = 5
+	plan.MaxSteps = 10
+	plan.BudgetMinutes = 5
+	return plan, nil
+}
+
+// Next implements FeatureModel.
+func (m *alternatingRefusalModel) Next(context.Context, FeatureState) (FeatureAction, error) {
+	m.calls++
+	path := "calc/nope1.go"
+	if m.calls%2 == 0 {
+		path = "calc/nope2.go"
+	}
+	return FeatureAction{Kind: ActionRead, Path: path}, nil
+}
+
+// TestRunFeature_AlternatingRefusalsAreBounded verifies that free refusals
+// cannot make the loop endless: two different refusals alternate, so only the
+// total-refusal bound can end the run.
+func TestRunFeature_AlternatingRefusalsAreBounded(t *testing.T) {
+	repo := featureRepo(t)
+	model := &alternatingRefusalModel{}
+	report, err := runScripted(t, repo, model, featureConfig())
+	if !errors.Is(err, ErrBudgetExceeded) {
+		t.Fatalf("error = %v, want ErrBudgetExceeded\n%s", err, report.Summary())
+	}
+	if model.calls > maxTotalRefusals+1 {
+		t.Fatalf("model called %d times, want at most %d", model.calls, maxTotalRefusals+1)
+	}
+}

@@ -32,6 +32,16 @@ report. If a step cannot be done, the report says so and why.
   `docs/measurement-repair-result.md` §1.
 - Do not commit or push without an explicit request.
 
+## 0a. Match the evidence to the claim
+
+Every change states the property it changes and the evidence that observes it.
+
+- **Internal property** (a refusal cap, a retry guard, a stale-hash check) is
+  proven only by a deterministic test that forces the branch. A live batch
+  executes the model's choice of actions; it is a regression check, never proof.
+- **Rate** (pass rate, latency, error class) is proven only by the two 30-run
+  batches in §5.
+
 ## 1. Confirm the issue is fixed — before and after
 
 Two kinds of evidence, both required when possible:
@@ -43,6 +53,10 @@ Two kinds of evidence, both required when possible:
 2. **Real-run evidence.** Count the defect in the saved traces of both sides
    (e.g. "replies whose call was dropped: 7 → 0"). Name the exact counters and
    the files they came from.
+3. **Forced branch.** For any internal property, add a test that makes the
+   branch execute, and quote its failure before the change. If the branch cannot
+   be forced on this host, say which property stays unproven and why; do not
+   substitute a live batch for it.
 
 The report must also state what the change does **not** fix, with the failure
 classes it leaves behind and which later change owns them.
@@ -138,6 +152,10 @@ copied tree with that directory can fail `TestMCPServerToolCalls` with
 - Distinguish **genuine parser rejections** (tool tag, no `<answer>`, no parsed
   call) from **answer-wins** replies (a call plus an `<answer>`, where the loop
   deliberately never parses). A naive "unparsed" counter conflates them.
+- **Changed-path counter.** Before the batch, name the counter the change
+  affects (refusals, retries, stalls, renames). After it, report the value per
+  batch. If it is 0, write "path not exercised; live evidence absent", cite the
+  forced-branch test from §1, and treat the batch as a regression check only.
 
 ## 6. Compare with the previous commit — and say it is not worse
 
