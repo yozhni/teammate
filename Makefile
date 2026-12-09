@@ -16,7 +16,7 @@
 .PHONY: test test-sdk test-all unit integration integration-indexer integration-all \
         bench bench-baseline spike multi-spike build build-cli build-sdk install \
         clean re-index clean-testdata mcp-inspector mcp-config lint fmt commit-check \
-        enable-sdk disable-sdk sdk-status extension-setup extension-package \
+        enable-sdk disable-sdk sdk-status extension-setup extension-test extension-package \
         extension-install extension-uninstall extension-dev extension-doctor e2e
 
 # =============================================================================
@@ -270,6 +270,10 @@ endif
 extension-setup:
 	cd $(VSCODE_DIR) && npm install && npm run compile
 
+## extension-test: Compile and run the extension unit tests
+extension-test:
+	cd $(VSCODE_DIR) && npm run compile && npm test
+
 ## extension-package: Build a VSIX (downloads @vscode/vsce on first use)
 extension-package: extension-setup
 	cd $(VSCODE_DIR) && npx --yes @vscode/vsce package
@@ -350,5 +354,5 @@ fmt:
 	gofmt -s -w .
 	@if command -v goimports >/dev/null 2>&1; then goimports -w .; fi
 
-## commit-check: Run fmt, lint, and test (pre-commit checks)
-commit-check: fmt lint test
+## commit-check: Run fmt, lint, Go tests and extension tests
+commit-check: fmt lint test extension-test

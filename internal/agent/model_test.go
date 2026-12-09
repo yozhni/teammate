@@ -1,0 +1,285 @@
+package agent
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/yozhni/teammate/internal/llm"
+	"github.com/yozhni/teammate/internal/types"
+)
+
+// fakeLLM returns queued replies and records prompts.
+type fakeLLM struct {
+	replies     []string
+	doneReasons []string
+	index       int
+	prompts     [][]types.Message
+	options     []*llm.ChatOptions
+}
+
+// Chat implements llm.LLMClient.
+func (f *fakeLLM) Chat(_ context.Context, messages []types.Message, options *llm.ChatOptions) (*llm.ChatResponse, error) {
+	f.prompts = append(f.prompts, messages)
+	f.options = append(f.options, options)
+	index := f.index
+	reply := ""
+	if index < len(f.replies) {
+		reply = f.replies[index]
+	}
+	reason := ""
+	if index < len(f.doneReasons) {
+		reason = f.doneReasons[index]
+	}
+	f.index++
+	return &llm.ChatResponse{
+		Message:    types.Message{Role: "assistant", Content: reply},
+		DoneReason: reason,
+	}, nil
+}
+
+// ChatStream implements llm.LLMClient and is not used.
+func (f *fakeLLM) ChatStream(context.Context, []types.Message, *llm.ChatOptions, func(llm.ChatResponse) bool) error {
+	return nil
+}
+
+// Generate implements llm.LLMClient and is not used.
+func (f *fakeLLM) Generate(context.Context, string, *llm.GenerateOptions) (*llm.GenerateResponse, error) {
+	return nil, nil
+}
+
+// Embed implements llm.LLMClient and is not used.
+func (f *fakeLLM) Embed(context.Context, []string) ([][]float32, error) { return nil, nil }
+
+// TestDecodeModelJSON covers fenced, embedded and malformed replies.
+func TestDecodeModelJSON(t *testing.T) {
+	var target struct {
+		Value string `json:"value"`
+	}
+	tests := []struct {
+		reply   string
+		want    string
+		wantErr bool
+	}{
+		{`{"value":"a"}`, "a", false},
+		{"```json\n{\"value\":\"b\"}\n```", "b", false},
+		{`Here is the result: {"value":"c"} done`, "c", false},
+		{"no object", "", true},
+		{`{"value":"unterminated`, "", true},
+		{`{"value":"d"` + "\n" + `}`, "d", false},
+	}
+	for _, tt := range tests {
+		target.Value = ""
+		err := decodeModelJSON(tt.reply, &target)
+		if tt.wantErr {
+			if err == nil {
+				t.Fatalf("reply %q: expected an error", tt.reply)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("reply %q: %v", tt.reply, err)
+		}
+		if target.Value != tt.want {
+			t.Fatalf("value = %q, want %q", target.Value, tt.want)
+		}
+	}
+}
+
+// TestLLMFeatureModel_Plan verifies budgets are applied and the plan parses.
+func TestLLMFeatureModel_Plan(t *testing.T) {
+	client := &fakeLLM{replies: []string{`{
+		"summary":"add Sub",
+		"files":["calc/sub.go"],
+		"tests":[{"path":"calc/sub_test.go","name":"Sub","content":"package calc\n"}],
+		"risks":["none"]
+	}`}}
+	model, err := NewLLMFeatureModel(client, 5, 10, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := model.Plan(context.Background(), "add Sub", []string{"calc/calc.go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.MaxFiles != 5 || plan.MaxSteps != 10 || plan.BudgetMinutes != 5 {
+		t.Fatalf("budgets = %d/%d/%d", plan.MaxFiles, plan.MaxSteps, plan.BudgetMinutes)
+	}
+	if plan.Requirement != "add Sub" || len(plan.Tests) != 1 {
+		t.Fatalf("plan = %+v", plan)
+	}
+	if !strings.Contains(client.prompts[0][1].Content, "calc/calc.go") {
+		t.Fatal("prompt omitted the file list")
+	}
+}
+
+// TestLLMFeatureModel_Retry verifies one malformed reply is corrected.
+func TestLLMFeatureModel_Retry(t *testing.T) {
+	client := &fakeLLM{replies: []string{
+		"not json",
+		`{"kind":"test"}`,
+	}}
+	model, err := NewLLMFeatureModel(client, 5, 10, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	action, err := model.Next(context.Background(), FeatureState{MaxSteps: 10, Hashes: map[string]string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if action.Kind != ActionTest {
+		t.Fatalf("action = %+v", action)
+	}
+	if len(client.prompts) != 2 {
+		t.Fatalf("attempts = %d, want 2", len(client.prompts))
+	}
+}
+
+// TestLLMFeatureModel_NextActions verifies edit, patch, done and unknown kinds.
+func TestLLMFeatureModel_NextActions(t *testing.T) {
+	tests := []struct {
+		name    string
+		reply   string
+		kind    string
+		wantErr bool
+	}{
+		{"edit", `{"kind":"edit","path":"a.go","content":"package a\n","create":true}`, ActionEdit, false},
+		{"patch", `{"kind":"patch","path":"a.go","patch":"@@ -1 +1 @@","expected_hash":"h"}`, ActionEdit, false},
+		{"test", `{"kind":"test"}`, ActionTest, false},
+		{"done", `{"kind":"done","claim":"ok"}`, ActionDone, false},
+		{"unknown", `{"kind":"shell","command":"rm -rf /"}`, "", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			model, err := NewLLMFeatureModel(&fakeLLM{replies: []string{tt.reply, tt.reply}}, 5, 10, 5)
+			if err != nil {
+				t.Fatal(err)
+			}
+			action, err := model.Next(context.Background(), FeatureState{MaxSteps: 10, Hashes: map[string]string{}})
+			if tt.wantErr {
+				if err == nil {
+					t.Fatalf("action = %+v, want an error", action)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if action.Kind != tt.kind {
+				t.Fatalf("kind = %q, want %q", action.Kind, tt.kind)
+			}
+			if tt.name == "edit" && (action.Edit == nil || !action.Edit.Create) {
+				t.Fatalf("edit = %+v", action.Edit)
+			}
+			if tt.name == "patch" && (action.Patch == nil || action.Patch.ExpectedHash != "h") {
+				t.Fatalf("patch = %+v", action.Patch)
+			}
+		})
+	}
+}
+
+// TestLLMFeatureModel_BoundsOutput verifies the reply-token cap is sent to the
+// client. Without it a 3B model can generate until the request timeout.
+func TestLLMFeatureModel_BoundsOutput(t *testing.T) {
+	tests := []struct {
+		name string
+		set  int
+		want int
+	}{
+		{"default", -1, defaultFeatureMaxOutputTokens},
+		{"override", 123, 123},
+		{"disabled", 0, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := &fakeLLM{replies: []string{`{"kind":"done"}`}}
+			model, err := NewLLMFeatureModel(client, 5, 10, 5)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.set >= 0 {
+				model.SetMaxOutputTokens(tt.set)
+			}
+			if _, err := model.Next(context.Background(), FeatureState{}); err != nil {
+				t.Fatal(err)
+			}
+			if len(client.options) != 1 || client.options[0] == nil {
+				t.Fatalf("options = %+v", client.options)
+			}
+			if tt.want == 0 {
+				if client.options[0].NumPredict != nil {
+					t.Fatalf("NumPredict = %d, want no cap", *client.options[0].NumPredict)
+				}
+				return
+			}
+			if client.options[0].NumPredict == nil {
+				t.Fatal("NumPredict is nil, want a cap")
+			}
+			if got := *client.options[0].NumPredict; got != tt.want {
+				t.Fatalf("NumPredict = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestLLMFeatureModel_RetriesTruncatedReply verifies a token-cap truncation is
+// fed back as a request for a smaller patch instead of being parsed as JSON.
+func TestLLMFeatureModel_RetriesTruncatedReply(t *testing.T) {
+	client := &fakeLLM{
+		replies:     []string{`{"kind":"edit","content":"package calc`, `{"kind":"done"}`},
+		doneReasons: []string{"length", "stop"},
+	}
+	model, err := NewLLMFeatureModel(client, 5, 10, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	action, err := model.Next(context.Background(), FeatureState{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if action.Kind != ActionDone {
+		t.Fatalf("action = %+v", action)
+	}
+	if len(client.prompts) != 2 {
+		t.Fatalf("prompts = %d, want 2", len(client.prompts))
+	}
+	last := client.prompts[1]
+	if !strings.Contains(last[len(last)-1].Content, "truncated") {
+		t.Fatalf("retry prompt = %q", last[len(last)-1].Content)
+	}
+}
+
+// TestNextPrompt_EndsWithCompleteFileContract verifies the prompt ends with the
+// output contract and names each file's first line. Measured on qwen2.5:3b:
+// without it the model returned only the new function (39 bytes, no package
+// clause); with it, 4/4 completions were the whole valid file.
+func TestNextPrompt_EndsWithCompleteFileContract(t *testing.T) {
+	state := FeatureState{
+		Requirement: "Add Sub",
+		Plan:        FeaturePlan{Summary: "add Sub", Files: []string{"calc/calc.go"}},
+		MaxSteps:    12,
+		Files:       []string{"calc/calc.go"},
+		Hashes:      map[string]string{"calc/calc.go": "abc"},
+		Reads: []FileRead{{
+			Path:    "calc/calc.go",
+			Hash:    "abc",
+			Content: "\npackage calc\n\nfunc Add(a, b int) int { return a + b }\n",
+		}},
+		LastError: "edit did not change calc/calc.go",
+	}
+	prompt := nextPrompt(state)
+
+	if !strings.Contains(prompt, "- calc/calc.go: package calc\n") {
+		t.Fatalf("prompt does not name the file's first line:\n%s", prompt)
+	}
+	contract := strings.Index(prompt, "COMPLETE new contents")
+	if contract < 0 {
+		t.Fatalf("prompt has no complete-file contract:\n%s", prompt)
+	}
+	if contract < strings.Index(prompt, "edit did not change") {
+		t.Fatalf("contract must come after the refusal:\n%s", prompt)
+	}
+	if last := strings.TrimSpace(strings.Split(strings.TrimSpace(prompt), "\n")[strings.Count(strings.TrimSpace(prompt), "\n")]); last != "- calc/calc.go: package calc" {
+		t.Fatalf("last line = %q, want the file contract line", last)
+	}
+}

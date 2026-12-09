@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -34,6 +35,239 @@ type Config struct {
 	Parser   ParserConfig   `yaml:"parser"`
 	MCP      MCPConfig      `yaml:"mcp"`
 	Latency  LatencyConfig  `yaml:"latency"`
+	Agent    AgentConfig    `yaml:"agent"`
+}
+
+// Edit permission values for AgentConfig.Edits.
+const (
+	// EditsAsk requires an explicit flag or one-time confirmation before writing.
+	EditsAsk = "ask"
+	// EditsAllow permits writes without a prompt.
+	EditsAllow = "allow"
+	// EditsDeny is an administrator kill-switch; flags cannot override it.
+	EditsDeny = "deny"
+)
+
+// Plan mode values for AgentConfig.Plan.
+const (
+	// PlanManual waits for approval of the tests and plan before code.
+	PlanManual = "manual"
+	// PlanAuto records the tests and plan and proceeds.
+	PlanAuto = "auto"
+)
+
+// Sandbox mode values for AgentConfig.Sandbox.
+const (
+	// SandboxNone runs tests in the user's environment.
+	SandboxNone = "none"
+	// SandboxDocker runs tests in a restricted Docker container.
+	SandboxDocker = "docker"
+)
+
+// Git commit and push policy values for GitConfig.
+const (
+	// GitOnGreen commits after the configured test suite passes.
+	GitOnGreen = "on_green"
+	// GitManual waits for an explicit request before committing or pushing.
+	GitManual = "manual"
+	// GitOff disables the operation.
+	GitOff = "off"
+	// GitAuto pushes the feature branch without a prompt.
+	GitAuto = "auto"
+)
+
+// AgentConfig controls the feature-delivery agent. The zero value is safe:
+// writes ask for permission, verification is disabled, the plan needs approval
+// and git operations are manual.
+type AgentConfig struct {
+	// Edits is the write permission: "ask", "allow" or "deny".
+	// Default: "ask"
+	Edits string `yaml:"edits"`
+
+	// TestCommand is the single allowlisted command used to verify an edit,
+	// for example "go test ./...". Empty disables verification and marks an
+	// edit as unverified.
+	TestCommand string `yaml:"test_command"`
+
+	// TestTimeout bounds one test run (Go duration string, e.g. "5m").
+	// Default: "5m"
+	TestTimeout string `yaml:"test_timeout"`
+
+	// ModelTimeout bounds one planning or coding model call (Go duration
+	// string, e.g. "3m"). Feature prompts return a whole file and routinely
+	// exceed the shorter Q&A chat timeout.
+	// Default: "3m"
+	ModelTimeout string `yaml:"model_timeout"`
+
+	// Sandbox selects where TestCommand runs: "none" or "docker".
+	// Default: "none"
+	Sandbox string `yaml:"sandbox"`
+
+	// SandboxImage is the container image used when Sandbox is "docker".
+	// It is required in that mode.
+	SandboxImage string `yaml:"sandbox_image"`
+
+	// Plan is the approval checkpoint: "manual" or "auto".
+	// Default: "manual"
+	Plan string `yaml:"plan"`
+
+	// Git controls commit and push behaviour.
+	Git GitConfig `yaml:"git"`
+
+	// MaxFiles bounds how many files one run may edit.
+	// Default: 20
+	MaxFiles int `yaml:"max_files"`
+
+	// MaxSteps bounds the agent's tool calls in one run.
+	// Default: 40
+	MaxSteps int `yaml:"max_steps"`
+
+	// BudgetMinutes bounds one run's wall-clock time.
+	// Default: 30
+	BudgetMinutes int `yaml:"budget_minutes"`
+}
+
+// GitConfig controls the feature branch delivery step.
+type GitConfig struct {
+	// Commit is "on_green", "manual" or "off".
+	// Default: "manual"
+	Commit string `yaml:"commit"`
+
+	// Push is "auto", "manual" or "off".
+	// Default: "manual"
+	Push string `yaml:"push"`
+
+	// Remote is the push target.
+	// Default: "origin"
+	Remote string `yaml:"remote"`
+}
+
+// EffectiveEdits returns the normalised edit permission.
+func (a AgentConfig) EffectiveEdits() string {
+	if a.Edits == "" {
+		return EditsAsk
+	}
+	return a.Edits
+}
+
+// EffectivePlan returns the normalised plan mode.
+func (a AgentConfig) EffectivePlan() string {
+	if a.Plan == "" {
+		return PlanManual
+	}
+	return a.Plan
+}
+
+// EffectiveSandbox returns the normalised sandbox mode.
+func (a AgentConfig) EffectiveSandbox() string {
+	if a.Sandbox == "" {
+		return SandboxNone
+	}
+	return a.Sandbox
+}
+
+// TestTimeoutDuration parses TestTimeout and returns the default when unset.
+func (a AgentConfig) TestTimeoutDuration() (time.Duration, error) {
+	value := a.TestTimeout
+	if value == "" {
+		value = "5m"
+	}
+	d, err := time.ParseDuration(value)
+	if err != nil {
+		return 0, fmt.Errorf("agent.test_timeout: %w", err)
+	}
+	if d <= 0 {
+		return 0, fmt.Errorf("agent.test_timeout must be positive")
+	}
+	return d, nil
+}
+
+// ModelTimeoutDuration parses ModelTimeout and returns the default when unset.
+func (a AgentConfig) ModelTimeoutDuration() (time.Duration, error) {
+	value := a.ModelTimeout
+	if value == "" {
+		value = "3m"
+	}
+	d, err := time.ParseDuration(value)
+	if err != nil {
+		return 0, fmt.Errorf("agent.model_timeout: %w", err)
+	}
+	if d <= 0 {
+		return 0, fmt.Errorf("agent.model_timeout must be positive")
+	}
+	return d, nil
+}
+
+// Validate checks the agent settings and fills defaults for unset values.
+func (a *AgentConfig) Validate() error {
+	a.applyDefaults()
+	if err := a.validateEnums(); err != nil {
+		return err
+	}
+	if err := a.validateTimeouts(); err != nil {
+		return err
+	}
+	return a.validateBudgets()
+}
+
+// applyDefaults fills unset agent settings with their documented defaults.
+func (a *AgentConfig) applyDefaults() {
+	a.Edits = a.EffectiveEdits()
+	a.Plan = a.EffectivePlan()
+	a.Sandbox = a.EffectiveSandbox()
+	if a.Git.Commit == "" {
+		a.Git.Commit = GitManual
+	}
+	if a.Git.Push == "" {
+		a.Git.Push = GitManual
+	}
+	if a.Git.Remote == "" {
+		a.Git.Remote = "origin"
+	}
+}
+
+// validateEnums rejects values outside each documented choice.
+func (a *AgentConfig) validateEnums() error {
+	choices := []struct {
+		name  string
+		value string
+		valid []string
+	}{
+		{"agent.edits", a.Edits, []string{EditsAsk, EditsAllow, EditsDeny}},
+		{"agent.plan", a.Plan, []string{PlanManual, PlanAuto}},
+		{"agent.sandbox", a.Sandbox, []string{SandboxNone, SandboxDocker}},
+		{"agent.git.commit", a.Git.Commit, []string{GitOnGreen, GitManual, GitOff}},
+		{"agent.git.push", a.Git.Push, []string{GitAuto, GitManual, GitOff}},
+	}
+	for _, choice := range choices {
+		if !slices.Contains(choice.valid, choice.value) {
+			return fmt.Errorf("%s must be one of %s, got %q",
+				choice.name, strings.Join(choice.valid, ", "), choice.value)
+		}
+	}
+	if a.Sandbox == SandboxDocker && strings.TrimSpace(a.SandboxImage) == "" {
+		return fmt.Errorf("agent.sandbox_image is required when agent.sandbox is docker")
+	}
+	return nil
+}
+
+// validateTimeouts rejects unparseable or non-positive timeouts.
+func (a *AgentConfig) validateTimeouts() error {
+	if _, err := a.TestTimeoutDuration(); err != nil {
+		return err
+	}
+	if _, err := a.ModelTimeoutDuration(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// validateBudgets rejects negative budgets.
+func (a *AgentConfig) validateBudgets() error {
+	if a.MaxFiles < 0 || a.MaxSteps < 0 || a.BudgetMinutes < 0 {
+		return fmt.Errorf("agent budgets must not be negative")
+	}
+	return nil
 }
 
 // LatencyConfig holds budgets for the live latency test
@@ -311,16 +545,24 @@ func DefaultConfig() *Config {
 // Load reads config from the given path, merged on top of defaults.
 // If path is empty or file doesn't exist, returns pure defaults.
 // Returns error only on invalid YAML or read permission issues.
+//
+//nolint:gocognit // file discovery, read, parse and validate are separate guards.
 func Load(path string) (*Config, error) {
 	cfg := DefaultConfig()
 
 	if path == "" {
+		if err := cfg.Agent.Validate(); err != nil {
+			return nil, err
+		}
 		return cfg, nil
 	}
 
 	info, err := os.Stat(path)
 	if err != nil {
 		if os.IsNotExist(err) {
+			if err := cfg.Agent.Validate(); err != nil {
+				return nil, err
+			}
 			return cfg, nil
 		}
 		return nil, fmt.Errorf("read config %s: %w", filepath.Base(path), err)
@@ -332,6 +574,9 @@ func Load(path string) (*Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
+			if err := cfg.Agent.Validate(); err != nil {
+				return nil, err
+			}
 			return cfg, nil
 		}
 		return nil, fmt.Errorf("read config %s: %w", filepath.Base(path), err)
@@ -339,6 +584,9 @@ func Load(path string) (*Config, error) {
 
 	if err := yaml.Unmarshal(data, cfg); err != nil {
 		return nil, fmt.Errorf("parse config %s: %w", filepath.Base(path), err)
+	}
+	if err := cfg.Agent.Validate(); err != nil {
+		return nil, fmt.Errorf("config %s: %w", filepath.Base(path), err)
 	}
 
 	return cfg, nil

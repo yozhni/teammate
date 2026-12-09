@@ -1,0 +1,461 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/yozhni/teammate/internal/config"
+)
+
+// Plan and budget errors are compared with errors.Is.
+var (
+	// ErrPlanRejected means the user did not approve the visible plan.
+	ErrPlanRejected = errors.New("plan was rejected")
+	// ErrPlanApprovalRequired means manual mode had no approver attached.
+	ErrPlanApprovalRequired = errors.New("plan approval is required")
+	// ErrInvalidPlan means the plan is empty or unsafe.
+	ErrInvalidPlan = errors.New("invalid feature plan")
+	// ErrBudgetExceeded means the run hit its file, step or time budget.
+	ErrBudgetExceeded = errors.New("feature budget exceeded")
+)
+
+// TestSpec is one visible acceptance test file the agent will add.
+type TestSpec struct {
+	// Path is relative to the worktree root.
+	Path string `json:"path"`
+	// Content is the complete test file body.
+	Content string `json:"content,omitempty"`
+	// Name identifies the behaviour under test for the plan review.
+	Name string `json:"name"`
+}
+
+// FeaturePlan is the reviewed artefact between requirement and code.
+type FeaturePlan struct {
+	// Requirement is the user's request verbatim.
+	Requirement string `json:"requirement"`
+	// Summary is the approach in the model's words.
+	Summary string `json:"summary"`
+	// Files are the files the implementation is expected to touch.
+	Files []string `json:"files"`
+	// Interfaces names the public surface the change adds or modifies.
+	Interfaces []string `json:"interfaces,omitempty"`
+	// Tests are the visible acceptance tests. At least one is required.
+	Tests []TestSpec `json:"tests"`
+	// Risks are unresolved concerns shown at review.
+	Risks []string `json:"risks,omitempty"`
+	// MaxFiles, MaxSteps and BudgetMinutes bound this run.
+	MaxFiles      int `json:"max_files"`
+	MaxSteps      int `json:"max_steps"`
+	BudgetMinutes int `json:"budget_minutes"`
+}
+
+// PlanApprover reviews the visible tests and plan before any code is written.
+type PlanApprover interface {
+	Approve(ctx context.Context, plan FeaturePlan) (bool, error)
+}
+
+// PlanApproverFunc adapts a function to PlanApprover.
+type PlanApproverFunc func(ctx context.Context, plan FeaturePlan) (bool, error)
+
+// Approve implements PlanApprover.
+func (f PlanApproverFunc) Approve(ctx context.Context, plan FeaturePlan) (bool, error) {
+	return f(ctx, plan)
+}
+
+// PlanGate enforces the configured approval checkpoint.
+type PlanGate struct {
+	// Mode is config.PlanManual or config.PlanAuto.
+	Mode string
+	// Approver is required in manual mode.
+	Approver PlanApprover
+}
+
+// Review validates the plan and, in manual mode, asks for approval.
+func (g PlanGate) Review(ctx context.Context, plan FeaturePlan) error {
+	if err := plan.Validate(); err != nil {
+		return err
+	}
+	if g.Mode == config.PlanAuto {
+		return nil
+	}
+	if g.Approver == nil {
+		return ErrPlanApprovalRequired
+	}
+	approved, err := g.Approver.Approve(ctx, plan)
+	if err != nil {
+		return fmt.Errorf("approve plan: %w", err)
+	}
+	if !approved {
+		return ErrPlanRejected
+	}
+	return nil
+}
+
+// Validate rejects an incomplete or unsafe plan before review.
+//
+//nolint:gocognit,gocyclo // independent validation rules, each a flat guard.
+func (p FeaturePlan) Validate() error {
+	if strings.TrimSpace(p.Requirement) == "" {
+		return fmt.Errorf("%w: requirement is empty", ErrInvalidPlan)
+	}
+	if len(p.Tests) == 0 {
+		return fmt.Errorf("%w: at least one visible test is required", ErrInvalidPlan)
+	}
+	seen := map[string]bool{}
+	for _, test := range p.Tests {
+		rel, err := validateAgentPath(test.Path)
+		if err != nil || rel == "." || rel == "" {
+			return fmt.Errorf("%w: test path %q is invalid", ErrInvalidPlan, test.Path)
+		}
+		if strings.TrimSpace(test.Name) == "" {
+			return fmt.Errorf("%w: test %s has no name", ErrInvalidPlan, test.Path)
+		}
+		if seen[rel] {
+			return fmt.Errorf("%w: test %s is listed twice", ErrInvalidPlan, rel)
+		}
+		seen[rel] = true
+		if strings.TrimSpace(test.Content) == "" {
+			return fmt.Errorf("%w: test %s has no content", ErrInvalidPlan, rel)
+		}
+	}
+	for _, file := range p.Files {
+		if _, err := validateAgentPath(file); err != nil {
+			return fmt.Errorf("%w: file %q is invalid", ErrInvalidPlan, file)
+		}
+	}
+	if p.MaxFiles <= 0 || p.MaxSteps <= 0 || p.BudgetMinutes <= 0 {
+		return fmt.Errorf("%w: budgets must be positive", ErrInvalidPlan)
+	}
+	if len(p.Files) > p.MaxFiles {
+		return fmt.Errorf("%w: %d files exceeds max_files %d", ErrBudgetExceeded, len(p.Files), p.MaxFiles)
+	}
+	return nil
+}
+
+// Budget returns the plan's wall-clock budget.
+func (p FeaturePlan) Budget() time.Duration {
+	return time.Duration(p.BudgetMinutes) * time.Minute
+}
+
+// ApprovalSummary is the exact text shown for manual approval: the visible
+// tests and the plan, with no hidden additions.
+func (p FeaturePlan) ApprovalSummary() string {
+	var sb strings.Builder
+	sb.WriteString("Requirement: ")
+	sb.WriteString(strings.TrimSpace(p.Requirement))
+	sb.WriteString("\n\nPlan: ")
+	sb.WriteString(strings.TrimSpace(p.Summary))
+	sb.WriteString("\n\nVisible acceptance tests:\n")
+	for _, test := range p.Tests {
+		fmt.Fprintf(&sb, "- %s (%s)\n", test.Path, test.Name)
+	}
+	if len(p.Files) > 0 {
+		sb.WriteString("\nExpected files:\n")
+		for _, file := range p.Files {
+			fmt.Fprintf(&sb, "- %s\n", file)
+		}
+	}
+	if len(p.Risks) > 0 {
+		sb.WriteString("\nRisks:\n")
+		for _, risk := range p.Risks {
+			fmt.Fprintf(&sb, "- %s\n", risk)
+		}
+	}
+	fmt.Fprintf(&sb, "\nBudget: %d files, %d steps, %d minutes\n", p.MaxFiles, p.MaxSteps, p.BudgetMinutes)
+	return sb.String()
+}
+
+// Slugify derives a valid branch slug from a requirement. It lowercases,
+// keeps letters, digits and dashes, collapses the rest and caps the length.
+func Slugify(requirement string) string {
+	var sb strings.Builder
+	lastDash := false
+	for _, ru := range strings.ToLower(requirement) {
+		switch {
+		case ru >= 'a' && ru <= 'z', ru >= '0' && ru <= '9':
+			sb.WriteRune(ru)
+			lastDash = false
+		default:
+			if !lastDash && sb.Len() > 0 {
+				sb.WriteByte('-')
+				lastDash = true
+			}
+		}
+		if sb.Len() >= 40 {
+			break
+		}
+	}
+	slug := strings.Trim(sb.String(), "-")
+	if slug == "" {
+		return "feature"
+	}
+	return slug
+}
+
+// Feature action kinds.
+const (
+	// ActionEdit writes one file.
+	ActionEdit = "edit"
+	// ActionRead returns one file's content and hash.
+	ActionRead = "read"
+	// ActionTest runs the configured test command.
+	ActionTest = "test"
+	// ActionDone ends implementation; the harness still runs the tests.
+	ActionDone = "done"
+)
+
+// FileRead is one file returned after a read action.
+type FileRead struct {
+	// Path is relative to the worktree root.
+	Path string `json:"path"`
+	// Content is the file body, capped for the prompt.
+	Content string `json:"content"`
+	// Hash is the hash of the full file, used for a later edit.
+	Hash string `json:"hash"`
+	// Truncated reports that Content was capped.
+	Truncated bool `json:"truncated,omitempty"`
+}
+
+// FeatureAction is one model decision inside the implementation loop.
+type FeatureAction struct {
+	// Kind is "read", "edit", "test" or "done".
+	Kind string `json:"kind"`
+	// Path is set for a read action.
+	Path string `json:"path,omitempty"`
+	// Edit is set for "edit".
+	Edit *EditRequest `json:"edit,omitempty"`
+	// Patch is set for an edit expressed as a unified diff.
+	Patch *PatchRequest `json:"patch,omitempty"`
+	// Claim is the model's stated outcome for "done"; it is never trusted.
+	Claim string `json:"claim,omitempty"`
+}
+
+// FeatureModel is the single model used for planning and implementation.
+type FeatureModel interface {
+	// Plan drafts the visible tests and the plan from the requirement.
+	Plan(ctx context.Context, requirement string, files []string) (FeaturePlan, error)
+	// Next chooses the next action from the observed state.
+	Next(ctx context.Context, state FeatureState) (FeatureAction, error)
+}
+
+// FeatureState is the measured context handed back to the model.
+type FeatureState struct {
+	Requirement string            `json:"requirement"`
+	Plan        FeaturePlan       `json:"plan"`
+	Edits       []EditResult      `json:"edits"`
+	LastTest    *TestResult       `json:"last_test,omitempty"`
+	Step        int               `json:"step"`
+	MaxSteps    int               `json:"max_steps"`
+	Files       []string          `json:"files"`
+	Hashes      map[string]string `json:"hashes,omitempty"`
+	Reads       []FileRead        `json:"reads,omitempty"`
+	// LastError is the corrective message from the previous action. Recoverable
+	// mistakes (missing read, stale hash, wrong create flag) are returned to the
+	// model instead of ending the run; safety violations are fatal.
+	LastError string `json:"last_error,omitempty"`
+}
+
+// maxPathAdjustments bounds how many alternative names the harness tries for
+// one drafted test file.
+const maxPathAdjustments = 20
+
+// adjustConflictingTestPaths keeps a drafted test's content but moves it off an
+// existing path. The repository's own tests are the oracle and must never be
+// overwritten. The model cannot reliably avoid a path it has been shown:
+// measured on qwen2.5:3b, it planned "calc/sub_acceptance_test.go" on two
+// attempts with that file in the listing, and an explicit correction moved the
+// implementation path instead. The path is bookkeeping, so the harness owns it;
+// the content stays the model's.
+func adjustConflictingTestPaths(plan *FeaturePlan, root string) error {
+	if len(plan.Tests) == 0 {
+		return nil
+	}
+	guard, err := NewEditGuard(root, config.EditsAllow, 0)
+	if err != nil {
+		return err
+	}
+	used := make(map[string]bool, len(plan.Tests))
+	for i := range plan.Tests {
+		spec := &plan.Tests[i]
+		rel, _, err := guard.Resolve(spec.Path)
+		if err != nil {
+			return err
+		}
+		if used[rel] {
+			return fmt.Errorf("%w: duplicate drafted test path %s", ErrInvalidPlan, rel)
+		}
+		used[rel] = true
+		taken, err := pathTaken(guard, rel)
+		if err != nil {
+			return err
+		}
+		if !taken {
+			continue
+		}
+		free, err := freeTestPath(guard, rel, used)
+		if err != nil {
+			return err
+		}
+		spec.Path = free
+		used[free] = true
+		plan.Risks = append(plan.Risks,
+			fmt.Sprintf("test path %s already existed; visible test written to %s", rel, free))
+	}
+	return nil
+}
+
+// pathTaken reports whether rel already exists in the worktree.
+func pathTaken(guard *EditGuard, rel string) (bool, error) {
+	resolved, full, err := guard.Resolve(rel)
+	if err != nil {
+		return false, err
+	}
+	_, _, existed, err := guard.ReadCurrent(resolved, full)
+	if err != nil {
+		return false, err
+	}
+	return existed, nil
+}
+
+// freeTestPath returns the first free sibling of rel with a "_model" marker
+// before the extension, so it keeps the file's test suffix.
+func freeTestPath(guard *EditGuard, rel string, used map[string]bool) (string, error) {
+	dir := filepath.Dir(rel)
+	base := filepath.Base(rel)
+	ext := filepath.Ext(base)
+	stem := strings.TrimSuffix(base, ext)
+	for i := 1; i <= maxPathAdjustments; i++ {
+		name := stem + "_model" + ext
+		if i > 1 {
+			name = fmt.Sprintf("%s_model%d%s", stem, i, ext)
+		}
+		candidate := name
+		if dir != "." {
+			candidate = filepath.ToSlash(filepath.Join(dir, name))
+		}
+		if used[candidate] {
+			continue
+		}
+		taken, err := pathTaken(guard, candidate)
+		if err != nil {
+			return "", err
+		}
+		if !taken {
+			return candidate, nil
+		}
+	}
+	return "", fmt.Errorf("%w: no free test path for %s", ErrInvalidPlan, rel)
+}
+
+// goTestFuncPattern matches a top-level function declaration in a Go file.
+var goTestFuncPattern = regexp.MustCompile(`(?m)^func\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(`)
+
+// goPackagePattern matches the package clause.
+var goPackagePattern = regexp.MustCompile(`(?m)^package\s+([A-Za-z_][A-Za-z0-9_]*)`)
+
+// validateDraftedTestSymbols rejects a drafted test that redeclares a
+// top-level function already present in the same package. Measured risk: when
+// a drafted test is moved off an existing path, its function name can still
+// collide with the file that stayed, and the package then fails to compile
+// with an opaque error. Go is checked; other languages are left to the test
+// command.
+func validateDraftedTestSymbols(plan *FeaturePlan, root string) error {
+	declared := make(map[string]map[string]string) // "dir/pkg" -> func -> path
+	for i := range plan.Tests {
+		spec := &plan.Tests[i]
+		if !strings.HasSuffix(spec.Path, ".go") {
+			continue
+		}
+		pkg, funcs := goSymbols([]byte(spec.Content))
+		if pkg == "" {
+			continue
+		}
+		dir := filepath.Dir(spec.Path)
+		key := dir + "\x00" + pkg
+		if declared[key] == nil {
+			existing, err := existingPackageSymbols(root, dir, pkg)
+			if err != nil {
+				return err
+			}
+			declared[key] = existing
+		}
+		for _, fn := range funcs {
+			if owner, ok := declared[key][fn]; ok {
+				return fmt.Errorf("%w: %s declares %s, already defined in %s",
+					ErrDuplicateTestSymbol, spec.Path, fn, owner)
+			}
+			declared[key][fn] = spec.Path
+		}
+	}
+	return nil
+}
+
+// existingPackageSymbols returns the top-level function names already defined
+// in dir for the given Go package.
+func existingPackageSymbols(root, dir, pkg string) (map[string]string, error) {
+	symbols := map[string]string{}
+	full := filepath.Join(root, filepath.FromSlash(dir))
+	entries, err := os.ReadDir(full)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return symbols, nil
+		}
+		return nil, fmt.Errorf("read package directory %s: %w", dir, err)
+	}
+	for _, entry := range entries {
+		if err := collectPackageSymbols(full, dir, pkg, entry, symbols); err != nil {
+			return nil, err
+		}
+	}
+	return symbols, nil
+}
+
+// collectPackageSymbols adds one file's top-level functions to symbols when it
+// belongs to pkg.
+func collectPackageSymbols(full, dir, pkg string, entry fs.DirEntry, symbols map[string]string) error {
+	if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") {
+		return nil
+	}
+	info, err := entry.Info()
+	if err != nil {
+		return err
+	}
+	if info.Size() > maxEditFileSize {
+		return nil
+	}
+	content, err := os.ReadFile(filepath.Join(full, entry.Name()))
+	if err != nil {
+		return err
+	}
+	filePkg, funcs := goSymbols(content)
+	if filePkg != pkg {
+		return nil
+	}
+	rel := filepath.ToSlash(filepath.Join(dir, entry.Name()))
+	for _, fn := range funcs {
+		symbols[fn] = rel
+	}
+	return nil
+}
+
+// goSymbols returns the package clause and top-level function names of a Go
+// source file. It is a lexical scan, not a full parse: enough to catch a
+// redeclaration before the compiler does.
+func goSymbols(content []byte) (string, []string) {
+	pkgMatch := goPackagePattern.FindSubmatch(content)
+	if pkgMatch == nil {
+		return "", nil
+	}
+	funcs := make([]string, 0, 8)
+	for _, match := range goTestFuncPattern.FindAllSubmatch(content, -1) {
+		funcs = append(funcs, string(match[1]))
+	}
+	return string(pkgMatch[1]), funcs
+}

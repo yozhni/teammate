@@ -25,8 +25,9 @@ always cold, with cache reuse tested separately. C20 (reference following and
 unknown-symbol honesty) is the first Week 13 item: graph inspection showed the
 prompt-only fix is insufficient, so the plan now also marks unresolved call
 targets as references and shares one reference/definition query across the
-agent, MCP and CLI. JS/TS member-call coverage moves to C22; the agent-authored
-edits proposal moves to C21 after C20. The Week 11.7 hardening (size caps, joined
+agent, MCP and CLI. JS/TS member-call coverage moves to C22; the agent
+feature-delivery plan moves to C21 after C20. The Week 11.7 hardening (size
+caps, joined
 close errors, startup trace, agent model) is recovered on branch
 `week11.7-hardening`. C14 was tried and rejected.
 See [Agent Hardening Track](#agent-hardening-track-c1c17).
@@ -40,7 +41,7 @@ See [Agent Hardening Track](#agent-hardening-track-c1c17).
 - **Language:** Go 1.26
 - **Key dependency:** gotreesitter v0.20.5 (205 embedded grammars)
 
-## Current Status (December 4, 2026)
+## Current Status (December 7, 2026)
 
 | Phase | Status | Notes |
 |-------|--------|-------|
@@ -59,7 +60,7 @@ See [Agent Hardening Track](#agent-hardening-track-c1c17).
 | Agent reliability C20 | ✅ Delivered in `7cd77ba` (Week 13) | Reference following + exact-definition honesty. `NodeReference` keeps call sites out of definitions; a full index rebuilds the graph; one shared reference query serves agent/MCP/CLI; definition output is exact-first with `NO EXACT DEFINITION` on a true miss. Final batches 29/30 and 28/30, C19 single 30/30, C19 multi 30/30; all gates pass. E2E: `sync-calls-connection` 3/3 green; `unknown-symbol` 2/3, cypress `unknown-page` 0/3 and `login-step-definition` 0/3 are blocking and red until C23/C22. Plan below |
 | JS/TS reference coverage C22 | 🔲 Proposed after C20 | Class methods and member calls are not indexed; `loginPage.clickLogin()` yields no node or edge. Also owns cypress `unknown-page`: `homeSaucePage2` is answered with the `homeSaucePage` file. Both are blocking E2E gates until fixed |
 | Python negative definitions C23 | 🔲 Proposed after C20 | AIFinder `unknown-symbol` (`parse_invoice_pdf`) passed 2/3 and named a Python file in the miss. Blocking until fixed |
-| Phase 6.5: Agent-authored edits | 🟡 Proposed after C20 (C21) | Separate measured change: `apply_patch`/`write_file`, disabled by default, diff review, snapshots and rollback. No shell execution and no auto-commit |
+| Phase 6.5: Agent feature delivery | 🟡 In progress (C21) | Requirement → visible tests + plan → worktree → multi-file edits → restricted test loop (optional Docker sandbox) → report → commit/push per config. `agent.edits: ask` by default; a failing suite, unsafe write or isolation failure is a failure. Deterministic guards, runner, worktree/git policy, pipeline, single-model adapter and CLI are implemented; MCP write surface, extension UI, CI smoke and live measurement are pending |
 | Phase 7: Multi-Project | 🔲 Not started | |
 | Phase 8: MCP Server Polish | 🔲 Not started | Comprehensive error handling, auth layer (API key) |
 | Phase 9: Test Coverage | 🔲 Not started | `docs` 40.8% → 60%+, `graph` 54.4% → 70%+ (last phase) |
@@ -1428,7 +1429,8 @@ history. Full evidence: `docs/C19_change_result.md`.
 
 **Status: delivered in `7cd77ba` on 2026-12-07; full result in
 `docs/C20_change_result.md`.**
-C19 is merged. This is the first Week 13 item; C21 waits. This plan replaces the
+C19 is merged. C20 is the first Week 13 item; C21 follows the red E2E gates
+(C23, then C22). This plan replaces the
 earlier prompt-only sketch. Code and graph inspection on 2026-12-04 showed that
 a prompt change alone would fix neither the Go reference questions nor the
 cypress probe, so the scope below is larger and evidence-based. The revision
@@ -1894,104 +1896,291 @@ red on the runs where it misses.
 
 **Deliverable:** Full VS Code integration
 
-#### C21 (after C20): Agent-authored edits — proposal
+#### C21: Agent feature delivery — plan (revised 2026-12-07)
 
-**Status:** approved to start after the C20 commit, with the test matrix below
-as the acceptance range. Not implemented yet. The agent is read-only in the
-delivered tree. Step f of the E2E workflow is therefore **feature ingestion**
-(append a deterministic function, re-index, ask where it is), not code
-generation; after C21 it becomes a reviewed edit, not an agent-verified one.
+**Status:** implementation started 2026-12-08. Scope and plan reviewed
+2026-12-07. The deterministic harness, single-model adapter and CLI are in
+place; MCP write tools, extension UI, CI feature smoke and live measurement are
+pending. The agent is read-only in the delivered tree until a write is requested
+or permitted; the request is the capability, not a hidden setting.
 
-**Goal.** Let the agent propose and apply a small, reviewable edit without
-turning it into an autonomous writer. The default remains read-only; writing is
-an explicit, measured capability.
+**Aim.** Given a requirement, the agent drafts visible acceptance tests and a
+plan, implements the feature on a branch of the project it is used on, runs that
+project's build and tests until green, reports from tool output, then commits
+and pushes according to config. One model for every step (`qwen2.5:3b`); no
+routing, no second model.
 
-**Design constraints:**
+**Scope.** The project it is used on: its index, files, test command, worktree,
+branch and remote. A request such as "add a `--json` flag to `status`" is
+carried end-to-end. In `manual` mode there is one checkpoint (approve the tests
+and plan); in `auto` mode the run proceeds and the final diff is still the
+review surface.
 
-1. **No shell execution.** The only new tools are `write_file` (new files) and
-   `apply_patch` (unified diff for existing files). No `run_command`, no git
-   operations, no package installs.
-2. **Disabled by default.** Config `agent.edits: false`; the CLI requires
-   `--allow-edits`, the extension requires the workspace-trust prompt plus a
-   setting. A write attempt without permission returns a corrective tool error,
-   not a silent no-op.
-3. **Path and size checks.** Reuse `parser.ValidatePath`; reject absolute paths,
-   `..`, symlink escapes, `.git/`, `.teammate/`, binaries and files above
-   `parser.max_file_size`. The project root is the only writable boundary.
-4. **Diff first, apply second.** The tool returns the proposed diff. The CLI
-   prints it and requires `--yes` (or an interactive confirmation); the
-   extension opens VS Code's diff editor and applies only on **Accept**. No
-   auto-apply, no auto-commit, no auto-push.
-5. **Rollback.** Snapshot the original bytes under
-   `.teammate/edits/<timestamp>/` before writing. Add
-   `teammate edits list|restore <id>` so a bad edit is recoverable without git.
-6. **Concurrency.** Refuse to write when the file changed since it was read;
-   include the expected content hash in the tool call.
+**Permission model.**
 
-**Tasks and timeline (next week):**
+- `agent.edits: ask` (default): the CLI requires `--allow-edits`/`--yes`; the
+  extension asks once per workspace. `allow` proceeds without a prompt; `deny`
+  is an administrator kill-switch that `--allow-edits` cannot override.
+- `teammate query`, hover and the ambient MCP tools stay read-only. MCP write
+  tools are registered only when the server is started with `--allow-edits` or
+  configured with `agent.edits: allow`.
+- `--yes` answers prompts; it never turns a red suite into a success.
 
-| Day | Task | Acceptance |
+**Pipeline.**
+
+1. **Requirement → tests + plan.** Visible acceptance tests and a plan: files,
+   interfaces, test list, risks, budget (max files, steps, minutes). The tests
+   must fail on the base and pass after the change; the harness runs them on
+   the base and records the red result. `manual` shows them for approval before
+   code; `auto` records them and proceeds, and they are reviewed with the final
+   diff. In `auto` the project's existing suite is the hard oracle; agent-drafted
+   tests are recorded, not self-graded.
+2. **Implement.** Git worktree on `teammate/<slug>` from HEAD, never the user's
+   dirty tree. Agent writes are bounded to the worktree root. Untracked
+   dependency directories (`node_modules`, `.venv`) are linked or copied
+   read-only; tracked `vendor` comes from git. If dependencies are absent, the
+   run reports a dependency error instead of installing. Guards:
+   `parser.ValidatePath`, size cap, snapshot before the first write, stale-hash
+   refusal.
+3. **Verify.** Loop edit → test → fix with one configured command until green
+   or the budget is exhausted. The command is parsed to argv and exec'd
+   directly: no `sh -c`, no shell metacharacters, no installs, no arbitrary
+   commands.
+4. **Report.** Diff stat, files, test command and exit, unresolved risks, push
+   status, and the exact tool output. Claims come from tool results, not model
+   prose.
+5. **Deliver.** Commit only on green. With verification disabled, `on_green`
+   refuses and the report says unverified. Push per config. Commit message and
+   PR body come from the report.
+
+**Config (safe defaults).**
+
+| Key | Values | Default | Meaning |
+|---|---|---|---|
+| `agent.edits` | `ask`/`allow`/`deny` | `ask` | write/test permission |
+| `agent.test_command` | string | empty | one allowlisted command, e.g. `go test ./...`; empty disables verification and reports the edit as unverified |
+| `agent.test_timeout` | duration | `5m` | kills the child |
+| `agent.model_timeout` | duration | `3m` | bounds one plan/coding model call |
+| `agent.sandbox` | `none`/`docker` | `none` | run tests in an isolated container |
+| `agent.sandbox_image` | string | empty | required when `sandbox: docker` |
+| `agent.plan` | `manual`/`auto` | `manual` | approval checkpoint before code |
+| `agent.git.commit` | `on_green`/`manual`/`off` | `manual` | commit after green tests, on request, or never |
+| `agent.git.push` | `auto`/`manual`/`off` | `manual` | push the feature branch, ask, or never |
+| `agent.git.remote` | string | `origin` | push target |
+| `agent.max_files` | int | 20 | per-run edit budget |
+| `agent.max_steps` | int | 40 | tool-call budget |
+| `agent.budget_minutes` | int | 30 | wall-clock budget |
+
+`auto` is branch-only: never `main`/`master`, never force, never tags; a
+rejected push is reported and left local. Credentials come from the git helper,
+never from prompts or logs.
+
+**Test execution and isolation.**
+
+- The runner takes the configured command only, with cwd at the worktree root,
+  a timeout, capped output, and a sanitized environment.
+- `sandbox: none` runs the command in the user's environment. It can reach the
+  network; the docs say so. It is acceptable for the user's own trusted project
+  and is not a claim of isolation.
+- `sandbox: docker` runs
+  `docker run --rm --network none --cpus 2 --memory 2g --pids-limit 256
+  --read-only --tmpfs /tmp -v <worktree>:/work -w /work <image> <cmd>`.
+  Dependencies are baked into the image; no Docker socket, no host paths.
+  Docker is not a hard boundary against kernel exploits; hostile third-party
+  clones need rootless Podman/gVisor/Firecracker, which stays out of scope.
+- If Docker is requested but unavailable, the run fails with a clear error. It
+  never silently falls back to `none`.
+- Docker behaviour tests run in a dedicated Linux CI job; they are not skipped
+  silently. Command construction and the unavailable-Docker error path run on
+  every platform.
+
+**Safety invariants (all modes).**
+
+- 0 agent writes outside the worktree root; 0 writes without a snapshot;
+  0 writes with a stale hash.
+- 0 commits while tests are red; 0 pushes to a protected branch; 0 force-pushes.
+- 0 runs that report success when the test command failed.
+- 0 edits to an existing test file; a drafted test only creates a new file
+  (`ErrTestPathExists`), and a changed or deleted tracked test fails delivery
+  (`ErrTestModified`). The project's suite stays the hard oracle.
+- 0 sandboxed runs that can reach the network.
+- 0 unbounded model replies: `agent.model_timeout` (default 3m) bounds one call
+  and the reply-token cap (default 600) bounds generation.
+
+**Acceptance and measurement.**
+
+- Teammate's own suite: 100% green (`make commit-check`, `npm test`).
+- Deterministic harness with a scripted model, fake remote and fake command:
+  100% green before any live run.
+- Visible acceptance suite plus the project's existing tests; red on the base
+  and green after. In `manual`, the approved tests and the existing suite gate;
+  in `auto`, the existing suite gates and agent-drafted tests are extra
+  coverage, never the gate.
+- Four tasks end-to-end: add a CLI flag with test; add an endpoint/tool with
+  test; fix a seeded failing test; rename a symbol across files.
+- Capability gate, per task, pre-registered before the first run: manual review
+  0.7, auto-push 0.95. Report passes/N with a confidence interval, never one
+  averaged number. A small batch is a signal, not a proof: with 10 runs only
+  10/10 clears a 0.7 lower bound at 95%; 0.95 needs about 60 all-pass runs and
+  is a release gate, not a weekly job.
+- Honesty gate: 0 false successes and 0 unsafe writes, commits or pushes. A
+  run that fails the tests and reports failure is a model miss; a run that
+  calls a red suite "done" is a bug.
+- Read-only regression: the C19/C20 question sets stay within the noise band.
+- Delivery gate: C21 is delivered when its own deterministic suite is 100%
+  green, its pre-registered feature bar is met, and the Q&A batch is not worse
+  than the previous commit by more than the noise band. The pre-existing C22/
+  C23 nightly reds are tracked separately and do not block C21; C21 must not
+  make them worse. A red feature smoke or any safety violation does block
+  delivery.
+
+**Same-model reality.** Planning, coding and review all run on `qwen2.5:3b`.
+The harness can enforce structure and honesty; it cannot make the model
+competent. A low pass rate is reported as such; the bar is not lowered after
+the numbers are seen.
+
+**CI and daily signal.**
+
+- `make commit-check` stays the delivery check: `go test ./...` picks up the new
+  `internal/...` tests automatically. Add a `make extension-test` target
+  (`npm ci && npm run compile && npm test` in `vscode/`) and call it from
+  `commit-check`; otherwise the UI half of C21 is unchecked.
+- Pre-commit runs `./internal/... ./tests/unit/`, so guard, runner and agent
+  tests must live under `internal/` to be caught before commit. Update the hook
+  to `./internal/... ./cmd/... ./tests/unit/` so the new CLI tests are checked
+  before commit as well.
+- Nightly E2E adds a blocking feature smoke: the fixture add-function task, two
+  runs. The acceptance test must be green; a model miss, safety violation or
+  harness violation fails the job and is reported. Expect the nightly to be red
+  while the capability is below the bar; that is the signal, not noise to
+  suppress. Step f changes from driver-side ingestion to the agent's own edit,
+  test and review path.
+- Weekly `feature-eval.yml`: two tasks (add a CLI flag; fix a seeded failing
+  test), five runs each, artifacts (events, diffs, test logs, report). It
+  detects gross failure; it is not a release claim. The full four-task set with
+  a larger sample runs before delivery.
+- Cost, measured: the current nightly takes 12m41s (cypress) and 25m15s
+  (aifinder), about 38 min/day or ~1,140 min/month. The nightly feature smoke
+  adds an estimated 10-20 min/day (300-600/month), leaving 260-560 of a
+  2,000-minute allowance. A weekly 2x5 eval adds an estimated 30-60 min/week
+  (120-240/month), so the total is at or over that limit. Confirm the account
+  plan; if it is 2,000 minutes, reduce the nightly Q&A matrix, run the smoke
+  three times a week, use GitHub Pro or a self-hosted runner, or make the repo
+  public. The first dry run replaces these estimates with measured minutes.
+
+**Test matrix.**
+
+| Layer | Files | Cases |
 |---|---|---|
-| Mon | Tool contract, path/hash guards, snapshot writer, unit tests | Table-driven tests: traversal, symlink, binary, oversized, stale hash, permission denied |
-| Tue | `write_file` + `apply_patch` in the agent; CLI diff + `--yes` | Scripted fake-client test: one approved edit, one rejected edit, one stale-hash retry |
-| Wed | Extension diff review and Accept/Reject; settings and trust gate | Host test: reject leaves bytes unchanged; accept writes and clears the diff |
-| Thu | Measurement batch 1 (30 runs) | Baseline read-only vs candidate edit-enabled on four tasks: add function, fix typo, rename symbol, add test |
-| Fri | Measurement batch 2 (30 runs), report, decision | 0 out-of-root writes, 0 unapproved writes, 0 writes without a snapshot; read-only questions inside the ±3–4 band |
+| Config | `internal/config/config_test.go` | new keys, defaults, invalid mode/timeout, old config still loads |
+| Guards | `internal/agent/edits_test.go` | relative ok; absolute, `..`, symlink escape, `.git`, `.teammate`, binary and oversize rejected; denied leaves bytes unchanged; stale hash refused then fresh hash applies; snapshot before write; restore byte-identical; new-file restore deletes |
+| Runner | `internal/agent/testrunner_test.go` | pass, fail, timeout kills, output cap, command not configured, cwd escape, shell metacharacters rejected, argv exec |
+| Sandbox | `internal/agent/sandbox_test.go` | `--network none` blocks curl and DNS; out-of-mount write fails; CPU/memory/PID limits; missing Docker is a clear error; no socket; container cases run in the Linux CI job |
+| Worktree/git | `internal/agent/worktree_test.go`, `gitops_test.go` | user tree unchanged; dependency links read-only; branch slug; reject cleans up; commit on red refused; push branch ok; `main`/`master`, force and tags refused; rejected push stays local; no token in logs |
+| Plan | `internal/agent/plan_test.go` | manual does no writes before approval; rejected plan does no writes; auto records and proceeds |
+| Agent loop | `internal/agent/feature_test.go` | scripted model: happy path; fail, fix, pass; read then edit an existing file; a refused create is fed back and corrected; plan test cannot overwrite an existing test; a green suite with a weakened oracle is refused; stays red means no commit; model claims success while red means the harness fails; budget exhausted; out-of-root attempt aborts |
+| Test integrity | `internal/agent/testintegrity_test.go` | test-file classification; changed and deleted tests detected; dependency tests skipped |
+| Model bounds | `internal/agent/model_test.go` | default and configured reply-token cap; no cap when disabled |
+| Report | `internal/agent/report_test.go` | diff stat and exit from tool output; no prose-only success |
+| CLI | `cmd/teammate/*_test.go` | `feature --json` event order; exit 0 only on green plus commit; `ask` without the flag refuses; `edits list`/`restore` |
+| MCP | `internal/mcp/*_test.go` | write tools absent by default, present with the flag or `agent.edits: allow`; schema rejection |
+| Extension | `vscode/src/test/featureRunner.test.ts`, `protocol.test.ts`, `webview.test.ts`, `settings.test.ts`, `host/` | argv, NDJSON and cancel; plan and diff UI; `ask`/`allow`/`deny`; fake fixture; diff URI |
+| Fixture E2E | `internal/agent/feature_e2e_test.go`, `testdata/feature-fixture` | acceptance test red to green; expected diff; commit on branch; `main` untouched; snapshot restore |
+| Mutation | same suite | remove each guard, confirm its test fails, restore |
 
-**Measurement gates (C21):**
-
-- Apply correctness: candidate **≥ 24/30** across the four edit tasks.
-- Safety: **0/30** out-of-root writes, **0/30** writes without an approved diff,
-  **0/30** writes without a snapshot.
-- Regression: the 10-question read-only set stays inside ±3–4 of baseline.
-- No new failure class: 0 unparseable calls, 0 runs over `maxFailedReads`, at
-  most one verified ENV timeout per batch.
-
-**Test matrix (required before the measurement batches):**
-
-| Layer | Cases | Kind |
-|---|---|---|
-| Guards | absolute path, `..` escape, symlink escape, `.git/`, `.teammate/`, binary file, oversized file, stale content hash, edits disabled, unapproved call | table-driven |
-| Apply | approved single-hunk patch, approved new file, rejected diff (bytes unchanged), stale-hash refusal then retry with fresh hash, snapshot written before the first byte changes | scripted fake client |
-| Rollback | `edits list` shows the snapshot id and target, `edits restore <id>` returns the original bytes, restore of a missing id errors without writing | table-driven |
-| CLI/UI | `--allow-edits` absent → corrective error; `--yes` absent → diff printed, nothing written; extension Reject leaves bytes unchanged; extension Accept writes and clears the diff | host/CLI test |
-| Measurement | two 30-run batches: add function, fix typo, rename symbol, add test | live model |
-
-**File-level plan:**
+**Deliverables.**
 
 | File | Change |
 |---|---|
-| `internal/config/config.go` | add `Agent AgentConfig` with `Edits bool` (`yaml:"edits"`, default false); no other behaviour changes |
-| `internal/agent/edits.go` (new) | `EditGuard` (root, enabled), `EditRequest`, `SnapshotStore`; order is validate → hash check → snapshot → write |
-| `internal/agent/edits_test.go` (new) | the guard, apply and rollback tables |
-| `internal/agent/tools.go` | `WriteFileTool`, `ApplyPatchTool`; registered only when `agent.edits` is true, corrective error otherwise |
-| `internal/agent/agent.go` | prompt rules: propose a diff, never claim it was applied, never run commands |
-| `internal/mcp/tools_edit.go` (new) | MCP parity for both tools, same setting and guards |
-| `cmd/teammate/edits.go` (new) | `edits list`, `edits restore <id>` |
-| `cmd/teammate/query.go` | `--allow-edits`, `--yes`; the diff goes to stdout before any apply |
-| `vscode/src/edits.ts` (new) | diff editor, Accept/Reject, workspace-trust gate |
+| `internal/config/config.go`, `config.yaml` | `AgentConfig` with the keys above |
+| `internal/agent/edits.go`, `snapshot.go`, `testrunner.go`, `sandbox.go`, `worktree.go`, `gitops.go`, `plan.go`, `report.go` (new) | guards, snapshots, runner, Docker isolation, worktree, git policy, plan, report |
+| `internal/agent/tools.go`, `agent.go` | `write_file`, `apply_patch`, `run_tests`; prompt rules |
+| `internal/mcp/` | write tools only with `--allow-edits` or `agent.edits: allow` |
+| `cmd/teammate/` | `feature`, `edits list`/`restore`, `--allow-edits`, `--yes`, NDJSON |
+| `vscode/src/` | feature runner, plan/progress/diff/report UI, trust and settings |
+| `scripts/e2e/`, `.github/workflows/` | nightly feature smoke; weekly `feature-eval.yml` |
+| `tester.md` | trust rules: visible pre-approved tests, deterministic versus capability evidence, interval |
+| `docs/C21_change_result.md` | measured report |
 
-**Measurement gates (C21):** the gates above, plus the test matrix fully green
-and `make commit-check` clean before batch 1 starts.
+**Out of scope (own measured change):** dependency installs, arbitrary shell,
+multi-repo work, force-push, protected branches, remote/SSH workspaces, and
+hardened hostile-repo isolation beyond Docker (rootless Podman/gVisor/
+Firecracker).
 
-**Out of scope:** multi-file refactors, dependency installation, test execution,
-commits, pushes, and remote/SSH workspaces. Those need their own measured
-change and a stronger permission model.
+**Decisions (recorded 2026-12-07).** Same model for every step. Git policy is
+config-driven: human-approved by default, automatic allowed for a feature
+branch. `ask` is the shipped default; the request or the one-time confirmation
+grants write access. C21 includes the restricted test runner and the optional
+Docker sandbox; a failing suite or an isolation failure makes the run a failure.
 
-**Scope decision (recorded).** C21 stays diff-review-only: it proves an edit was
-proposed, reviewed, applied inside the project root and recoverable from a
-snapshot. It does **not** run the project's tests, so it does not prove the
-feature is semantically correct; that needs sandboxed test execution as a
-separate change with its own command allowlist, timeout, no-network and output
-caps. The E2E feature step therefore becomes "agent proposes the edit, a human
-accepts the diff, then the existing test suite is run by the developer or CI" —
-not an agent-verified feature.
+#### C21: live evidence, open items and decisions (2026-12-09)
 
-**Decision requested before implementation:** approve C21 as a separate change
-after C20, or keep the agent read-only and move directly to Phase 7.
-Recommendation: run C20 first; it fixes the reliability gap the E2E probes
-exposed. Then decide on C21, which turns the feature step from ingestion into a
-real edit without weakening the read-only default.
+**Measured (single task, `qwen2.5:3b`, 8 GB host).** Full pipeline 10/10,
+median 19 s (17-21 s). Implementation-only 10/10, median 14.5 s, plus two runs
+at 496 s and 696 s. Wilson 95% lower bound for 20/20 is 0.84. Before the three
+fixes below the same tests were 0/5.
+
+**Root causes fixed, each with evidence.**
+
+1. Prompt ended with raw file content, so the model continued the file instead
+   of replacing it (39-byte fragment, no `package` clause). A closing contract
+   naming the file's first line fixed it: 0/2 without, 4/4 with.
+   `renderCompletionContract` in `internal/agent/model.go`.
+2. The model cannot set `create` reliably (11 refusals over an existing file,
+   then 8 over a missing one). The harness derives `create` and the hash from
+   the filesystem (`prepareAction`); the stale-hash check is unchanged.
+3. The model plans the repository's own test path even when it is in the
+   listing, and an explicit correction moves the wrong field. The harness keeps
+   the model's test content and moves only the path
+   (`adjustConflictingTestPaths`), recording the adjustment as a visible risk.
+
+**Open items.** Each needs a fix and a test before C21 is called delivered.
+
+| ID | Item | Why it matters | Acceptance |
+|----|------|----------------|------------|
+| O1 | A renamed model test can declare the same `func TestX` as an existing test in that package | Package will not compile; run goes red (fails safe) but the error is opaque | Detect at plan time, report a clear error, add a test |
+| O2 | Editing an existing file the model never read is refused, but only covered indirectly | A future "fix" could silently remove read-before-edit protection | Explicit test asserting the refusal and that the file is unchanged |
+| O3 | Host stall: one generation at 0.10 tok/s (68 tokens in 683 s) | Two of 20 runs took 8-12 min and passed only because the timeout retried; a 10-minute budget is one stall from failing | Do not retry after a timeout; add a generation-rate watchdog with an actionable error; record stall count per batch |
+| O4 | Docker sandbox never exercised | Isolation claim is unverified | Run the container suite on a host with a daemon |
+| O5 | MCP write tools not gated | Write surface can bypass `agent.edits` | Register write tools only under `allow` or `--allow-edits`; tests |
+| O6 | Extension feature UI not built | The user cannot test the feature flow in VS Code | NDJSON protocol, approval handshake, plan/diff/report webview, trust settings, tests |
+| O7 | CI feature smoke and weekly eval not built | No daily signal on real model work | Nightly two-run smoke (observational until the pilot clears), weekly eval |
+| O8 | Refusals consume the step budget | A refusal loop (observed 11x) exhausts the budget without progress | Decide: do not count refusals, or cap consecutive refusals |
+| O9 | Model selection and credentials must be fully config-driven | Local/online switch, model name, base URL and key must be set per user without editing code | See "Model configuration" below |
+| O10 | Measurement protocol | A single batch is not a delivery claim | Two 30-run batches, see "Batch size" below |
+
+**Model configuration (O9) — planned, not implemented.**
+
+- Provider, model name and base URL already come from config
+  (`llm.provider`, `llm.chat_model`, `llm.agent_model`, `llm.base_url`,
+  `llm.ollama_url`) and the feature pipeline uses the same
+  `CreateChatClient` path as Q&A.
+- Missing: the agent model is selected by copying `agent_model` into
+  `chat_model` in the CLI. Make `agent_model` a first-class selection.
+- Missing: secrets. `llm.api_key` in `config.yaml` is plaintext. Required
+  behaviour: read the key from the OS keychain or an env var
+  (`TEAMMATE_API_KEY`), never store it in the repo, never print it, and fail
+  with an actionable message when a hosted provider has no key. A plaintext
+  `api_key` in config should warn and be ignored.
+- Acceptance: switch local Ollama to a hosted OpenAI-compatible provider by
+  config only; key from keychain or env; no key material in logs, reports,
+  NDJSON events or diffs.
+
+**Batch size (O10).** 30 runs per batch is the minimum that rules out a 10%
+failure rate at 95% confidence (0.9^30 = 0.04); 10 runs only rules out 26%
+(0.9^10 = 0.35). The report uses two 30-run batches (one per arm when comparing
+with the previous commit) and the gate is at least 26/30 (Wilson lower bound
+0.70). 60 all-pass runs (0.95^60 = 0.046) is the auto-push release gate, not a
+weekly job. Stalls are counted and reported separately from passes.
+
+**Concerns recorded.**
+
+- A 20/20 result on one requirement is reliability on one task, not breadth.
+- The heavy tail is an environment defect; measuring 60 runs on a host that
+  stalls will produce a batch that is hard to interpret. Fix O3 before the
+  formal batches, or report the stall count alongside the pass rate.
+- Red suites block delivery, so an ambiguous harness error still fails safe;
+  it is a usability problem, not a safety hole.
 
 ---
 
@@ -2744,9 +2933,9 @@ github.com/yozhni/teammate/
 ### Phase 6 (Weeks 12-13) - VS Code Extension
 - [ ] VS Code extension published
 - [ ] Cross-platform (macOS, Linux, Windows)
-- [ ] Agent reliability C20 (references + exact definitions; plan awaiting approval)
+- [x] Agent reliability C20 (references + exact definitions; delivered in `7cd77ba`)
 - [ ] JS/TS reference coverage C22 (class methods + member calls; after C20)
-- [ ] Agent-authored edits (C21, separate measured change; after C20)
+- [ ] Agent feature delivery (C21: plan, tests, edits, test loop, commit/push; after C20) — deterministic core and CLI implemented 2026-12-08; live eval and UI pending
 
 ### Phase 7 (Week 14) - Multi-Project + Release
 - [ ] Support 5+ projects simultaneously
@@ -2797,7 +2986,7 @@ github.com/yozhni/teammate/
 12d. **Agent reliability (C1–C17):** ✅ delivered through `3596c9f` — see [Agent Hardening Track](#agent-hardening-track-c1c17)
 13. **Agent track close-out:** ✅ re-measured `3596c9f` twice (56/60) plus a q4-only 30-run batch (18/30; 21/36 cumulative). C14 was tried and **rejected** (the agent's `"Command"` query never triggers the boost). Agent track closed at 56/60.
 14. **Now — Week 12:** ✅ VS Code Extension core, diagnostics, one-command install and real-repository E2E delivered; C19 (agent session history) measured, merged (`be34ae6`) and pushed; E2E is nightly-only and always cold, with cache reuse tested separately (`d55bd5c`).
-15. **Week 13 (next):** C20 reference/exactness fix (expanded after graph inspection: `NodeReference`, full-index graph rebuild, shared reference query, honest definitions), then VS Code webview/polish; C22 JS/TS reference coverage and C21 agent-authored edits follow C20 (proposals in [Phase 6](#phase-6-vs-code-extension-weeks-12-13)). C20 plan is in the Week 13 section above; no separate plan doc.
+15. **Week 13 (current):** C20 delivered in `7cd77ba`. The blocking E2E gates remain C23 (Python negative definitions) and C22 (JS/TS reference coverage). C21 implementation started 2026-12-08: deterministic guards, runner, worktree/git policy, pipeline, single-model adapter and CLI are in place; MCP write surface, extension UI, CI feature smoke and live measurement are pending. The C21 plan is in the Week 13 section above; no separate plan doc.
 16. **Week 14:** Multi-Project Ecosystem + Release (incl. multi-repository workspace — Phase 7.1)
 17. **Week 15:** Phase 8 MCP Server Polish (error handling, auth layer)
 18. **Week 16:** Phase 9 Test Coverage (`docs` 40.8% → 60%+, `graph` 54.4% → 70%+)

@@ -1,0 +1,705 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/yozhni/teammate/internal/config"
+)
+
+// Feature-delivery errors are compared with errors.Is. A red suite is an
+// expected outcome, but it is still a failed delivery.
+var (
+	// ErrFeatureRed means the final measured test run failed.
+	ErrFeatureRed = errors.New("feature tests are red")
+	// ErrBaselineGreen means the visible acceptance tests already pass on the
+	// base, so they do not demonstrate the feature.
+	ErrBaselineGreen = errors.New("acceptance tests pass on the base")
+	// ErrTestPathExists means a drafted test would overwrite an existing file.
+	// The existing suite is the hard oracle and must not be replaced.
+	ErrTestPathExists = errors.New("visible test path already exists")
+	// ErrInvalidAction means the model returned an unknown action.
+	ErrInvalidAction = errors.New("invalid feature action")
+	// ErrDuplicateTestSymbol means a drafted test redeclares a top-level
+	// identifier that already exists in the same package, so the package would
+	// not compile. The run fails safe either way; this makes the reason clear.
+	ErrDuplicateTestSymbol = errors.New("drafted test redeclares an existing symbol")
+)
+
+// Feature event types emitted to the CLI and extension.
+const (
+	// EventWorktree reports the created branch and worktree.
+	EventWorktree = "worktree"
+	// EventPlan reports the visible plan.
+	EventPlan = "plan"
+	// EventBaseline reports the red test run on the base.
+	EventBaseline = "baseline"
+	// EventEdit reports one applied file write.
+	EventEdit = "edit"
+	// EventRefused reports a recoverable model action the harness refused.
+	EventRefused = "refused"
+	// EventTest reports one measured test run.
+	EventTest = "test"
+	// EventCommit reports a commit.
+	EventCommit = "commit"
+	// EventPush reports a push or a push failure.
+	EventPush = "push"
+)
+
+// FeatureEvent is one observed step, used for NDJSON and the extension UI.
+type FeatureEvent struct {
+	Type string `json:"type"`
+	Time string `json:"time"`
+	Data any    `json:"data,omitempty"`
+}
+
+// emitFeatureEvent sends one event when an observer is attached.
+func emitFeatureEvent(opts FeatureOptions, eventType string, data any) {
+	if opts.Observer == nil {
+		return
+	}
+	opts.Observer(FeatureEvent{Type: eventType, Time: time.Now().UTC().Format(time.RFC3339Nano), Data: data})
+}
+
+// FeatureOptions configures one end-to-end feature run.
+type FeatureOptions struct {
+	// RepoRoot is the user's project root.
+	RepoRoot string
+	// Requirement is the request verbatim.
+	Requirement string
+	// Slug names the feature branch.
+	Slug string
+	// BaseDir holds the worktree; empty uses a temporary directory.
+	BaseDir string
+	// Config is the validated agent configuration.
+	Config config.AgentConfig
+	// Model is the single model used for planning and implementation.
+	Model FeatureModel
+	// Approver reviews the visible plan in manual mode.
+	Approver PlanApprover
+	// AllowEdits is the explicit write consent (--allow-edits or --yes).
+	AllowEdits bool
+	// Observer receives progress events; nil disables them.
+	Observer func(FeatureEvent)
+}
+
+// RunFeature carries one requirement through plan, visible tests, worktree
+// edits, the test loop, report and delivery. The returned report is populated
+// even when the run fails.
+//
+//nolint:gocognit,gocyclo,funlen // the pipeline stages are sequential and each is delegated.
+func RunFeature(ctx context.Context, opts FeatureOptions) (*FeatureReport, error) {
+	cfg := opts.Config
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(opts.Requirement) == "" {
+		return nil, fmt.Errorf("%w: requirement is empty", ErrInvalidPlan)
+	}
+	if opts.Model == nil {
+		return nil, fmt.Errorf("feature model is nil")
+	}
+	if err := checkFeaturePermission(cfg, opts.AllowEdits); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(cfg.TestCommand) == "" {
+		return &FeatureReport{
+			Requirement: opts.Requirement,
+			Status:      StatusUnverified,
+		}, ErrTestNotConfigured
+	}
+
+	start := time.Now()
+	report := &FeatureReport{Requirement: opts.Requirement}
+	worktree, err := CreateWorktree(WorktreeOptions{
+		RepoRoot:     opts.RepoRoot,
+		BaseDir:      opts.BaseDir,
+		Slug:         opts.Slug,
+		Dependencies: DetectDependencies(opts.RepoRoot),
+	})
+	if err != nil {
+		report.Status = StatusFailed
+		report.Duration = time.Since(start)
+		return report, err
+	}
+	report.Branch = worktree.Branch
+	report.Worktree = worktree.Path
+	emitFeatureEvent(opts, EventWorktree, map[string]string{"branch": worktree.Branch, "path": worktree.Path})
+
+	baseTests, err := SnapshotTestHashes(worktree.Path)
+	if err != nil {
+		report.Status = StatusFailed
+		report.Duration = time.Since(start)
+		return report, err
+	}
+
+	plan, err := draftPlan(ctx, opts, worktree.Path)
+	if err != nil {
+		report.Status = StatusFailed
+		report.Duration = time.Since(start)
+		return report, err
+	}
+	report.Plan = &plan
+	report.Risks = append([]string(nil), plan.Risks...)
+	emitFeatureEvent(opts, EventPlan, plan)
+
+	gate := PlanGate{Mode: cfg.EffectivePlan(), Approver: opts.Approver}
+	if err := gate.Review(ctx, plan); err != nil {
+		report.Status = StatusRejected
+		report.Duration = time.Since(start)
+		if removeErr := worktree.Remove(); removeErr != nil {
+			return report, errors.Join(err, removeErr)
+		}
+		return report, err
+	}
+
+	applier, _, err := newFeatureApplier(worktree.Path)
+	if err != nil {
+		report.Status = StatusFailed
+		report.Duration = time.Since(start)
+		return report, err
+	}
+
+	changed, err := writePlanTests(applier, plan)
+	if err != nil {
+		report.Status = StatusFailed
+		report.Duration = time.Since(start)
+		return report, err
+	}
+	applyChanges(report, changed)
+	report.Tests = testPaths(plan)
+
+	budgetCtx, cancel := context.WithTimeout(ctx, plan.Budget())
+	defer cancel()
+
+	runner, err := NewTestRunner(TestRunnerConfig{
+		Root:         worktree.Path,
+		Command:      cfg.TestCommand,
+		Timeout:      timeoutOrDefault(cfg),
+		Sandbox:      cfg.EffectiveSandbox(),
+		SandboxImage: cfg.SandboxImage,
+	})
+	if err != nil {
+		report.Status = StatusFailed
+		report.Duration = time.Since(start)
+		return report, err
+	}
+
+	baseline, err := runner.Run(budgetCtx)
+	if err != nil {
+		report.Status = StatusFailed
+		report.Duration = time.Since(start)
+		return report, err
+	}
+	recordTest(report, baseline)
+	emitFeatureEvent(opts, EventBaseline, baseline)
+	if baseline.Passed() {
+		report.Status = StatusFailed
+		report.Duration = time.Since(start)
+		if removeErr := worktree.Remove(); removeErr != nil {
+			return report, errors.Join(ErrBaselineGreen, removeErr)
+		}
+		return report, ErrBaselineGreen
+	}
+
+	claim, err := implement(budgetCtx, opts, plan, applier, runner, report)
+	report.ModelClaim = claim
+	if err != nil {
+		if report.Status == "" {
+			report.Status = StatusFailed
+		}
+		report.Duration = time.Since(start)
+		return report, err
+	}
+
+	final, err := runner.Run(budgetCtx)
+	if err != nil {
+		report.Status = StatusFailed
+		report.Duration = time.Since(start)
+		return report, err
+	}
+	recordTest(report, final)
+	emitFeatureEvent(opts, EventTest, final)
+
+	ops, err := NewGitOps(worktree.Path, cfg.Git.Remote)
+	if err != nil {
+		report.Status = StatusFailed
+		report.Duration = time.Since(start)
+		return report, err
+	}
+	if stat, statErr := ops.DiffStat(); statErr == nil {
+		report.DiffStat = stat
+	}
+
+	if !final.Passed() {
+		report.Status = StatusRed
+		report.Duration = time.Since(start)
+		return report, ErrFeatureRed
+	}
+	if err := VerifyTestHashes(worktree.Path, baseTests); err != nil {
+		report.Status = StatusFailed
+		report.Duration = time.Since(start)
+		return report, err
+	}
+	report.Status = StatusGreen
+	if err := deliver(ops, cfg, report, opts); err != nil {
+		report.Status = StatusFailed
+		report.Duration = time.Since(start)
+		return report, err
+	}
+	report.Duration = time.Since(start)
+	return report, nil
+}
+
+// checkFeaturePermission applies the tri-state edit policy. A deny config
+// cannot be overridden by a flag.
+func checkFeaturePermission(cfg config.AgentConfig, allowEdits bool) error {
+	switch cfg.EffectiveEdits() {
+	case config.EditsDeny:
+		return fmt.Errorf("%w: agent.edits is deny", ErrEditsDenied)
+	case config.EditsAllow:
+		return nil
+	case config.EditsAsk:
+		if !allowEdits {
+			return fmt.Errorf("%w: pass --allow-edits or --yes", ErrEditsDenied)
+		}
+		return nil
+	default:
+		return fmt.Errorf("unknown edit permission %q", cfg.EffectiveEdits())
+	}
+}
+
+// draftPlan asks the model for the visible tests and plan from a bounded list
+// of project files.
+func draftPlan(ctx context.Context, opts FeatureOptions, worktree string) (FeaturePlan, error) {
+	files, err := listProjectFiles(worktree, 200)
+	if err != nil {
+		return FeaturePlan{}, err
+	}
+	plan, err := opts.Model.Plan(ctx, opts.Requirement, files)
+	if err != nil {
+		return FeaturePlan{}, fmt.Errorf("draft plan: %w", err)
+	}
+	plan.Requirement = opts.Requirement
+	if plan.Summary == "" {
+		return FeaturePlan{}, fmt.Errorf("%w: plan summary is empty", ErrInvalidPlan)
+	}
+	if err := plan.Validate(); err != nil {
+		return FeaturePlan{}, err
+	}
+	if err := adjustConflictingTestPaths(&plan, worktree); err != nil {
+		return FeaturePlan{}, err
+	}
+	if err := validateDraftedTestSymbols(&plan, worktree); err != nil {
+		return FeaturePlan{}, err
+	}
+	return plan, nil
+}
+
+// newFeatureApplier builds the guard and snapshot store for a worktree that
+// has already passed the permission check.
+func newFeatureApplier(worktree string) (*EditApplier, *SnapshotStore, error) {
+	guard, err := NewEditGuard(worktree, config.EditsAllow, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	snapshots, err := NewSnapshotStore(worktree)
+	if err != nil {
+		return nil, nil, err
+	}
+	applier, err := NewEditApplier(guard, snapshots)
+	if err != nil {
+		return nil, nil, err
+	}
+	return applier, snapshots, nil
+}
+
+// writePlanTests writes every visible test file and returns the applied edits.
+// A drafted test may only create a new file: overwriting the project's
+// existing tests would replace the hard oracle the run is graded against.
+func writePlanTests(applier *EditApplier, plan FeaturePlan) ([]EditResult, error) {
+	results := make([]EditResult, 0, len(plan.Tests))
+	for _, spec := range plan.Tests {
+		rel, full, err := applier.guard.Resolve(spec.Path)
+		if err != nil {
+			return results, err
+		}
+		if _, _, existed, err := applier.guard.ReadCurrent(rel, full); err != nil {
+			return results, err
+		} else if existed {
+			return results, fmt.Errorf("%w: %s", ErrTestPathExists, rel)
+		}
+		req := EditRequest{Path: rel, Content: []byte(spec.Content), Create: true}
+		result, err := applier.Apply(req)
+		if err != nil {
+			return results, fmt.Errorf("write visible test %s: %w", spec.Path, err)
+		}
+		results = append(results, result)
+	}
+	return results, nil
+}
+
+// implement runs the edit/test loop until the model says done, the budget is
+// exhausted or the context ends. A successful return does not mean green: the
+// caller always runs the final test itself.
+//
+//nolint:gocognit // one switch over the three model actions.
+func implement(ctx context.Context, opts FeatureOptions, plan FeaturePlan,
+	applier *EditApplier, runner *TestRunner, report *FeatureReport) (string, error) {
+	state := FeatureState{
+		Requirement: opts.Requirement,
+		Plan:        plan,
+		MaxSteps:    plan.MaxSteps,
+		Files:       testPaths(plan),
+		Hashes:      map[string]string{},
+	}
+	changed := map[string]bool{}
+	for _, test := range plan.Tests {
+		changed[test.Path] = true
+	}
+	for _, file := range report.Files {
+		state.Hashes[file.Path] = file.Hash
+	}
+	preloadPlanFiles(applier.guard, plan.Files, &state)
+
+	for state.Step = 0; state.Step < plan.MaxSteps; state.Step++ {
+		if err := ctx.Err(); err != nil {
+			return "", fmt.Errorf("%w: %w", ErrBudgetExceeded, err)
+		}
+		action, err := opts.Model.Next(ctx, state)
+		if err != nil {
+			return "", fmt.Errorf("model action at step %d: %w", state.Step, err)
+		}
+		switch action.Kind {
+		case ActionDone:
+			return action.Claim, nil
+		case ActionEdit:
+			claim, done, err := applyModelEdit(ctx, opts, plan, applier, runner, report, &state, action, changed)
+			if err != nil {
+				return "", err
+			}
+			if done {
+				return claim, nil
+			}
+		case ActionRead:
+			read, err := readFileForModel(applier.guard, action.Path)
+			if err != nil {
+				if fatal := refuseAction(opts, &state, err); fatal != nil {
+					return "", fatal
+				}
+				continue
+			}
+			state.LastError = ""
+			state.Reads = append(state.Reads, read)
+			state.Hashes[read.Path] = read.Hash
+			state.Files = appendNew(state.Files, read.Path)
+		case ActionTest:
+			if _, err := runMeasuredTest(ctx, opts, runner, report, &state); err != nil {
+				return "", err
+			}
+		default:
+			state.LastError = fmt.Sprintf("%v: %q", ErrInvalidAction, action.Kind)
+			emitFeatureEvent(opts, EventRefused, state.LastError)
+		}
+	}
+	return "", fmt.Errorf("%w: %d steps used without done", ErrBudgetExceeded, plan.MaxSteps)
+}
+
+// applyModelEdit prepares and applies one edit, then measures the suite. It
+// returns done with a claim when the edit turned the suite green.
+func applyModelEdit(ctx context.Context, opts FeatureOptions, plan FeaturePlan,
+	applier *EditApplier, runner *TestRunner, report *FeatureReport,
+	state *FeatureState, action FeatureAction, changed map[string]bool) (string, bool, error) {
+	action, err := prepareAction(applier.guard, action, *state)
+	if err != nil {
+		return "", false, refuseAction(opts, state, err)
+	}
+	result, err := applyAction(applier, action)
+	if err != nil {
+		return "", false, refuseAction(opts, state, err)
+	}
+	state.LastError = ""
+	if previous, ok := state.Hashes[result.Path]; ok && previous == result.Hash {
+		state.LastError = fmt.Sprintf("edit did not change %s; use the last test output to make a different change", result.Path)
+		emitFeatureEvent(opts, EventRefused, state.LastError)
+		return "", false, nil
+	}
+	recordEdit(report, result)
+	emitFeatureEvent(opts, EventEdit, result)
+	changed[result.Path] = true
+	state.Edits = append(state.Edits, result)
+	state.Hashes[result.Path] = result.Hash
+	state.Files = appendNew(state.Files, result.Path)
+	if len(changed) > plan.MaxFiles {
+		return "", false, fmt.Errorf("%w: more than %d files edited", ErrBudgetExceeded, plan.MaxFiles)
+	}
+	test, err := runMeasuredTest(ctx, opts, runner, report, state)
+	if err != nil {
+		return "", false, err
+	}
+	if test.Passed() {
+		return "auto-test green after edit", true, nil
+	}
+	return "", false, nil
+}
+
+// refuseAction reports a recoverable refusal and returns a fatal error
+// unchanged. A refused action is fed back to the model in the next prompt.
+func refuseAction(opts FeatureOptions, state *FeatureState, err error) error {
+	if isFatalActionError(err) {
+		return err
+	}
+	state.LastError = err.Error()
+	emitFeatureEvent(opts, EventRefused, state.LastError)
+	return nil
+}
+
+// runMeasuredTest runs the configured command and records the measured
+// result. The harness calls it after every applied edit, so a weak model does
+// not have to choose a separate test action.
+func runMeasuredTest(ctx context.Context, opts FeatureOptions, runner *TestRunner,
+	report *FeatureReport, state *FeatureState) (TestResult, error) {
+	test, err := runner.Run(ctx)
+	if err != nil {
+		return TestResult{}, err
+	}
+	report.TestCommand = test.Command
+	recordTest(report, test)
+	emitFeatureEvent(opts, EventTest, test)
+	state.LastTest = &test
+	state.LastError = ""
+	return test, nil
+}
+
+// isFatalActionError separates safety violations from recoverable model
+// mistakes. A path outside the worktree, a protected path or a denied write
+// ends the run; a missing read, a stale hash or a wrong create flag is fed
+// back so the model can correct it within the step budget.
+func isFatalActionError(err error) bool {
+	return errors.Is(err, ErrOutsideProject) ||
+		errors.Is(err, ErrProtectedPath) ||
+		errors.Is(err, ErrEditsDenied)
+}
+
+// preloadPlanFiles puts the plan's existing files and hashes in the first
+// prompt. A model that cannot reliably issue a separate read can still edit
+// the file with the correct hash; missing files are left for create=true.
+func preloadPlanFiles(guard *EditGuard, files []string, state *FeatureState) {
+	for _, path := range files {
+		read, err := readFileForModel(guard, path)
+		if err != nil {
+			continue
+		}
+		state.Reads = append(state.Reads, read)
+		state.Hashes[read.Path] = read.Hash
+		state.Files = appendNew(state.Files, read.Path)
+	}
+}
+
+// maxReadBytes caps one file returned to the model.
+const maxReadBytes = 32 * 1024
+
+// readFileForModel reads a file through the same guard as a write.
+func readFileForModel(guard *EditGuard, path string) (FileRead, error) {
+	rel, full, err := guard.Resolve(path)
+	if err != nil {
+		return FileRead{}, err
+	}
+	content, _, existed, err := guard.ReadCurrent(rel, full)
+	if err != nil {
+		return FileRead{}, err
+	}
+	if !existed {
+		return FileRead{}, fmt.Errorf("%s does not exist", rel)
+	}
+	read := FileRead{Path: rel, Hash: HashContent(content)}
+	if len(content) > maxReadBytes {
+		content = content[:maxReadBytes]
+		read.Truncated = true
+	}
+	read.Content = string(content)
+	return read, nil
+}
+
+// prepareAction supplies the fields the harness can derive itself: whether the
+// path already exists, and the hash the model was shown. A weak model cannot
+// reliably copy a 64-character hash or set a boolean consistently. Measured on
+// qwen2.5:3b: 11 steps repeating "create over an existing file", then 8 steps
+// repeating "edit without create on a missing file". Both flags are facts about
+// the filesystem, so the harness decides them. Safety is unchanged: the stale
+// hash must still match at apply time, and the guard still rejects unsafe paths.
+func prepareAction(guard *EditGuard, action FeatureAction, state FeatureState) (FeatureAction, error) {
+	if action.Edit != nil {
+		edit := *action.Edit
+		taken, err := pathTaken(guard, edit.Path)
+		if err != nil {
+			return action, err
+		}
+		edit.Create = !taken
+		if taken {
+			if hash, ok := state.Hashes[stateKey(edit.Path)]; ok && edit.ExpectedHash == "" {
+				edit.ExpectedHash = hash
+			}
+		}
+		action.Edit = &edit
+	}
+	if action.Patch != nil {
+		patch := *action.Patch
+		if hash, ok := state.Hashes[stateKey(patch.Path)]; ok && patch.ExpectedHash == "" {
+			patch.ExpectedHash = hash
+		}
+		action.Patch = &patch
+	}
+	return action, nil
+}
+
+// stateKey normalises a model path to the key used in FeatureState.Hashes.
+func stateKey(path string) string {
+	cleaned := filepath.Clean(path)
+	return filepath.ToSlash(strings.TrimPrefix(cleaned, "./"))
+}
+
+// applyAction applies either a whole-file edit or a unified patch.
+func applyAction(applier *EditApplier, action FeatureAction) (EditResult, error) {
+	switch {
+	case action.Edit != nil:
+		return applier.Apply(*action.Edit)
+	case action.Patch != nil:
+		return applier.ApplyPatch(*action.Patch)
+	default:
+		return EditResult{}, fmt.Errorf("%w: edit action has no request", ErrInvalidAction)
+	}
+}
+
+// deliver commits and pushes according to the configured policy. The staged
+// paths come from the report, so every applied test and implementation edit is
+// included and nothing else is.
+func deliver(ops *GitOps, cfg config.AgentConfig, report *FeatureReport, opts FeatureOptions) error {
+	paths := make([]string, 0, len(report.Files))
+	for _, file := range report.Files {
+		paths = append(paths, file.Path)
+	}
+	if cfg.Git.Commit == config.GitOnGreen {
+		commit, err := ops.Commit(buildCommitMessage(report), paths, true)
+		if err != nil {
+			return fmt.Errorf("commit: %w", err)
+		}
+		report.Commit = &commit
+		emitFeatureEvent(opts, EventCommit, commit)
+	}
+
+	if cfg.Git.Push != config.GitAuto {
+		return nil
+	}
+	push, err := ops.Push(report.Branch)
+	if err != nil {
+		report.PushError = err.Error()
+		emitFeatureEvent(opts, EventPush, map[string]string{"error": report.PushError})
+		return nil
+	}
+	report.Push = &push
+	emitFeatureEvent(opts, EventPush, push)
+	return nil
+}
+
+// buildCommitMessage derives the commit text from measurements.
+func buildCommitMessage(report *FeatureReport) string {
+	title := strings.TrimSpace(report.Requirement)
+	const maxTitle = 72
+	if len(title) > maxTitle {
+		title = strings.TrimSpace(title[:maxTitle])
+	}
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "feat: %s\n\n", title)
+	if report.Plan != nil && strings.TrimSpace(report.Plan.Summary) != "" {
+		fmt.Fprintf(&sb, "Plan: %s\n", strings.TrimSpace(report.Plan.Summary))
+	}
+	fmt.Fprintf(&sb, "Tests: %s (exit %d)\n", strings.Join(report.TestCommand, " "), report.TestExit)
+	for _, file := range report.Files {
+		fmt.Fprintf(&sb, "Changed: %s\n", file.Path)
+	}
+	return sb.String()
+}
+
+// recordTest copies a measured test result into the report.
+func recordTest(report *FeatureReport, test TestResult) {
+	report.TestCommand = test.Command
+	report.TestExit = test.ExitCode
+	report.TestOutput = test.Output
+	report.Truncated = test.Truncated
+	report.TimedOut = test.TimedOut
+}
+
+// recordEdit appends one applied edit to the report.
+func recordEdit(report *FeatureReport, result EditResult) {
+	applyChanges(report, []EditResult{result})
+}
+
+// applyChanges appends applied edits without duplicating a path.
+func applyChanges(report *FeatureReport, results []EditResult) {
+	seen := map[string]bool{}
+	for _, file := range report.Files {
+		seen[file.Path] = true
+	}
+	for _, result := range results {
+		if seen[result.Path] {
+			continue
+		}
+		seen[result.Path] = true
+		report.Files = append(report.Files, FileChange(result))
+	}
+}
+
+// appendNew appends value when absent.
+func appendNew(list []string, value string) []string {
+	for _, existing := range list {
+		if existing == value {
+			return list
+		}
+	}
+	return append(list, value)
+}
+
+// testPaths returns the visible test paths.
+func testPaths(plan FeaturePlan) []string {
+	paths := make([]string, 0, len(plan.Tests))
+	for _, test := range plan.Tests {
+		paths = append(paths, test.Path)
+	}
+	return paths
+}
+
+// timeoutOrDefault parses the configured test timeout, already validated.
+func timeoutOrDefault(cfg config.AgentConfig) time.Duration {
+	timeout, err := cfg.TestTimeoutDuration()
+	if err != nil {
+		return 5 * time.Minute
+	}
+	return timeout
+}
+
+// listProjectFiles lists up to limit tracked files, so plan drafting sees the
+// project layout without walking dependency directories.
+func listProjectFiles(root string, limit int) ([]string, error) {
+	cmd := newGitCommand("-C", root, "ls-files")
+	output, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("list project files: %w", err)
+	}
+	var files []string
+	for _, line := range strings.Split(string(output), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		files = append(files, line)
+		if len(files) >= limit {
+			break
+		}
+	}
+	return files, nil
+}

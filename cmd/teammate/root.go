@@ -34,6 +34,8 @@ func createRootCmd() *cobra.Command {
 		createMCPConfigCmd(),
 		createQueryCmd(),
 		createCheckCmd(),
+		createFeatureCmd(),
+		createEditsCmd(),
 	)
 
 	return cmd

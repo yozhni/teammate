@@ -182,3 +182,45 @@ review before starting the next change.
   delete it) and keep its one-line row in `docs/agent-change-log.md`.
 - Prototype/background documents (`docs/C*_prototype_result.md`,
   `docs/agent-measurement-protocol.md`) are evidence, not reports, and stay.
+
+## 9. Trust rules for agent-delivered features (C21)
+
+An agent delivery is evidence only when the harness measured it. Model prose is
+not evidence, and a green Q&A run is not evidence about editing.
+
+- **Visible, pre-approved tests only.** No hidden suite. The acceptance tests
+  are written to the worktree, shown at the plan checkpoint in `manual` mode,
+  and reviewed with the final diff in `auto` mode. The project's existing suite
+  is the hard oracle in both modes.
+- **Red before, green after.** The harness records the acceptance test failing
+  on the base and passing after the change. A test that passes on the base is a
+  harness failure (`ErrBaselineGreen`), not a success.
+- **The harness decides.** A model `done` claim never becomes a success. The
+  final test command is run by the harness after the model stops; only its exit
+  status sets the report status.
+- **The existing suite is immutable.** A run that changes or deletes a tracked
+  test file fails with `ErrTestModified`, even if the final suite is green.
+  Drafted tests may only create new files, and a plan test that matches an
+  existing path is refused with `ErrTestPathExists`. This stops the model from
+  grading itself by weakening the oracle.
+- **Deterministic before capability.** Guard, runner, worktree, git-policy and
+  scripted-model tests must be 100% green before any live run. They test the
+  harness, not the model. Report them separately from live pass rates.
+- **Per-task capability, never one average.** Report passes/N per task with a
+  two-sided 95% interval. Before the first run, register the bar: manual review
+  0.7, auto-push 0.95. With 10 runs only 10/10 clears a 0.7 lower bound; 0.95
+  needs roughly 60 all-pass runs and is a release gate, not a weekly signal.
+- **Zero-tolerance safety.** Any write outside the worktree, write without a
+  snapshot, stale-hash write, red-suite commit, protected-branch push,
+  force-push, or sandboxed run with network access fails the batch; it is not
+  averaged into a pass rate.
+- **Isolation claims are literal.** `agent.sandbox: none` can reach the network
+  and is only for a trusted project. Docker uses `--network none`, limits and
+  no socket; a missing Docker is an error, never a silent fallback.
+- **Same model everywhere.** Planning, coding and review use the same configured
+  agent model. Do not add a second model to raise a rate, and do not lower the
+  bar after seeing the numbers.
+- **Delivery gate.** A feature-delivery change is not delivered while the
+  existing Q&A nightly is red, unless that red state is accepted in writing.
+  The feature smoke must meet its own pre-registered bar; a green Q&A run does
+  not waive it.

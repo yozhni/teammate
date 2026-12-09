@@ -244,3 +244,55 @@ latency:
   # Maximum time for a single search query (embed + hybrid search).
   # Default: "2s"
   search: "2s"
+
+agent:
+  # Write permission for feature requests:
+  #   "ask"   — require --allow-edits/--yes, or one extension confirmation
+  #   "allow" — proceed without a prompt
+  #   "deny"  — administrator kill-switch; flags cannot override it
+  # Default: "ask"
+  edits: "ask"
+
+  # One allowlisted command used to verify an edit, e.g. "go test ./...".
+  # Empty disables verification; such an edit is reported as unverified and
+  # cannot be committed by the on_green policy.
+  test_command: ""
+
+  # Timeout for one test run.
+  # Default: "5m"
+  test_timeout: "5m"
+
+  # Timeout for one planning or coding model call. Feature prompts return a
+  # whole file, so this is longer than the Q&A chat timeout.
+  # Default: "3m"
+  model_timeout: "3m"
+
+  # Where the test command runs:
+  #   "none"   — the user's environment; it can reach the network
+  #   "docker" — a restricted container with --network none
+  # Default: "none"
+  sandbox: "none"
+
+  # Image used when sandbox is "docker"; required in that mode.
+  sandbox_image: ""
+
+  # Plan approval:
+  #   "manual" — approve visible tests and plan before code
+  #   "auto"   — record them and proceed; review the final diff
+  # Default: "manual"
+  plan: "manual"
+
+  git:
+    # "on_green", "manual" or "off".
+    # Default: "manual"
+    commit: "manual"
+    # "auto", "manual" or "off". Auto is branch-only, never main/master.
+    # Default: "manual"
+    push: "manual"
+    # Default: "origin"
+    remote: "origin"
+
+  # Per-run budgets.
+  max_files: 20
+  max_steps: 40
+  budget_minutes: 30

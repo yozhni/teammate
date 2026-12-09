@@ -25,6 +25,6 @@ golangci-lint run
 
 # 4. Tests (fast unit mode — no model pulls, no repo clones)
 echo "→ go test (fast unit)..."
-go test -count=1 ./internal/... ./tests/unit/
+go test -count=1 ./internal/... ./cmd/... ./tests/unit/
 
 echo "All checks passed."
