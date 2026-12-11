@@ -2208,6 +2208,12 @@ Fix:
 - Turn the probe into a permanent test expecting the refusal and an unchanged
   test file.
 
+Status: **fixed 2026-12-11.** `TestRunFeature_RefusesWeakeningDraftedTest` was
+red before the change (`refusals = []`, run delivered green with the weakened
+test) and is green after: one refusal naming the visible acceptance test, the
+drafted file byte-identical, the run green on the real test. The snapshot now
+runs after `writePlanTests`, so the net covers drafted tests too.
+
 **2 — critical — pathspec injection stages the whole worktree**
 
 Review text:

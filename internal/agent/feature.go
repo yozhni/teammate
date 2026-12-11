@@ -148,13 +148,6 @@ func RunFeature(ctx context.Context, opts FeatureOptions) (*FeatureReport, error
 	report.Worktree = worktree.Path
 	emitFeatureEvent(opts, EventWorktree, map[string]string{"branch": worktree.Branch, "path": worktree.Path})
 
-	baseTests, err := SnapshotTestHashes(worktree.Path)
-	if err != nil {
-		report.Status = StatusFailed
-		report.Duration = time.Since(start)
-		return report, err
-	}
-
 	plan, err := draftPlan(ctx, opts, worktree.Path)
 	if err != nil {
 		report.Status = StatusFailed
@@ -190,6 +183,15 @@ func RunFeature(ctx context.Context, opts FeatureOptions) (*FeatureReport, error
 	}
 	applyChanges(report, changed)
 	report.Tests = testPaths(plan)
+
+	// Snapshot after the drafted tests exist: they are part of the oracle the
+	// run is graded against, not scratch files the model may rewrite.
+	baseTests, err := SnapshotTestHashes(worktree.Path)
+	if err != nil {
+		report.Status = StatusFailed
+		report.Duration = time.Since(start)
+		return report, err
+	}
 
 	budgetCtx, cancel := context.WithTimeout(ctx, plan.Budget())
 	defer cancel()
@@ -524,6 +526,13 @@ func applyModelEdit(ctx context.Context, opts FeatureOptions, plan FeaturePlan,
 	applier *EditApplier, runner *TestRunner, report *FeatureReport,
 	state *FeatureState, action FeatureAction, changed map[string]bool,
 	refusals *refusalTracker) (stepResult, error) {
+	// The visible tests are the oracle: the model may not rewrite the
+	// acceptance test it is graded against. Refuse before the write, so the
+	// file on disk is untouched and the refusal is fed back to the model.
+	if path := editedPath(action); path != "" && isPlanTestPath(plan, path) {
+		return stepResult{}, recordRefusal(opts, state, refusals,
+			fmt.Sprintf("%v: %s is a visible acceptance test and cannot be edited", ErrTestModified, path))
+	}
 	action, err := prepareAction(applier.guard, action, *state)
 	if err != nil {
 		return stepResult{}, refuseAction(opts, state, refusals, err)
@@ -684,6 +693,31 @@ func prepareAction(guard *EditGuard, action FeatureAction, state FeatureState) (
 func stateKey(path string) string {
 	cleaned := filepath.Clean(path)
 	return filepath.ToSlash(strings.TrimPrefix(cleaned, "./"))
+}
+
+// editedPath returns the path an edit action writes, or "" for actions that
+// write nothing.
+func editedPath(action FeatureAction) string {
+	switch {
+	case action.Edit != nil:
+		return action.Edit.Path
+	case action.Patch != nil:
+		return action.Patch.Path
+	default:
+		return ""
+	}
+}
+
+// isPlanTestPath reports whether path is one of the visible tests written from
+// the plan. Those files are the run's oracle, so the model may not edit them.
+func isPlanTestPath(plan FeaturePlan, path string) bool {
+	cleaned := filepath.ToSlash(filepath.Clean(path))
+	for _, test := range plan.Tests {
+		if filepath.ToSlash(filepath.Clean(test.Path)) == cleaned {
+			return true
+		}
+	}
+	return false
 }
 
 // applyAction applies either a whole-file edit or a unified patch.

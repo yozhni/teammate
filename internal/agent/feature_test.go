@@ -617,6 +617,55 @@ func TestRunFeature_RefusesModifiedOracle(t *testing.T) {
 	}
 }
 
+// TestRunFeature_RefusesWeakeningDraftedTest verifies the model cannot replace
+// the acceptance test the plan gave it. Drafted tests are part of the oracle,
+// so a write to a plan test path is refused and the file stays byte-identical
+// even when the rest of the run is green.
+func TestRunFeature_RefusesWeakeningDraftedTest(t *testing.T) {
+	repo := featureRepo(t)
+	weakened := "package calc\n\nimport \"testing\"\n\nfunc TestSubTrivial(t *testing.T) {}\n"
+	var refusals []string
+	model := &scriptedModel{
+		plan: subPlan(),
+		actions: []FeatureAction{
+			{Kind: ActionEdit, Edit: &EditRequest{
+				Path:         "calc/sub_test.go",
+				Content:      []byte(weakened),
+				ExpectedHash: HashContent([]byte(subTest)),
+			}},
+			editAction(subImpl),
+		},
+	}
+	report, err := runScripted(t, repo, model, featureConfig(), func(o *FeatureOptions) {
+		o.Observer = func(event FeatureEvent) {
+			if event.Type == EventRefused {
+				if message, ok := event.Data.(string); ok {
+					refusals = append(refusals, message)
+				}
+			}
+		}
+	})
+	if err != nil {
+		t.Fatalf("run: %v\n%s", err, report.Summary())
+	}
+	if report.Status != StatusGreen {
+		t.Fatalf("status = %q\n%s", report.Status, report.Summary())
+	}
+	if len(refusals) != 1 || !strings.Contains(refusals[0], "visible acceptance test") {
+		t.Fatalf("refusals = %q, want one refusal naming the visible acceptance test", refusals)
+	}
+	got, readErr := os.ReadFile(filepath.Join(report.Worktree, "calc/sub_test.go"))
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if string(got) != subTest {
+		t.Fatalf("drafted test was modified:\n%s", got)
+	}
+	if report.Commit == nil {
+		t.Fatal("run did not commit after the refusal")
+	}
+}
+
 // TestRunFeature_PreloadsPlanFiles verifies the plan's existing files are put
 // in the first prompt with their hashes, so a model can edit without a
 // separate read. The model in this test never issues a read action.
