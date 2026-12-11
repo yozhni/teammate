@@ -117,7 +117,7 @@ func ensureBranchFree(repoRoot, branch string) error {
 	cmd := newGitCommand("-C", repoRoot, "show-ref", "--verify", "--quiet", "refs/heads/"+branch)
 	err := cmd.Run()
 	if err == nil {
-		return fmt.Errorf("%w: %s", ErrBranchExists, branch)
+		return fmt.Errorf("%w: %s (delete it with: git branch -D %s)", ErrBranchExists, branch, branch)
 	}
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {

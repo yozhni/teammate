@@ -110,7 +110,7 @@ type FeatureOptions struct {
 // even when the run fails.
 //
 //nolint:gocognit,gocyclo,funlen // the pipeline stages are sequential and each is delegated.
-func RunFeature(ctx context.Context, opts FeatureOptions) (*FeatureReport, error) {
+func RunFeature(ctx context.Context, opts FeatureOptions) (report *FeatureReport, err error) {
 	cfg := opts.Config
 	if err := cfg.Validate(); err != nil {
 		return nil, err
@@ -132,8 +132,10 @@ func RunFeature(ctx context.Context, opts FeatureOptions) (*FeatureReport, error
 	}
 
 	start := time.Now()
-	report := &FeatureReport{Requirement: opts.Requirement}
-	worktree, err := CreateWorktree(WorktreeOptions{
+	report = &FeatureReport{Requirement: opts.Requirement}
+	var worktree *Worktree
+	committed := false
+	worktree, err = CreateWorktree(WorktreeOptions{
 		RepoRoot:     opts.RepoRoot,
 		BaseDir:      opts.BaseDir,
 		Slug:         opts.Slug,
@@ -144,6 +146,20 @@ func RunFeature(ctx context.Context, opts FeatureOptions) (*FeatureReport, error
 		report.Duration = time.Since(start)
 		return report, err
 	}
+	// One cleanup policy for every exit: a failed run removes its worktree and
+	// branch so the slug can be retried. Red runs are kept for inspection and
+	// green or committed runs are the delivery artefact.
+	defer func() {
+		if worktree == nil || committed {
+			return
+		}
+		if report.Status == StatusRed || report.Status == StatusGreen {
+			return
+		}
+		if removeErr := worktree.Remove(); removeErr != nil {
+			err = errors.Join(err, removeErr)
+		}
+	}()
 	report.Branch = worktree.Branch
 	report.Worktree = worktree.Path
 	emitFeatureEvent(opts, EventWorktree, map[string]string{"branch": worktree.Branch, "path": worktree.Path})
@@ -162,9 +178,6 @@ func RunFeature(ctx context.Context, opts FeatureOptions) (*FeatureReport, error
 	if err := gate.Review(ctx, plan); err != nil {
 		report.Status = StatusRejected
 		report.Duration = time.Since(start)
-		if removeErr := worktree.Remove(); removeErr != nil {
-			return report, errors.Join(err, removeErr)
-		}
 		return report, err
 	}
 
@@ -220,9 +233,6 @@ func RunFeature(ctx context.Context, opts FeatureOptions) (*FeatureReport, error
 	if baseline.Passed() {
 		report.Status = StatusFailed
 		report.Duration = time.Since(start)
-		if removeErr := worktree.Remove(); removeErr != nil {
-			return report, errors.Join(ErrBaselineGreen, removeErr)
-		}
 		return report, ErrBaselineGreen
 	}
 
@@ -266,10 +276,12 @@ func RunFeature(ctx context.Context, opts FeatureOptions) (*FeatureReport, error
 		return report, err
 	}
 	report.Status = StatusGreen
-	if err := deliver(ops, cfg, report, opts); err != nil {
+	deliverErr := deliver(ops, cfg, report, opts)
+	committed = report.Commit != nil
+	if deliverErr != nil {
 		report.Status = StatusFailed
 		report.Duration = time.Since(start)
-		return report, err
+		return report, deliverErr
 	}
 	report.Duration = time.Since(start)
 	return report, nil
@@ -750,6 +762,12 @@ func deliver(ops *GitOps, cfg config.AgentConfig, report *FeatureReport, opts Fe
 	}
 
 	if cfg.Git.Push != config.GitAuto {
+		return nil
+	}
+	// Never publish a branch that carries no feature commit: with
+	// commit: manual or off the branch is still at the base revision.
+	if report.Commit == nil {
+		report.Risks = append(report.Risks, "push skipped: no commit was created")
 		return nil
 	}
 	push, err := ops.Push(report.Branch)

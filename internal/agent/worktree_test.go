@@ -214,6 +214,9 @@ func TestCreateWorktree_BranchExists(t *testing.T) {
 	if !errors.Is(err, ErrBranchExists) {
 		t.Fatalf("error = %v, want ErrBranchExists", err)
 	}
+	if !strings.Contains(err.Error(), "git branch -D teammate/taken") {
+		t.Fatalf("error does not name the cleanup command: %v", err)
+	}
 }
 
 // TestWorktreeRemove verifies both the worktree and branch are removed.

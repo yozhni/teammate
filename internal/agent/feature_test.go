@@ -250,6 +250,86 @@ func TestRunFeature_StaysRed(t *testing.T) {
 	if count := strings.TrimSpace(git(t, report.Worktree, "rev-list", "--count", "HEAD")); count != "2" {
 		t.Fatalf("commit count = %q, want 2 (fixture only)", count)
 	}
+	if _, statErr := os.Stat(report.Worktree); statErr != nil {
+		t.Fatalf("red worktree was removed: %v", statErr)
+	}
+	if branches := strings.TrimSpace(git(t, repo, "branch", "--list", report.Branch)); branches == "" {
+		t.Fatalf("red branch %s was removed", report.Branch)
+	}
+}
+
+// TestRunFeature_BudgetFailureCleansUp verifies a run that exhausts its step
+// budget leaves no worktree or branch behind, so the same slug can be retried.
+func TestRunFeature_BudgetFailureCleansUp(t *testing.T) {
+	repo := featureRepo(t)
+	plan := subPlan()
+	plan.MaxSteps = 1
+	model := &scriptedModel{plan: plan, actions: []FeatureAction{{Kind: ActionTest}}}
+
+	report, err := runScripted(t, repo, model, featureConfig())
+	if !errors.Is(err, ErrBudgetExceeded) {
+		t.Fatalf("error = %v, want ErrBudgetExceeded", err)
+	}
+	if _, statErr := os.Stat(report.Worktree); !os.IsNotExist(statErr) {
+		t.Fatalf("failed worktree still present: %v", statErr)
+	}
+	if branches := strings.TrimSpace(git(t, repo, "branch", "--list", report.Branch)); branches != "" {
+		t.Fatalf("failed branch %s still exists", report.Branch)
+	}
+}
+
+// TestRunFeature_PushFailureKeepsDelivery verifies a commit that cannot be
+// pushed is kept: the branch is the delivery artefact and the worktree holds
+// the reviewable diff.
+func TestRunFeature_PushFailureKeepsDelivery(t *testing.T) {
+	repo := featureRepo(t)
+	cfg := featureConfig()
+	cfg.Git.Push = config.GitAuto
+	model := &scriptedModel{plan: subPlan(), actions: []FeatureAction{editAction(subImpl)}}
+
+	report, err := runScripted(t, repo, model, cfg)
+	if err != nil {
+		t.Fatalf("run: %v\n%s", err, report.Summary())
+	}
+	if report.Commit == nil {
+		t.Fatal("commit was not recorded")
+	}
+	if report.PushError == "" {
+		t.Fatal("push failure was not recorded")
+	}
+	if report.Status != StatusGreen {
+		t.Fatalf("status = %q, want green", report.Status)
+	}
+	if _, statErr := os.Stat(report.Worktree); statErr != nil {
+		t.Fatalf("committed worktree was removed: %v", statErr)
+	}
+	if branches := strings.TrimSpace(git(t, repo, "branch", "--list", report.Branch)); branches == "" {
+		t.Fatalf("committed branch %s was removed", report.Branch)
+	}
+}
+
+// TestRunFeature_NoPushWithoutCommit verifies push: auto with commit: manual
+// does not publish a branch that contains no feature commit.
+func TestRunFeature_NoPushWithoutCommit(t *testing.T) {
+	repo := featureRepo(t)
+	cfg := featureConfig()
+	cfg.Git.Commit = config.GitManual
+	cfg.Git.Push = config.GitAuto
+	model := &scriptedModel{plan: subPlan(), actions: []FeatureAction{editAction(subImpl)}}
+
+	report, err := runScripted(t, repo, model, cfg)
+	if err != nil {
+		t.Fatalf("run: %v\n%s", err, report.Summary())
+	}
+	if report.Commit != nil {
+		t.Fatal("commit: manual still committed")
+	}
+	if report.Push != nil || report.PushError != "" {
+		t.Fatalf("push attempted without a commit: %+v %q", report.Push, report.PushError)
+	}
+	if !strings.Contains(strings.Join(report.Risks, "\n"), "push skipped") {
+		t.Fatalf("missing push-skip risk:\n%s", report.Summary())
+	}
 }
 
 // TestRunFeature_ManualRejectCleansUp verifies no code is written before

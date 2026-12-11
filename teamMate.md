@@ -2261,6 +2261,13 @@ Fix:
 - Three tests: budget abort removes, red keeps, push failure after commit
   keeps.
 
+Status: **fixed 2026-12-11.** One deferred cleanup policy now covers every
+exit. Red before: `TestRunFeature_BudgetFailureCleansUp` reported `failed
+worktree still present`. Green after: budget abort removes worktree and branch;
+plan rejection and baseline-green go through the same path; `StaysRed` asserts
+the red worktree and branch are kept; a recorded commit is kept after a push
+failure. `ErrBranchExists` now names `git branch -D <branch>`.
+
 **4 — major — plaintext key can reach the model provider**
 
 Review text:
@@ -2432,6 +2439,10 @@ tracking, not separately.
 
 Fix: push only when a commit exists; otherwise add a report risk line. Test:
 `commit: manual` + `push: auto` performs no push.
+
+Status: **fixed 2026-12-11** with item 3. `TestRunFeature_NoPushWithoutCommit`
+was red (push attempted without a commit, `PushError` set) and is green after:
+no push, and the report carries a "push skipped: no commit was created" risk.
 
 *Gate dependency.*
 
