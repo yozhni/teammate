@@ -2165,6 +2165,320 @@ green after. `tester.md` §0a now records the rule this exposed: an internal
 property is proven by a test that forces it; a live batch is only a regression
 check, and a batch that never executes the branch is not evidence.
 
+#### WEEK 12/13 issues to fix
+
+Open items from the C21 review of `main..HEAD` (4 commits, 45 files,
++8616/−136) on branch `c21-live-evidence`, 2026-12-11. Nothing in the diff was
+changed by the review. Numbers 1–10 are the review's numbers; minors, coverage
+gaps and the open item are unnumbered in the review and stay unnumbered here.
+
+Scope: all 10 numbered findings, 6 minors, 5 coverage gaps and 1 open item —
+the complete review, nothing dropped. Each entry has three parts: the review
+text verbatim, my judgment, and the proposed fix.
+
+Review verdict (verbatim):
+
+> Verdict: the safety core is real — git policy, path guards, env sanitisation and the refusal bounds hold up under scrutiny. But there are two critical holes, both in the "model grades itself" contract, plus a leak that breaks retries.
+
+Hole-proven note (verbatim):
+
+> Hole proven. The model rewrote the acceptance test it had just drafted into an empty func TestSubTrivial(t *testing.T) {}, and the run was delivered green (status=green err=<nil>).
+
+**1 — critical — the model can weaken the acceptance oracle**
+
+Review text:
+
+> The model can weaken the acceptance oracle undetected. Proven green above.
+> * internal/agent/feature.go:151 snapshots test hashes before :185 writePlanTests creates the drafted tests, so they are absent from baseTests.
+> * VerifyTestHashes (testintegrity.go:109) iterates only base; applyModelEdit has no test-path guard; protectedDirs covers only .git/.teammate.
+> * Result: model replaces its own acceptance test with an empty one, suite goes green, VerifyTestHashes passes, deliver commits and pushes the hollow test.
+> * This breaks the documented rule in tester.md §9 ("Drafted tests may only create new files… stops the model from grading itself"). No test covers it — TestRunFeature_RefusesModifiedOracle only covers pre-existing tracked tests.
+
+Judgment: accurate and independently reproduced. My probe delivered
+`status=green` after the model reduced its own test to
+`func TestSubTrivial(t *testing.T) {}`. This is the only finding that voids a
+claim the repo makes about itself. The existing test gives false confidence
+because it covers the easy half (pre-existing tests).
+
+Fix:
+- Refuse any write to a path in `plan.Tests` in `applyModelEdit`, before
+  `prepareAction`, with a clear recoverable error.
+- Move `SnapshotTestHashes` after `writePlanTests` so drafted tests are in
+  `baseTests` and `VerifyTestHashes` catches a bypass.
+- Turn the probe into a permanent test expecting the refusal and an unchanged
+  test file.
+
+**2 — critical — pathspec injection stages the whole worktree**
+
+Review text:
+
+> Pathspec injection stages the whole worktree. Proven empirically.
+> * validateAgentPath (tools.go:497) rejects absolute paths and .. but not *, ?, [.
+> * gitops.go:113-131 runs git add -- <rel> then git commit -m … with no path args.
+> * My shell reproduction: with a file literally named *, git add -- '*' staged *, a.txt, b.txt, c.txt — everything. With git add -- ':(literal)*' only the one file staged.
+> * So a model-created file named * commits the entire index; with git.push: auto it goes to the remote. Untested (gitops_test.go:57 checks only ../outside).
+
+Judgment: confirmed on this machine with the same shell probe. The trigger is
+an odd filename, but a model is exactly the actor that produces one, and the
+fix is a string prefix. Critical because `push: auto` turns it into
+exfiltration.
+
+Fix:
+- Stage with `":(literal)" + rel`.
+- Reject `*`, `?`, `[` in `validateAgentPath` with an explicit message.
+- Test: repo containing a file named `*` plus an unrelated untracked file;
+  assert `HEAD` contains only the `*` file.
+
+**3 — major — worktree and branch leak on failure**
+
+Review text:
+
+> Worktree/branch leak on 11 of 13 failure paths — only :172 and :221 call Remove(). Retry of the same slug then fails forever at worktree.go:83 ensureBranchExists→ErrBranchExists, and MkdirTemp dirs accumulate
+
+Judgment: the count is correct; I grepped all 21 exits. One correction: the
+function is `ensureBranchFree`, not `ensureBranchExists`; the conclusion is
+unchanged. Retention on red is intentional (`TestRunFeature_StaysRed` reads
+`report.Worktree`), so blanket removal would break a policy, not just a test.
+
+Fix:
+- Named returns and deferred cleanup: remove only when the run ended
+  `StatusFailed` and no commit was created.
+- Track `committed`; never remove after a successful commit, even if push
+  fails.
+- Name the cleanup command in the `ErrBranchExists` message.
+- Three tests: budget abort removes, red keeps, push failure after commit
+  keeps.
+
+**4 — major — plaintext key can reach the model provider**
+
+Review text:
+
+> Plaintext api_key can reach the model provider — feature.go:810 lists project files with bare git ls-files, preloadPlanFiles→renderReads (model.go:308) pastes content into the prompt; config.yaml is neither excluded nor protected
+
+Judgment: the code path is real; impact is conditional. With local Ollama the
+key never leaves the machine; with a hosted provider it is exfiltration. That
+is exactly the setup `auth status` warns about, so warning and then sending is
+inconsistent.
+
+Fix:
+- Pass the resolved key as a secret list into the model adapter and replace
+  exact occurrences with `[redacted]` in `renderReads`.
+- Exclude `config.yaml`/`config.yml` from `listProjectFiles` as a second layer.
+- Test: fixture containing `sk-test-XYZ`; prompt has `[redacted]` and not the
+  key; config absent from the file list.
+
+**5 — major — keychain key in the process list on darwin**
+
+Review text:
+
+> Key in process listing (darwin) — keys.go:118 passes -w <key> in argv while auth.go:25-26 claims stdin; true only on linux. keychainSetCommand untested
+
+Judgment: verified. I would call it medium, not major: it is the user's own key
+in their own command, visible for milliseconds. The real defect is the comment
+that claims stdin — a false security statement is worse than the limitation.
+
+Fix:
+- Correct the `auth.go` comment and print a darwin-only note that the key is
+  briefly visible in `ps`.
+- Test `keychainSetCommand` for both platforms so the difference is recorded.
+
+**6 — major — `isTestPath` misses common layouts**
+
+Review text:
+
+> isTestPath misses common layouts — __tests__/, e2e/, spec/, testdata/ fixtures are outside oracle protection, so test inputs can be edited freely
+
+Judgment: verified by reading the matcher. Impact is indirect: a fixture is not
+an assertion, but altered test data can make a wrong implementation pass. Much
+higher risk in JS/Python repos than here, and the pipeline claims language
+neutrality.
+
+Fix:
+- Replace the ad-hoc matcher with a table: suffixes (`_test.go`, `test_*.py`,
+  `*_test.py`, `*.test.*`, `*.spec.*`, `*.cy.*`) and directories (`test`,
+  `tests`, `__tests__`, `testdata`, `spec`, `e2e`, `fixtures`).
+- One red-before row per previously missed layout.
+
+**7 — major — oracle verified only at the end**
+
+Review text:
+
+> Oracle verified only once, at the end — mid-run the model is measured against a tampered suite (delivery is still blocked, so containment holds)
+
+Judgment: correct, with one call site confirmed. Severity is medium: wasted
+work and misleading state, not a delivery hole. It matters because item 1
+depends on it — once drafted tests enter `baseTests`, an end-only check leaves
+a long invisible window.
+
+Fix:
+- Call `VerifyTestHashes` after each applied edit; abort on that step.
+- Test asserts the run stops at the tampering step, not after `done`.
+
+**8 — major — text mode blind to stalls and refusals**
+
+Review text:
+
+> Text mode is blind — textObserver (cmd/teammate/feature.go:184-214) has no case for EventModel/EventRefused, so a 683 s stall or a refusal loop is invisible without --json
+
+Judgment: verified. This partly undoes the O3 work: the timing event exists and
+the default user never sees it. Medium — observability, not safety.
+
+Fix:
+- `EventRefused` → one line with the reason.
+- `EventModel` → print only above a 5 s threshold, with stage and wall time.
+- Test the observer output; a fast green run stays quiet.
+
+**9 — major — `plan.Tests` not counted against `MaxFiles`**
+
+Review text:
+
+> len(plan.Tests) never counted against MaxFiles — plan.go:136 bounds only Files; a plan with ≥MaxFiles tests dies on the first edit with a generic ErrBudgetExceeded
+
+Judgment: verified. Narrow trigger (needs as many tests as `MaxFiles`, default
+20) and the budget still holds, so low-medium. The defect is the misleading
+error, not an escape.
+
+Fix:
+- Validate `len(p.Files)+len(p.Tests) <= p.MaxFiles` with a message naming
+  `agent.max_files`.
+- Test: over-limit plan fails at validation.
+
+**10 — major — `model_timeout` half-dead**
+
+Review text:
+
+> agent.model_timeout half-dead — wired only in the feature CLI; query --agent (router.go:105-126) copies ChatModel but never ChatTimeout
+
+Judgment: I confirmed the config and the CLI half myself, not the exact router
+lines. The asymmetry is real: a documented knob silently does nothing on one of
+two consumers. Low-medium.
+
+Fix:
+- Set `ChatTimeout` in `agentChatConfig` from
+  `AgentConfig.ModelTimeoutDuration()`.
+- Test: `model_timeout: 90s` reaches the agent client.
+
+**Minor — unnumbered in the review**
+
+*Size checks.*
+
+Review text:
+
+> Size-check rule violations before os.ReadFile: edits.go:498, edits.go:534, testintegrity.go:111 (rule: max 50MB).
+
+Judgment: each line verified. Low risk (all read harness-written local files),
+but the rule exists so nobody has to decide which reads are trusted.
+
+Fix: add `Stat`/size guards before each read; one oversized-file test per site.
+
+*Restore root.*
+
+Review text:
+
+> edits restore roots at cwd — restoring a worktree snapshot from the main checkout can overwrite/delete same-named user files (cmd/teammate/edits.go:82-87).
+
+Judgment: verified. Low likelihood, destructive outcome — `restoreRecord` calls
+`os.Remove` for files that did not exist. This is the minor I would fix first.
+
+Fix: store the snapshot root in the manifest; refuse a mismatched restore root.
+Test: snapshot from A restored at B → error, B untouched.
+
+*Duplicate test symbol scope.*
+
+Review text:
+
+> ErrDuplicateTestSymbol doc says "top-level identifier"; the scanner matches func only — var/type/const/methods slip through (plan.go:369-398).
+
+Judgment: verified. Methods must stay unflagged (same method name on different
+types is legal), so this is partly scope, partly wording.
+
+Fix: scan top-level `func`/`var`/`const`/`type`, keep methods out, and make the
+doc say exactly that.
+
+*Dead code.*
+
+Review text:
+
+> Dead/unreachable: maxIterations backstop, ErrInvalidAction default branch, writePlanTests ErrTestPathExists, TestRunner.Sandbox().
+
+Judgment: mostly correct, one disagreement — the `ErrInvalidAction` branch is
+reachable through any `FeatureModel` implementation, so it is defensive, not
+dead. `maxIterations` and `TestRunner.Sandbox()` are genuinely dead.
+
+Fix: delete the two dead items; add a fake-model test for invalid actions; test
+`writePlanTests` directly if its `ErrTestPathExists` defense stays.
+
+*Push without a commit.*
+
+Review text:
+
+> git.push: auto + git.commit: manual pushes a branch containing no feature commit (feature.go:718).
+
+Judgment: verified. Content-wise harmless (branch at base HEAD) but it
+publishes a name that looks like a delivery. Fix inside item 3's `committed`
+tracking, not separately.
+
+Fix: push only when a commit exists; otherwise add a report risk line. Test:
+`commit: manual` + `push: auto` performs no push.
+
+*Gate dependency.*
+
+Review text:
+
+> make commit-check now requires npm (extension-test); AGENTS.md does not list it.
+
+Judgment: verified in the diff. A process defect: the documented gate fails
+without npm, and the hook runs a different subset.
+
+Fix: update AGENTS.md (and say the hook is a subset), or split `commit-check`
+from `commit-check-full`.
+
+**Coverage gaps — unnumbered in the review**
+
+Review text:
+
+> CLI feature path (runFeatureCmd, observers, report printing) — untested; deliver push branch — untested; retention policy — untested; "config.yaml never in a prompt" — untested; keychainSetCommand — untested.
+
+Judgment: accurate; every gap maps to an issue above (8 and 10, 3 and push,
+3, 4, 5). Fixing issues without these tests leaves the same blind spots.
+
+Fix: attach each test to the fix that owns it instead of a separate coverage
+project.
+
+**Open item — unnumbered in the review**
+
+Review text:
+
+> make commit-check came back red (make: *** [test] Error 1) and my full-log rerun was cut off by the server restart — a rerun is in the background. The last package to pass was vscode/test-fixtures/fake-teammate; the failure is above it in the log.
+
+Judgment: the rerun finished — `go test ./... -count=1` exit 0, 20 packages, no
+FAIL lines. The original failure line is unrecoverable because my command piped
+through `tail -20`; that was my error. Factual status: one unexplained
+occurrence, not reproducible, not proven a flake. Same shape as the known
+load-sensitive `TestParseRealProjectLatency/gin` failure (wall 50.1 ms vs
+cpu 28.4 ms against a 20 ms band), but unconfirmed.
+
+Fix: none to the code. Keep the full gate log, and identify the package before
+calling it environmental.
+
+**Fix order.** 1 and 2 first, each with a red-before test; then 3 (cleanup),
+4 and 5 (credential exposure), then 6–10 and the minors.
+
+**What is solid — verbatim from the review**
+
+> Git policy is structurally sound: commit only on on_green and final.Passed() and oracle verification, Commit hard-refuses !green, push validates the teammate/ prefix and current-branch check, no --force, errors pass through redactCredentials. gitenv denylist reaches every production git call. Test env is an allowlist with no secrets (TestTestEnv_StripsSecrets). implement has no spin path — refusals are bounded 3-identical/9-total and reset() keeps the global cap. Snapshot restore validates ID, path and root. The user's checkout is never written to.
+
+I re-checked each of these claims while verifying the findings and agree with
+them. It does not change the verdict: the core holds, the two "model grades
+itself" holes do not.
+
+Closing statement (verbatim):
+
+> So the review stands as delivered: two critical holes (proven), seven majors, plus the coverage gaps. Nothing in the diff has been changed — the tree is clean.
+
+Count discrepancy in the review itself: the numbered table has eight majors
+(3–10); the closing line says seven. The list above follows the table.
+
 **Model configuration (O9) — implemented.**
 
 - Provider, model name and base URL already come from config
