@@ -2235,6 +2235,12 @@ Fix:
 - Test: repo containing a file named `*` plus an unrelated untracked file;
   assert `HEAD` contains only the `*` file.
 
+Status: **fixed 2026-12-11.** `TestGitOps_CommitRefusesGlobPaths` was red before
+(`error = <nil>`: the commit staged `*` and every other file) and is green
+after: `ErrOutsideProject`, HEAD unmoved, both files still untracked. Staging
+now uses `:(literal)` pathspecs, and `validateAgentPath` rejects `*`, `?`, `[`
+and a leading `:`.
+
 **3 — major — worktree and branch leak on failure**
 
 Review text:

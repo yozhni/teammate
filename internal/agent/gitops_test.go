@@ -62,6 +62,32 @@ func TestGitOps_CommitRefusals(t *testing.T) {
 	}
 }
 
+// TestGitOps_CommitRefusesGlobPaths verifies a path with pathspec magic cannot
+// stage the rest of the worktree. Without a refusal, `git add -- *` stages
+// every file and the following commit ships them.
+func TestGitOps_CommitRefusesGlobPaths(t *testing.T) {
+	repo := initRepo(t)
+	wt := newTestWorktree(t, repo, "commit-glob", "")
+	for _, name := range []string{"*", "other.txt"} {
+		if err := os.WriteFile(filepath.Join(wt.Path, name), []byte(name+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ops, err := NewGitOps(wt.Path, "origin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ops.Commit("feat: star", []string{"*"}, true); !errors.Is(err, ErrOutsideProject) {
+		t.Fatalf("error = %v, want ErrOutsideProject", err)
+	}
+	if count := strings.TrimSpace(git(t, wt.Path, "rev-list", "--count", "HEAD")); count != "1" {
+		t.Fatalf("commit count = %q, want 1", count)
+	}
+	if status := git(t, wt.Path, "status", "--porcelain"); !strings.Contains(status, "other.txt") || !strings.Contains(status, "*") {
+		t.Fatalf("worktree changed after the refusal: %q", status)
+	}
+}
+
 // TestGitOps_CommitNoChanges verifies an empty change set is reported.
 func TestGitOps_CommitNoChanges(t *testing.T) {
 	repo := initRepo(t)

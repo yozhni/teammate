@@ -119,7 +119,8 @@ func (g *GitOps) Commit(message string, paths []string, green bool) (CommitResul
 		if rel == "." || rel == "" {
 			return CommitResult{}, fmt.Errorf("stage %q: path must name a file", path)
 		}
-		addArgs = append(addArgs, rel)
+		// Literal pathspec: the path is bytes on disk, never a pattern.
+		addArgs = append(addArgs, ":(literal)"+rel)
 	}
 	if _, err := g.git(addArgs...); err != nil {
 		return CommitResult{}, err

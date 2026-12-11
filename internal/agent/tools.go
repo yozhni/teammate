@@ -502,6 +502,12 @@ func validateAgentPath(path string) (string, error) {
 	if strings.Contains(cleaned, "..") {
 		return "", fmt.Errorf("path contains '..'")
 	}
+	if strings.ContainsAny(cleaned, "*?[") {
+		return "", fmt.Errorf("path contains a git glob character")
+	}
+	if strings.HasPrefix(cleaned, ":") {
+		return "", fmt.Errorf("path starts with a git pathspec prefix")
+	}
 	return cleaned, nil
 }
 
