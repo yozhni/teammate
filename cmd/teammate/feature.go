@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/yozhni/teammate/internal/agent"
@@ -188,45 +189,100 @@ func emitReportEvent(report *agent.FeatureReport, runErr error) {
 	}
 }
 
-// textObserver prints progress on stderr; stdout stays the report.
-//
-//nolint:gocognit // one flat switch over event types.
-func textObserver(w interface{ Write([]byte) (int, error) }) func(agent.FeatureEvent) {
+// progressWriter receives best-effort progress lines.
+type progressWriter interface{ Write([]byte) (int, error) }
+
+// textObserver prints progress on stderr; stdout stays the report. A refusal
+// and a slow model call are visible here so a stall or a refusal loop does not
+// require --json.
+func textObserver(w progressWriter) func(agent.FeatureEvent) {
 	return func(event agent.FeatureEvent) {
 		switch event.Type {
 		case agent.EventWorktree:
-			if data, ok := event.Data.(map[string]string); ok {
-				writeProgress(w, "Worktree: %s (%s)\n", data["path"], data["branch"])
-			}
+			writeWorktreeEvent(w, event.Data)
 		case agent.EventPlan:
-			if plan, ok := event.Data.(agent.FeaturePlan); ok {
-				writeProgress(w, "Plan: %s\n", plan.Summary)
-			}
+			writePlanEvent(w, event.Data)
 		case agent.EventBaseline:
-			if test, ok := event.Data.(agent.TestResult); ok {
-				writeProgress(w, "Baseline: exit %d (red required)\n", test.ExitCode)
-			}
+			writeTestEvent(w, "Baseline", event.Data)
 		case agent.EventEdit:
-			if result, ok := event.Data.(agent.EditResult); ok {
-				writeProgress(w, "Edit: %s\n", result.Path)
-			}
+			writeEditEvent(w, event.Data)
 		case agent.EventTest:
-			if test, ok := event.Data.(agent.TestResult); ok {
-				writeProgress(w, "Test: exit %d\n", test.ExitCode)
-			}
+			writeTestEvent(w, "Test", event.Data)
 		case agent.EventCommit:
-			if commit, ok := event.Data.(agent.CommitResult); ok {
-				writeProgress(w, "Commit: %s\n", commit.Hash)
-			}
+			writeCommitEvent(w, event.Data)
 		case agent.EventPush:
 			writeProgress(w, "Push: recorded\n")
+		case agent.EventRefused:
+			writeRefusedEvent(w, event.Data)
+		case agent.EventModel:
+			writeModelEvent(w, event.Data)
 		}
 	}
 }
 
+// writeWorktreeEvent prints the worktree path and branch.
+func writeWorktreeEvent(w progressWriter, data any) {
+	if values, ok := data.(map[string]string); ok {
+		writeProgress(w, "Worktree: %s (%s)\n", values["path"], values["branch"])
+	}
+}
+
+// writePlanEvent prints the plan summary.
+func writePlanEvent(w progressWriter, data any) {
+	if plan, ok := data.(agent.FeaturePlan); ok {
+		writeProgress(w, "Plan: %s\n", plan.Summary)
+	}
+}
+
+// writeTestEvent prints a baseline or measured test exit code.
+func writeTestEvent(w progressWriter, label string, data any) {
+	if test, ok := data.(agent.TestResult); ok {
+		writeProgress(w, "%s: exit %d\n", label, test.ExitCode)
+	}
+}
+
+// writeEditEvent prints the path of an applied edit.
+func writeEditEvent(w progressWriter, data any) {
+	if result, ok := data.(agent.EditResult); ok {
+		writeProgress(w, "Edit: %s\n", result.Path)
+	}
+}
+
+// writeCommitEvent prints the delivery commit hash.
+func writeCommitEvent(w progressWriter, data any) {
+	if commit, ok := data.(agent.CommitResult); ok {
+		writeProgress(w, "Commit: %s\n", commit.Hash)
+	}
+}
+
+// writeRefusedEvent prints why the harness refused an action.
+func writeRefusedEvent(w progressWriter, data any) {
+	if message, ok := data.(string); ok {
+		writeProgress(w, "Refused: %s\n", message)
+	}
+}
+
+// writeModelEvent prints a model call only when it is slow enough to explain a
+// stall; routine calls stay quiet.
+func writeModelEvent(w progressWriter, data any) {
+	call, ok := data.(agent.ModelCall)
+	if !ok || call.Duration < slowModelCall {
+		return
+	}
+	line := fmt.Sprintf("Model: %s took %s", call.Stage, call.Duration.Round(time.Second))
+	if call.Err != "" {
+		line += fmt.Sprintf(" (error: %s)", call.Err)
+	}
+	writeProgress(w, "%s\n", line)
+}
+
+// slowModelCall is the wall time above which text mode reports a model call.
+// Routine calls stay quiet so the progress stream stays readable.
+const slowModelCall = 5 * time.Second
+
 // writeProgress writes best-effort progress. A write failure is not fatal:
 // the authoritative report is written to stdout and checked separately.
-func writeProgress(w interface{ Write([]byte) (int, error) }, format string, args ...any) {
+func writeProgress(w progressWriter, format string, args ...any) {
 	if _, err := fmt.Fprintf(w, format, args...); err != nil {
 		return
 	}

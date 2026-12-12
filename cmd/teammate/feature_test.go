@@ -7,9 +7,39 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yozhni/teammate/internal/agent"
 )
+
+// TestTextObserverShowsRefusalsAndStalls verifies text mode is not blind to a
+// refused action or a slow model call, and stays quiet for a routine call.
+func TestTextObserverShowsRefusalsAndStalls(t *testing.T) {
+	var buf bytes.Buffer
+	observe := textObserver(&buf)
+	observe(agent.FeatureEvent{
+		Type: agent.EventRefused,
+		Data: "edit calc/x.go: file changed since it was read",
+	})
+	observe(agent.FeatureEvent{
+		Type: agent.EventModel,
+		Data: agent.ModelCall{Stage: "plan", Duration: 683 * time.Second},
+	})
+	observe(agent.FeatureEvent{
+		Type: agent.EventModel,
+		Data: agent.ModelCall{Stage: "next", Duration: 120 * time.Millisecond},
+	})
+	output := buf.String()
+	if !strings.Contains(output, "Refused: edit calc/x.go") {
+		t.Fatalf("refusal missing from output:\n%s", output)
+	}
+	if !strings.Contains(output, "plan took 11m23s") {
+		t.Fatalf("stall missing from output:\n%s", output)
+	}
+	if strings.Contains(output, "120ms") {
+		t.Fatalf("routine model call printed:\n%s", output)
+	}
+}
 
 // TestEditsListAndRestore verifies the snapshot CLI reads and restores the
 // worktree it is pointed at.

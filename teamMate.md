@@ -2372,6 +2372,11 @@ Fix:
 - `EventModel` → print only above a 5 s threshold, with stage and wall time.
 - Test the observer output; a fast green run stays quiet.
 
+Status: **fixed 2026-12-11.** `TestTextObserverShowsRefusalsAndStalls` was red
+(no output at all) and is green after: `Refused: <reason>` is printed, and a
+model call is printed only at or above 5 s with stage and rounded wall time
+(`Model: plan took 11m23s`). A 120 ms call stays quiet.
+
 **9 — major — `plan.Tests` not counted against `MaxFiles`**
 
 Review text:
@@ -2387,6 +2392,11 @@ Fix:
   `agent.max_files`.
 - Test: over-limit plan fails at validation.
 
+Status: **fixed 2026-12-11.** `TestFeaturePlan_ValidateCountsTestsAgainstMaxFiles`
+was red (`error = <nil>`, the plan passed review) and is green after:
+`ErrBudgetExceeded` at validation with a message naming `agent.max_files`.
+`Validate` now checks `len(Files)+len(Tests)`.
+
 **10 — major — `model_timeout` half-dead**
 
 Review text:
@@ -2401,6 +2411,12 @@ Fix:
 - Set `ChatTimeout` in `agentChatConfig` from
   `AgentConfig.ModelTimeoutDuration()`.
 - Test: `model_timeout: 90s` reaches the agent client.
+
+Status: **fixed 2026-12-11.** `TestAgentChatConfigAppliesModelTimeout` was red
+(`timeout = "45s", want 90s`) and is green after: `agentChatConfig` always
+copies and sets `ChatTimeout` from `agent.model_timeout`, even when the agent
+shares the chat model. `createAgentClient` now returns nil only when both model
+and timeout match.
 
 **Minor — unnumbered in the review**
 
@@ -2522,6 +2538,9 @@ Run these to verify each fix yourself; they are the same tests cited above.
 | 5 | `go test ./internal/llm -run TestKeychainSetCommand -v` | darwin argv vs linux stdin, printed by the test |
 | 6 | `go test ./internal/agent -run TestIsTestPath -v` | all layouts protected, source unflagged |
 | 7 | `go test ./internal/agent -run TestRunFeature_StopsAtTamperedEdit -v` | aborts on the tampering step, one model call |
+| 8 | `go test ./cmd/teammate -run TestTextObserverShowsRefusalsAndStalls -v` | refusal line, one stall line, routine call silent |
+| 9 | `go test ./internal/agent -run TestFeaturePlan_ValidateCountsTestsAgainstMaxFiles -v` | fails at validation, names `agent.max_files` |
+| 10 | `go test ./internal/router -run TestAgentChatConfigAppliesModelTimeout -v` | 90s reaches the agent config |
 | M5 | `go test ./internal/agent -run TestRunFeature_NoPushWithoutCommit -v` | no push, `push skipped` risk in the report |
 
 Item 2 can also be checked by hand in an empty directory:
