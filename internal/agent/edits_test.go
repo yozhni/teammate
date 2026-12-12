@@ -294,6 +294,74 @@ func TestSnapshotStore_RestoreRejectsTraversal(t *testing.T) {
 	}
 }
 
+// TestSnapshotStore_RestoreRefusesOtherRoot verifies a snapshot from one
+// checkout cannot be restored into another, where the same relative paths name
+// different user files.
+func TestSnapshotStore_RestoreRefusesOtherRoot(t *testing.T) {
+	source := newEditFixture(t, config.EditsAllow)
+	snapshot, err := source.snapshots.Create([]SnapshotInput{{
+		Path: "main.go", Content: []byte("old\n"), Mode: 0o644, Existed: true,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	target := newEditFixture(t, config.EditsAllow)
+	if err := os.WriteFile(filepath.Join(target.root, "main.go"), []byte("user work\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := os.ReadFile(filepath.Join(source.root, ".teammate", "edits", snapshot.ID, "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	targetManifest := filepath.Join(target.root, ".teammate", "edits", snapshot.ID, "manifest.json")
+	if err := os.MkdirAll(filepath.Dir(targetManifest), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(targetManifest, manifest, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	payload, err := os.ReadFile(filepath.Join(source.root, ".teammate", "edits", snapshot.ID, "files", "main.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	targetPayload := filepath.Join(target.root, ".teammate", "edits", snapshot.ID, "files", "main.go")
+	if err := os.MkdirAll(filepath.Dir(targetPayload), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(targetPayload, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	err = target.snapshots.Restore(snapshot.ID)
+	if !errors.Is(err, ErrSnapshotRoot) {
+		t.Fatalf("error = %v, want ErrSnapshotRoot", err)
+	}
+	got, readErr := os.ReadFile(filepath.Join(target.root, "main.go"))
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if string(got) != "user work\n" {
+		t.Fatalf("target file changed: %q", got)
+	}
+}
+
+// TestReadLimited verifies the size rule runs before the read.
+func TestReadLimited(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "big.txt")
+	if err := os.WriteFile(path, []byte("0123456789"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readLimited(path, 4); !errors.Is(err, ErrFileTooLarge) {
+		t.Fatalf("oversized error = %v, want ErrFileTooLarge", err)
+	}
+	data, err := readLimited(path, 10)
+	if err != nil || string(data) != "0123456789" {
+		t.Fatalf("read = %q, %v", data, err)
+	}
+}
+
 // TestApplyUnifiedDiff covers replacements, insertions, deletions and multiple
 // hunks.
 func TestApplyUnifiedDiff(t *testing.T) {

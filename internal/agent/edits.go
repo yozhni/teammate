@@ -36,6 +36,8 @@ var (
 	ErrFileTooLarge = errors.New("file exceeds the size limit")
 	// ErrBinaryFile means the content is not text.
 	ErrBinaryFile = errors.New("file appears to be binary")
+	// ErrSnapshotRoot means a snapshot was created in a different worktree.
+	ErrSnapshotRoot = errors.New("snapshot belongs to another worktree")
 )
 
 // maxEditFileSize is the fallback limit when the caller passes zero.
@@ -366,9 +368,13 @@ type SnapshotInput struct {
 
 // SnapshotManifest is the on-disk record of one edit.
 type SnapshotManifest struct {
-	ID        string           `json:"id"`
-	CreatedAt string           `json:"created_at"`
-	Files     []SnapshotRecord `json:"files"`
+	ID        string `json:"id"`
+	CreatedAt string `json:"created_at"`
+	// Root is the worktree the snapshot was taken in. Restore refuses a
+	// snapshot from another checkout, where the same relative paths name
+	// different user files.
+	Root  string           `json:"root"`
+	Files []SnapshotRecord `json:"files"`
 }
 
 // SnapshotRecord describes one file in a manifest.
@@ -399,7 +405,11 @@ func NewSnapshotStore(root string) (*SnapshotStore, error) {
 	if !info.IsDir() {
 		return nil, fmt.Errorf("snapshot root is not a directory")
 	}
-	return &SnapshotStore{root: root, now: time.Now}, nil
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return nil, fmt.Errorf("resolve snapshot root: %w", err)
+	}
+	return &SnapshotStore{root: abs, now: time.Now}, nil
 }
 
 // Create records the supplied files and returns the manifest.
@@ -416,7 +426,7 @@ func (s *SnapshotStore) Create(files []SnapshotInput) (*SnapshotManifest, error)
 		return nil, err
 	}
 
-	manifest := &SnapshotManifest{ID: id, CreatedAt: s.now().UTC().Format(time.RFC3339Nano)}
+	manifest := &SnapshotManifest{ID: id, CreatedAt: s.now().UTC().Format(time.RFC3339Nano), Root: s.root}
 	for _, file := range files {
 		if err := s.writeRecord(dir, manifest, file); err != nil {
 			if removeErr := os.RemoveAll(dir); removeErr != nil {
@@ -474,6 +484,9 @@ func (s *SnapshotStore) Restore(id string) error {
 	if err != nil {
 		return err
 	}
+	if manifest.Root != s.root {
+		return fmt.Errorf("%w: snapshot root %q, restore root %q", ErrSnapshotRoot, manifest.Root, s.root)
+	}
 	for _, record := range manifest.Files {
 		if err := s.restoreRecord(dir, record); err != nil {
 			return err
@@ -498,11 +511,25 @@ func (s *SnapshotStore) restoreRecord(dir string, record SnapshotRecord) error {
 		}
 		return nil
 	}
-	data, err := os.ReadFile(filepath.Join(dir, "files", rel))
+	data, err := readLimited(filepath.Join(dir, "files", rel), maxEditFileSize)
 	if err != nil {
 		return fmt.Errorf("read snapshot %s: %w", rel, err)
 	}
 	return writeFileAtomic(full, data, fs.FileMode(record.Mode), true)
+}
+
+// readLimited reads path and refuses files larger than limit bytes. The rule
+// is applied before the read so a corrupted or hostile file cannot exhaust
+// memory.
+func readLimited(path string, limit int64) ([]byte, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if info.Size() > limit {
+		return nil, fmt.Errorf("%w: %d bytes", ErrFileTooLarge, info.Size())
+	}
+	return os.ReadFile(path)
 }
 
 // List returns the stored manifests, newest first.
@@ -534,7 +561,7 @@ func (s *SnapshotStore) List() ([]SnapshotManifest, error) {
 
 // readManifest loads and validates one manifest.
 func readManifest(path string) (*SnapshotManifest, error) {
-	data, err := os.ReadFile(path)
+	data, err := readLimited(path, maxEditFileSize)
 	if err != nil {
 		return nil, fmt.Errorf("read snapshot manifest: %w", err)
 	}

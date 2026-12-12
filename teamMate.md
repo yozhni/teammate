@@ -2431,6 +2431,11 @@ but the rule exists so nobody has to decide which reads are trusted.
 
 Fix: add `Stat`/size guards before each read; one oversized-file test per site.
 
+Status: **fixed 2026-12-12.** `readLimited` stats before reading and both
+manifest and snapshot payload reads go through it. `testintegrity.go` already
+had its guard. Red before: `TestReadLimited` returned nil for a 10-byte file
+with a 4-byte limit. Green after: `ErrFileTooLarge`.
+
 *Restore root.*
 
 Review text:
@@ -2442,6 +2447,12 @@ Judgment: verified. Low likelihood, destructive outcome — `restoreRecord` call
 
 Fix: store the snapshot root in the manifest; refuse a mismatched restore root.
 Test: snapshot from A restored at B → error, B untouched.
+
+Status: **fixed 2026-12-12.** `SnapshotManifest.Root` records the absolute
+worktree; `Restore` refuses a mismatch with `ErrSnapshotRoot` before touching
+any file. Red before (check disabled): the restore returned nil and overwrote
+the target's `main.go`. Green after: the target file keeps `user work`. The
+store now resolves its root to an absolute path at construction.
 
 *Duplicate test symbol scope.*
 
