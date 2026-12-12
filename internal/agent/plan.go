@@ -133,8 +133,9 @@ func (p FeaturePlan) Validate() error {
 	if p.MaxFiles <= 0 || p.MaxSteps <= 0 || p.BudgetMinutes <= 0 {
 		return fmt.Errorf("%w: budgets must be positive", ErrInvalidPlan)
 	}
-	if len(p.Files) > p.MaxFiles {
-		return fmt.Errorf("%w: %d files exceeds max_files %d", ErrBudgetExceeded, len(p.Files), p.MaxFiles)
+	if len(p.Files)+len(p.Tests) > p.MaxFiles {
+		return fmt.Errorf("%w: %d files and %d visible tests exceed agent.max_files %d",
+			ErrBudgetExceeded, len(p.Files), len(p.Tests), p.MaxFiles)
 	}
 	return nil
 }

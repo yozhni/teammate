@@ -60,6 +60,26 @@ func TestFeaturePlan_Validate(t *testing.T) {
 	}
 }
 
+// TestFeaturePlan_ValidateCountsTestsAgainstMaxFiles verifies visible tests are
+// part of the file budget at review time. Otherwise a plan with MaxFiles tests
+// passes review and dies on its first implementation edit with a generic error.
+func TestFeaturePlan_ValidateCountsTestsAgainstMaxFiles(t *testing.T) {
+	plan := validPlan()
+	plan.MaxFiles = 2
+	plan.Files = []string{"calc/sub.go"}
+	plan.Tests = []TestSpec{
+		{Path: "calc/sub_test.go", Name: "Sub", Content: "package calc\n"},
+		{Path: "calc/sub_more_test.go", Name: "Sub more", Content: "package calc\n"},
+	}
+	err := plan.Validate()
+	if !errors.Is(err, ErrBudgetExceeded) {
+		t.Fatalf("error = %v, want ErrBudgetExceeded", err)
+	}
+	if !strings.Contains(err.Error(), "agent.max_files") {
+		t.Fatalf("error does not name agent.max_files: %v", err)
+	}
+}
+
 // TestPlanGate verifies manual approval is required and auto mode records.
 func TestPlanGate(t *testing.T) {
 	plan := validPlan()
