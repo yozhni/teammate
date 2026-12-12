@@ -47,23 +47,31 @@
 
 ## Pre-commit Checks
 
-Before committing, run:
+Two gates exist and they are not the same. The hook is a fast subset; the
+`make` targets are the full gate.
+
+The git hook (already installed) runs on `git commit`:
+1. `go vet ./...` — compilation errors
+2. `go build -o /dev/null ./cmd/teammate` — buildable
+3. `golangci-lint run` — lint, SOLID, Go conventions
+4. `go test -count=1 ./internal/... ./cmd/... ./tests/unit/` — fast unit tests
+
+`make commit-check` runs `fmt lint test extension-test`, so it also needs Node
+and npm for the VS Code extension, plus every Go test (not just the fast unit
+subset). Run it before a release or when the extension changed.
+
+Neither gate runs `make bench`; run it yourself when parser behaviour changes:
+
 ```bash
-make commit-check
+make commit-check     # full gate, needs npm
+make bench            # parser benchmarks, neither gate runs this
 ```
 
-Or install the git hook (already installed):
+Install or refresh the hook:
 ```bash
 cp .githooks/pre-commit .git/hooks/pre-commit
 chmod +x .git/hooks/pre-commit
 ```
-
-Checks run automatically on `git commit`:
-1. `go vet ./...` — compilation errors
-2. `go build -o /dev/null ./cmd/teammate` — buildable
-3. `golangci-lint run` — lint, SOLID, Go conventions
-4. `go test -count=1 ./...` — tests pass (full mode)
-5. `make bench` — parser benchmarks run without error
 
 The hook source is tracked at `.githooks/pre-commit`; keep it in sync with the installed `.git/hooks/pre-commit`.
 

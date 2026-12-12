@@ -2522,6 +2522,11 @@ without npm, and the hook runs a different subset.
 Fix: update AGENTS.md (and say the hook is a subset), or split `commit-check`
 from `commit-check-full`.
 
+Status: **fixed 2026-12-12.** AGENTS.md now names both gates: the hook runs
+`go vet`, `go build`, `golangci-lint` and the fast unit subset; `make
+commit-check` runs `fmt lint test extension-test` and needs npm; neither runs
+`make bench`. Verified against `.githooks/pre-commit` and the Makefile targets.
+
 **Coverage gaps — unnumbered in the review**
 
 Review text:
