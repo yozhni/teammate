@@ -62,6 +62,8 @@ func TestEditGuard_Resolve(t *testing.T) {
 		{"absolute", "/etc/passwd", nil, true},
 		{"git", ".git/config", ErrProtectedPath, true},
 		{"teammate", ".teammate/edits/x", ErrProtectedPath, true},
+		{"config", "config.yaml", ErrProtectedPath, true},
+		{"env", ".env", ErrProtectedPath, true},
 		{"symlink dir", "escape/secret", ErrOutsideProject, true},
 		{"symlink file", "secret-link", ErrOutsideProject, true},
 	}

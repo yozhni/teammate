@@ -142,6 +142,44 @@ func TestLLMFeatureModel_Retry(t *testing.T) {
 }
 
 // TestLLMFeatureModel_NextActions verifies edit, patch, done and unknown kinds.
+// TestLLMFeatureModel_RedactsSecrets verifies a key that reaches a prompt
+// through file content, a refusal or a test output never leaves the process.
+func TestLLMFeatureModel_RedactsSecrets(t *testing.T) {
+	client := &fakeLLM{replies: []string{`{"kind":"done","claim":"ok"}`}}
+	model, err := NewLLMFeatureModel(client, 5, 10, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	model.SetSecrets("sk-test-XYZ")
+	state := FeatureState{
+		Requirement: "rotate sk-test-XYZ",
+		MaxSteps:    5,
+		Reads: []FileRead{{
+			Path:    "main.go",
+			Content: "const key = \"sk-test-XYZ\"\n",
+			Hash:    "abc",
+		}},
+	}
+	if _, err := model.Next(context.Background(), state); err != nil {
+		t.Fatal(err)
+	}
+	if len(client.prompts) != 1 {
+		t.Fatalf("prompts = %d, want 1", len(client.prompts))
+	}
+	var user string
+	for _, message := range client.prompts[0] {
+		if message.Role == "user" {
+			user += message.Content
+		}
+	}
+	if strings.Contains(user, "sk-test-XYZ") {
+		t.Fatalf("secret reached the prompt:\n%s", user)
+	}
+	if !strings.Contains(user, "[redacted]") {
+		t.Fatalf("prompt has no redaction marker:\n%s", user)
+	}
+}
+
 func TestLLMFeatureModel_NextActions(t *testing.T) {
 	tests := []struct {
 		name    string

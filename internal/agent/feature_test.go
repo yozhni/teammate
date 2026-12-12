@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -255,6 +256,27 @@ func TestRunFeature_StaysRed(t *testing.T) {
 	}
 	if branches := strings.TrimSpace(git(t, repo, "branch", "--list", report.Branch)); branches == "" {
 		t.Fatalf("red branch %s was removed", report.Branch)
+	}
+}
+
+// TestListProjectFilesOmitsConfig verifies a tracked config file that may hold
+// a plaintext key is never offered to the model.
+func TestListProjectFilesOmitsConfig(t *testing.T) {
+	repo := featureRepo(t)
+	writeFixture(t, repo, "config.yaml", "llm:\n  api_key: sk-test-XYZ\n")
+	writeFixture(t, repo, "main.go", "package main\n")
+	git(t, repo, "add", "config.yaml", "main.go")
+	git(t, repo, "commit", "-q", "-m", "config")
+
+	files, err := listProjectFiles(repo, 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(files, "config.yaml") {
+		t.Fatalf("config.yaml was listed: %v", files)
+	}
+	if !slices.Contains(files, "main.go") {
+		t.Fatalf("main.go was not listed: %v", files)
 	}
 }
 

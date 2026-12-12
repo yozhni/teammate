@@ -2286,6 +2286,14 @@ Fix:
 - Test: fixture containing `sk-test-XYZ`; prompt has `[redacted]` and not the
   key; config absent from the file list.
 
+Status: **fixed 2026-12-11.** Three layers, each with red-before evidence:
+`TestListProjectFilesOmitsConfig` failed with `config.yaml` in the listing;
+`TestEditGuard_Resolve` had no error for `config.yaml`/`.env`; and
+`TestLLMFeatureModel_RedactsSecrets` showed `sk-test-XYZ` in the prompt. After:
+config files are never listed, `EditGuard.Resolve` refuses them as
+`ErrProtectedPath`, and every prompt is scrubbed with `[redacted]` using the
+resolved provider key. The CLI registers that key via `registerProviderKey`.
+
 **5 — major — keychain key in the process list on darwin**
 
 Review text:

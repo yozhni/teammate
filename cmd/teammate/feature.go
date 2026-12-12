@@ -65,6 +65,15 @@ type featureCLIOptions struct {
 	baseDir     string
 }
 
+// registerProviderKey makes the resolved provider key a prompt secret, so a
+// file or test output that contains it is scrubbed before it leaves the
+// process.
+func registerProviderKey(model *agent.LLMFeatureModel, cfg *config.Config) {
+	if key, _ := llm.ResolveKey(cfg.LLM.Provider, cfg.LLM.APIKey); key != "" {
+		model.SetSecrets(key)
+	}
+}
+
 // runFeatureCmd loads config, builds the single-model adapter and runs the
 // feature pipeline.
 func runFeatureCmd(cmd *cobra.Command, opts featureCLIOptions) error {
@@ -98,6 +107,7 @@ func runFeatureCmd(cmd *cobra.Command, opts featureCLIOptions) error {
 		return err
 	}
 	model.SetMaxOutputTokens(cfg.LLM.MaxOutputTokens)
+	registerProviderKey(model, cfg)
 
 	slug := opts.slug
 	if slug == "" {

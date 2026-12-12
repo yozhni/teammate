@@ -26,6 +26,40 @@ type LLMFeatureModel struct {
 	maxSteps        int
 	budgetMinutes   int
 	maxOutputTokens int
+	secrets         []string
+}
+
+// SetSecrets registers exact values that must never reach the provider. A key
+// can appear in a project file, a test failure or a diff; every prompt is
+// scrubbed before it is sent.
+func (m *LLMFeatureModel) SetSecrets(secrets ...string) {
+	m.secrets = m.secrets[:0]
+	for _, secret := range secrets {
+		if trimmed := strings.TrimSpace(secret); trimmed != "" {
+			m.secrets = append(m.secrets, trimmed)
+		}
+	}
+}
+
+// redact replaces every registered secret in one string.
+func (m *LLMFeatureModel) redact(text string) string {
+	for _, secret := range m.secrets {
+		text = strings.ReplaceAll(text, secret, "[redacted]")
+	}
+	return text
+}
+
+// redactMessages returns a copy of messages with registered secrets removed.
+func (m *LLMFeatureModel) redactMessages(messages []types.Message) []types.Message {
+	if len(m.secrets) == 0 {
+		return messages
+	}
+	out := make([]types.Message, len(messages))
+	for i, message := range messages {
+		message.Content = m.redact(message.Content)
+		out[i] = message
+	}
+	return out
 }
 
 // defaultFeatureMaxOutputTokens bounds one model reply when the caller does
@@ -159,6 +193,7 @@ func (m *LLMFeatureModel) askJSON(ctx context.Context, system, user string, targ
 	}
 	var lastErr error
 	for attempt := 0; attempt < maxModelParseAttempts; attempt++ {
+		messages = m.redactMessages(messages)
 		resp, err := m.client.Chat(ctx, messages, options)
 		if err != nil {
 			return fmt.Errorf("llm call: %w", err)

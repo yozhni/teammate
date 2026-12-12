@@ -111,6 +111,9 @@ func (g *EditGuard) Resolve(path string) (string, string, error) {
 	if protectedDirs[strings.ToLower(first)] {
 		return "", "", fmt.Errorf("%w: %s", ErrProtectedPath, rel)
 	}
+	if isSecretConfigPath(rel) {
+		return "", "", fmt.Errorf("%w: %s may contain credentials", ErrProtectedPath, rel)
+	}
 
 	full := filepath.Join(g.root, rel)
 	if !withinRoot(g.root, full) {

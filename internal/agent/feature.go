@@ -868,7 +868,7 @@ func listProjectFiles(root string, limit int) ([]string, error) {
 	var files []string
 	for _, line := range strings.Split(string(output), "\n") {
 		line = strings.TrimSpace(line)
-		if line == "" {
+		if line == "" || isSecretConfigPath(line) {
 			continue
 		}
 		files = append(files, line)
@@ -877,4 +877,16 @@ func listProjectFiles(root string, limit int) ([]string, error) {
 		}
 	}
 	return files, nil
+}
+
+// isSecretConfigPath reports a project file that may carry a plaintext
+// credential. Such a file is never listed for the model or preloaded into a
+// prompt.
+func isSecretConfigPath(path string) bool {
+	switch strings.ToLower(filepath.Base(path)) {
+	case "config.yaml", "config.yml", ".env":
+		return true
+	default:
+		return false
+	}
 }
