@@ -25,8 +25,10 @@ var (
 	// ErrInvalidAction means the model returned an unknown action.
 	ErrInvalidAction = errors.New("invalid feature action")
 	// ErrDuplicateTestSymbol means a drafted test redeclares a top-level
-	// identifier that already exists in the same package, so the package would
-	// not compile. The run fails safe either way; this makes the reason clear.
+	// function, type, var or const that already exists in the same package, so
+	// the package would not compile. Methods are not compared: the same method
+	// name on another receiver is legal. The run fails safe either way; this
+	// makes the reason clear.
 	ErrDuplicateTestSymbol = errors.New("drafted test redeclares an existing symbol")
 	// ErrRefusalLoop means the model repeated the same refused action and made
 	// no progress. The 3B model was measured looping on one refusal 8-11 times;

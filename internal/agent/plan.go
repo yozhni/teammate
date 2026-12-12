@@ -355,26 +355,36 @@ func freeTestPath(guard *EditGuard, rel string, used map[string]bool) (string, e
 	return "", fmt.Errorf("%w: no free test path for %s", ErrInvalidPlan, rel)
 }
 
-// goTestFuncPattern matches a top-level function declaration in a Go file.
-var goTestFuncPattern = regexp.MustCompile(`(?m)^func\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(`)
+// Patterns for one-line top-level declarations. Grouped declarations are
+// handled by goDeclaredNames.
+var (
+	goFuncPattern  = regexp.MustCompile(`(?m)^func\s+([A-Za-z_][A-Za-z0-9_]*)\s*[\[(]`)
+	goTypePattern  = regexp.MustCompile(`(?m)^type\s+([A-Za-z_][A-Za-z0-9_]*)`)
+	goValuePattern = regexp.MustCompile(`(?m)^(?:var|const)\s+([A-Za-z_][A-Za-z0-9_]*)`)
+)
 
 // goPackagePattern matches the package clause.
 var goPackagePattern = regexp.MustCompile(`(?m)^package\s+([A-Za-z_][A-Za-z0-9_]*)`)
 
+// goBlockKinds are the declaration keywords that can open a parenthesised
+// group.
+var goBlockKinds = []string{"var", "const", "type"}
+
 // validateDraftedTestSymbols rejects a drafted test that redeclares a
-// top-level function already present in the same package. Measured risk: when
-// a drafted test is moved off an existing path, its function name can still
-// collide with the file that stayed, and the package then fails to compile
-// with an opaque error. Go is checked; other languages are left to the test
-// command.
+// top-level function, type, var or const already present in the same package.
+// Methods are not compared: the same method name on another receiver is legal.
+// Measured risk: when a drafted test is moved off an existing path, its symbol
+// can still collide with the file that stayed, and the package then fails to
+// compile with an opaque error. Go is checked; other languages are left to the
+// test command.
 func validateDraftedTestSymbols(plan *FeaturePlan, root string) error {
-	declared := make(map[string]map[string]string) // "dir/pkg" -> func -> path
+	declared := make(map[string]map[string]string) // "dir/pkg" -> symbol -> path
 	for i := range plan.Tests {
 		spec := &plan.Tests[i]
 		if !strings.HasSuffix(spec.Path, ".go") {
 			continue
 		}
-		pkg, funcs := goSymbols([]byte(spec.Content))
+		pkg, symbols := goSymbols([]byte(spec.Content))
 		if pkg == "" {
 			continue
 		}
@@ -387,19 +397,19 @@ func validateDraftedTestSymbols(plan *FeaturePlan, root string) error {
 			}
 			declared[key] = existing
 		}
-		for _, fn := range funcs {
-			if owner, ok := declared[key][fn]; ok {
+		for _, symbol := range symbols {
+			if owner, ok := declared[key][symbol]; ok {
 				return fmt.Errorf("%w: %s declares %s, already defined in %s",
-					ErrDuplicateTestSymbol, spec.Path, fn, owner)
+					ErrDuplicateTestSymbol, spec.Path, symbol, owner)
 			}
-			declared[key][fn] = spec.Path
+			declared[key][symbol] = spec.Path
 		}
 	}
 	return nil
 }
 
-// existingPackageSymbols returns the top-level function names already defined
-// in dir for the given Go package.
+// existingPackageSymbols returns the top-level names already defined in dir
+// for the given Go package.
 func existingPackageSymbols(root, dir, pkg string) (map[string]string, error) {
 	symbols := map[string]string{}
 	full := filepath.Join(root, filepath.FromSlash(dir))
@@ -418,7 +428,7 @@ func existingPackageSymbols(root, dir, pkg string) (map[string]string, error) {
 	return symbols, nil
 }
 
-// collectPackageSymbols adds one file's top-level functions to symbols when it
+// collectPackageSymbols adds one file's top-level names to symbols when it
 // belongs to pkg.
 func collectPackageSymbols(full, dir, pkg string, entry fs.DirEntry, symbols map[string]string) error {
 	if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") {
@@ -435,28 +445,118 @@ func collectPackageSymbols(full, dir, pkg string, entry fs.DirEntry, symbols map
 	if err != nil {
 		return err
 	}
-	filePkg, funcs := goSymbols(content)
+	filePkg, names := goSymbols(content)
 	if filePkg != pkg {
 		return nil
 	}
 	rel := filepath.ToSlash(filepath.Join(dir, entry.Name()))
-	for _, fn := range funcs {
-		symbols[fn] = rel
+	for _, name := range names {
+		symbols[name] = rel
 	}
 	return nil
 }
 
-// goSymbols returns the package clause and top-level function names of a Go
-// source file. It is a lexical scan, not a full parse: enough to catch a
-// redeclaration before the compiler does.
+// goSymbols returns the package clause and top-level names of a Go source
+// file: functions, types, vars and consts, including grouped declarations.
+// Methods are excluded on purpose because the scanner does not track receivers
+// and a same-named method on another type is legal. It is a lexical scan, not a
+// full parse: enough to catch a redeclaration before the compiler does.
 func goSymbols(content []byte) (string, []string) {
 	pkgMatch := goPackagePattern.FindSubmatch(content)
 	if pkgMatch == nil {
 		return "", nil
 	}
-	funcs := make([]string, 0, 8)
-	for _, match := range goTestFuncPattern.FindAllSubmatch(content, -1) {
-		funcs = append(funcs, string(match[1]))
+	return string(pkgMatch[1]), goDeclaredNames(string(content))
+}
+
+// goDeclaredNames returns the top-level identifiers declared in source.
+func goDeclaredNames(source string) []string {
+	scanner := &goSymbolScanner{names: make([]string, 0, 8)}
+	for _, line := range strings.Split(source, "\n") {
+		scanner.scan(line)
 	}
-	return string(pkgMatch[1]), funcs
+	return scanner.names
+}
+
+// goSymbolScanner accumulates top-level names while walking source lines.
+type goSymbolScanner struct {
+	names []string
+	block string
+	depth int
+}
+
+// scan consumes one source line.
+func (s *goSymbolScanner) scan(line string) {
+	trimmed := strings.TrimSpace(line)
+	if trimmed == "" || strings.HasPrefix(trimmed, "//") {
+		return
+	}
+	if s.block != "" {
+		s.scanBlockLine(trimmed)
+		return
+	}
+	if opensBlock(trimmed) {
+		s.block = strings.Fields(trimmed)[0]
+		return
+	}
+	if name := topLevelName(line); name != "" {
+		s.names = append(s.names, name)
+	}
+}
+
+// scanBlockLine consumes one line of a grouped var, const or type declaration;
+// it ignores indented fields and methods inside a braced type body.
+func (s *goSymbolScanner) scanBlockLine(trimmed string) {
+	if s.depth > 0 {
+		s.depth += strings.Count(trimmed, "{") - strings.Count(trimmed, "}")
+		return
+	}
+	if trimmed == ")" {
+		s.block = ""
+		return
+	}
+	if name := leadingIdentifier(trimmed); name != "" {
+		s.names = append(s.names, name)
+		s.depth += strings.Count(trimmed, "{") - strings.Count(trimmed, "}")
+	}
+}
+
+// opensBlock reports whether a line starts a grouped var, const or type
+// declaration.
+func opensBlock(line string) bool {
+	fields := strings.Fields(line)
+	if len(fields) != 2 || fields[1] != "(" {
+		return false
+	}
+	for _, kind := range goBlockKinds {
+		if fields[0] == kind {
+			return true
+		}
+	}
+	return false
+}
+
+// topLevelName returns the declared name of a one-line top-level declaration.
+func topLevelName(line string) string {
+	for _, pattern := range []*regexp.Regexp{goFuncPattern, goTypePattern, goValuePattern} {
+		if match := pattern.FindStringSubmatch(line); match != nil {
+			return match[1]
+		}
+	}
+	return ""
+}
+
+// leadingIdentifier returns the first identifier on a trimmed line.
+func leadingIdentifier(line string) string {
+	end := 0
+	for end < len(line) {
+		c := line[end]
+		if c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' ||
+			end > 0 && c >= '0' && c <= '9' {
+			end++
+			continue
+		}
+		break
+	}
+	return line[:end]
 }

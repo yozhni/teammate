@@ -2466,6 +2466,12 @@ types is legal), so this is partly scope, partly wording.
 Fix: scan top-level `func`/`var`/`const`/`type`, keep methods out, and make the
 doc say exactly that.
 
+Status: **fixed 2026-12-12.** Red before: three table rows (const, var, type)
+returned nil. Green after: `ErrDuplicateTestSymbol` for all three, plus grouped
+`var (...)` declarations. A same-named method on another receiver stays clean.
+The scanner walks lines and tracks grouped blocks; methods are excluded because
+receivers are not tracked.
+
 *Dead code.*
 
 Review text:

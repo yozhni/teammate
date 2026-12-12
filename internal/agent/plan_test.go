@@ -206,6 +206,35 @@ func TestValidateDraftedTestSymbols(t *testing.T) {
 			wantErr:  true,
 		},
 		{
+			name:     "duplicate const",
+			existing: map[string]string{"calc/calc.go": "package calc\n\nconst limit = 3\n"},
+			drafted:  "package calc\n\nconst limit = 4\n",
+			wantErr:  true,
+		},
+		{
+			name:     "duplicate var",
+			existing: map[string]string{"calc/calc.go": "package calc\n\nvar errBad = errors.New(\"bad\")\n"},
+			drafted:  "package calc\n\nvar errBad = errors.New(\"worse\")\n",
+			wantErr:  true,
+		},
+		{
+			name:     "duplicate type",
+			existing: map[string]string{"calc/calc.go": "package calc\n\ntype Result struct{ Value int }\n"},
+			drafted:  "package calc\n\ntype Result struct{ Value int }\n",
+			wantErr:  true,
+		},
+		{
+			name:     "duplicate grouped var",
+			existing: map[string]string{"calc/calc.go": "package calc\n\nvar (\n\terrBad = errors.New(\"bad\")\n)\n"},
+			drafted:  "package calc\n\nvar (\n\terrBad = errors.New(\"worse\")\n\tlimit  = 3\n)\n",
+			wantErr:  true,
+		},
+		{
+			name:     "method on another receiver",
+			existing: map[string]string{"calc/calc.go": "package calc\n\nfunc (r Result) add() Result { return r }\n"},
+			drafted:  "package calc\n\nfunc (r Other) add() Other { return r }\n",
+		},
+		{
 			name:     "different package",
 			existing: map[string]string{"calc/calc_test.go": "package calc\n\nfunc TestAdd(t *testing.T) {}\n"},
 			drafted:  "package calc_test\n\nfunc TestAdd(t *testing.T) {}\n",
