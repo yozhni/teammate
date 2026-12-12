@@ -100,22 +100,25 @@ func (r *Router) SetHistory(history []types.Message) {
 	r.history = history
 }
 
-// agentChatConfig returns a copy of cfg that uses the agent model. It returns
-// cfg unchanged when no separate agent model is set.
+// agentChatConfig returns a copy of cfg that uses the agent model and the
+// agent model timeout. The timeout is applied even when the model is shared,
+// because agent.model_timeout is documented for the multi-step agent.
 func agentChatConfig(cfg *config.Config) *config.Config {
-	if cfg.LLM.AgentModel == "" || cfg.LLM.AgentModel == cfg.LLM.ChatModel {
-		return cfg
-	}
 	agentCfg := *cfg
-	agentCfg.LLM.ChatModel = cfg.LLM.AgentModel
+	if cfg.LLM.AgentModel != "" && cfg.LLM.AgentModel != cfg.LLM.ChatModel {
+		agentCfg.LLM.ChatModel = cfg.LLM.AgentModel
+	}
+	if timeout, err := cfg.Agent.ModelTimeoutDuration(); err == nil {
+		agentCfg.LLM.ChatTimeout = timeout.String()
+	}
 	return &agentCfg
 }
 
 // createAgentClient builds the chat client used for agent runs. It returns nil
-// when the agent uses the same model as single-turn queries.
+// when the agent would use the same model and timeout as single-turn queries.
 func createAgentClient(cfg *config.Config) (llm.LLMClient, error) {
 	agentCfg := agentChatConfig(cfg)
-	if agentCfg == cfg {
+	if agentCfg.LLM.ChatModel == cfg.LLM.ChatModel && agentCfg.LLM.ChatTimeout == cfg.LLM.ChatTimeout {
 		return nil, nil
 	}
 	client, err := llm.CreateChatClient(agentCfg, memory.NumCtxForConfig(agentCfg))
