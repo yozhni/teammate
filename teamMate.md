@@ -2353,6 +2353,11 @@ Fix:
 - Call `VerifyTestHashes` after each applied edit; abort on that step.
 - Test asserts the run stops at the tampering step, not after `done`.
 
+Status: **fixed 2026-12-11.** `VerifyTestHashes` now runs after every applied
+edit, before the measured test. Red before: `TestRunFeature_StopsAtTamperedEdit`
+saw the model called twice and only the final check catching the change. Green
+after: `ErrTestModified` on the tampering step, one model call, no commit.
+
 **8 — major — text mode blind to stalls and refusals**
 
 Review text:
@@ -2515,6 +2520,8 @@ Run these to verify each fix yourself; they are the same tests cited above.
 | 3 | `go test ./internal/agent -run 'TestRunFeature_(BudgetFailureCleansUp\|StaysRed\|PushFailureKeepsDelivery)' -v` | gone after budget failure, kept on red and after a commit |
 | 4 | `go test ./internal/agent -run 'TestListProjectFilesOmitsConfig\|TestEditGuard_Resolve\|TestLLMFeatureModel_RedactsSecrets' -v` | config never listed, `ErrProtectedPath`, `[redacted]` in the prompt |
 | 5 | `go test ./internal/llm -run TestKeychainSetCommand -v` | darwin argv vs linux stdin, printed by the test |
+| 6 | `go test ./internal/agent -run TestIsTestPath -v` | all layouts protected, source unflagged |
+| 7 | `go test ./internal/agent -run TestRunFeature_StopsAtTamperedEdit -v` | aborts on the tampering step, one model call |
 | M5 | `go test ./internal/agent -run TestRunFeature_NoPushWithoutCommit -v` | no push, `push skipped` risk in the report |
 
 Item 2 can also be checked by hand in an empty directory:

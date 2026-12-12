@@ -768,6 +768,36 @@ func TestRunFeature_RefusesWeakeningDraftedTest(t *testing.T) {
 	}
 }
 
+// TestRunFeature_StopsAtTamperedEdit verifies the oracle is checked after every
+// applied edit, not only at the end: the run aborts on the tampering step and
+// the model is not asked for another action.
+func TestRunFeature_StopsAtTamperedEdit(t *testing.T) {
+	repo := featureRepo(t)
+	weakened := "package calc\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) {}\n"
+	original := "package calc\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) {\n\tif Add(1, 2) != 3 {\n\t\tt.Fatal(\"add\")\n\t}\n}\n"
+	model := &scriptedModel{
+		plan: subPlan(),
+		actions: []FeatureAction{
+			{Kind: ActionEdit, Edit: &EditRequest{
+				Path:         "calc/calc_test.go",
+				Content:      []byte(weakened),
+				ExpectedHash: HashContent([]byte(original)),
+			}},
+			editAction(subImpl),
+		},
+	}
+	report, err := runScripted(t, repo, model, featureConfig())
+	if !errors.Is(err, ErrTestModified) {
+		t.Fatalf("error = %v, want ErrTestModified; report:\n%s", err, report.Summary())
+	}
+	if len(model.states) != 1 {
+		t.Fatalf("model was called %d times, want 1: the run did not stop at the tampered edit", len(model.states))
+	}
+	if report.Commit != nil {
+		t.Fatal("run committed after tampering with the oracle")
+	}
+}
+
 // TestRunFeature_PreloadsPlanFiles verifies the plan's existing files are put
 // in the first prompt with their hashes, so a model can edit without a
 // separate read. The model in this test never issues a read action.

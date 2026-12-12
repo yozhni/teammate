@@ -236,7 +236,7 @@ func RunFeature(ctx context.Context, opts FeatureOptions) (report *FeatureReport
 		return report, ErrBaselineGreen
 	}
 
-	claim, err := implement(budgetCtx, opts, plan, applier, runner, report)
+	claim, err := implement(budgetCtx, opts, plan, applier, runner, report, baseTests)
 	report.ModelClaim = claim
 	if err != nil {
 		if report.Status == "" {
@@ -435,7 +435,8 @@ type stepResult struct {
 // making a decision. Refusals are bounded by maxIdenticalRefusals and
 // maxTotalRefusals instead.
 func implement(ctx context.Context, opts FeatureOptions, plan FeaturePlan,
-	applier *EditApplier, runner *TestRunner, report *FeatureReport) (string, error) {
+	applier *EditApplier, runner *TestRunner, report *FeatureReport,
+	baseTests map[string]string) (string, error) {
 	state := FeatureState{
 		Requirement: opts.Requirement,
 		Plan:        plan,
@@ -467,7 +468,7 @@ func implement(ctx context.Context, opts FeatureOptions, plan FeaturePlan,
 		if err != nil {
 			return "", err
 		}
-		result, err := applyStep(ctx, opts, plan, applier, runner, report, &state, action, changed, refusals)
+		result, err := applyStep(ctx, opts, plan, applier, runner, report, baseTests, &state, action, changed, refusals)
 		if err != nil {
 			return "", err
 		}
@@ -496,13 +497,13 @@ func nextAction(ctx context.Context, opts FeatureOptions, state FeatureState) (F
 // applyStep executes one action and reports whether it spent a step.
 func applyStep(ctx context.Context, opts FeatureOptions, plan FeaturePlan,
 	applier *EditApplier, runner *TestRunner, report *FeatureReport,
-	state *FeatureState, action FeatureAction, changed map[string]bool,
-	refusals *refusalTracker) (stepResult, error) {
+	baseTests map[string]string, state *FeatureState, action FeatureAction,
+	changed map[string]bool, refusals *refusalTracker) (stepResult, error) {
 	switch action.Kind {
 	case ActionDone:
 		return stepResult{claim: action.Claim, done: true}, nil
 	case ActionEdit:
-		outcome, err := applyModelEdit(ctx, opts, plan, applier, runner, report, state, action, changed, refusals)
+		outcome, err := applyModelEdit(ctx, opts, plan, applier, runner, report, baseTests, state, action, changed, refusals)
 		return outcome, err
 	case ActionRead:
 		return readStep(opts, applier, state, action, refusals)
@@ -536,8 +537,8 @@ func readStep(opts FeatureOptions, applier *EditApplier, state *FeatureState,
 // returns done with a claim when the edit turned the suite green.
 func applyModelEdit(ctx context.Context, opts FeatureOptions, plan FeaturePlan,
 	applier *EditApplier, runner *TestRunner, report *FeatureReport,
-	state *FeatureState, action FeatureAction, changed map[string]bool,
-	refusals *refusalTracker) (stepResult, error) {
+	baseTests map[string]string, state *FeatureState, action FeatureAction,
+	changed map[string]bool, refusals *refusalTracker) (stepResult, error) {
 	// The visible tests are the oracle: the model may not rewrite the
 	// acceptance test it is graded against. Refuse before the write, so the
 	// file on disk is untouched and the refusal is fed back to the model.
@@ -566,6 +567,11 @@ func applyModelEdit(ctx context.Context, opts FeatureOptions, plan FeaturePlan,
 	state.Files = appendNew(state.Files, result.Path)
 	if len(changed) > plan.MaxFiles {
 		return stepResult{}, fmt.Errorf("%w: more than %d files edited", ErrBudgetExceeded, plan.MaxFiles)
+	}
+	// Verify the oracle on the step that changed it, not only at the end:
+	// otherwise the model is measured against a tampered suite mid-run.
+	if err := VerifyTestHashes(applier.guard.root, baseTests); err != nil {
+		return stepResult{}, err
 	}
 	test, err := runMeasuredTest(ctx, opts, runner, report, state)
 	if err != nil {
