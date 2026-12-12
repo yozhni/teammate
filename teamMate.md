@@ -2309,6 +2309,12 @@ Fix:
   briefly visible in `ps`.
 - Test `keychainSetCommand` for both platforms so the difference is recorded.
 
+Status: **fixed 2026-12-11.** `keychainSetCommandFor` now takes the OS so both
+paths are testable; `TestKeychainSetCommand` records darwin `security ... -w
+<key>` (argv) against linux `secret-tool` (stdin). The `auth.go` comment no
+longer claims a process-listing guarantee, and `auth set-key` prints the macOS
+caveat before storing.
+
 **6 — major — `isTestPath` misses common layouts**
 
 Review text:
@@ -2491,6 +2497,27 @@ cpu 28.4 ms against a 20 ms band), but unconfirmed.
 
 Fix: none to the code. Keep the full gate log, and identify the package before
 calling it environmental.
+
+**Manual review — fixed so far (2026-12-11/12)**
+
+Run these to verify each fix yourself; they are the same tests cited above.
+
+| Item | Command | What to see |
+|------|---------|-------------|
+| 1 | `go test ./internal/agent -run TestRunFeature_RefusesWeakeningDraftedTest -v` | one refusal, drafted test byte-identical, run green |
+| 2 | `go test ./internal/agent -run TestGitOps_CommitRefusesGlobPaths -v` | `ErrOutsideProject`, HEAD unmoved |
+| 3 | `go test ./internal/agent -run 'TestRunFeature_(BudgetFailureCleansUp\|StaysRed\|PushFailureKeepsDelivery)' -v` | gone after budget failure, kept on red and after a commit |
+| 4 | `go test ./internal/agent -run 'TestListProjectFilesOmitsConfig\|TestEditGuard_Resolve\|TestLLMFeatureModel_RedactsSecrets' -v` | config never listed, `ErrProtectedPath`, `[redacted]` in the prompt |
+| 5 | `go test ./internal/llm -run TestKeychainSetCommand -v` | darwin argv vs linux stdin, printed by the test |
+| M5 | `go test ./internal/agent -run TestRunFeature_NoPushWithoutCommit -v` | no push, `push skipped` risk in the report |
+
+Item 2 can also be checked by hand in an empty directory:
+
+```sh
+git init -q && git config user.email t@e && git config user.name t
+printf x > '*' && printf y > other.txt && git add -A && git commit -qm t
+git add -- ':(literal)*' && git status --short   # only '*' is staged
+```
 
 **Fix order.** 1 and 2 first, each with a red-before test; then 3 (cleanup),
 4 and 5 (credential exposure), then 6–10 and the minors.

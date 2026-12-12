@@ -113,7 +113,15 @@ func KeychainDelete(provider string) error {
 
 // keychainSetCommand returns the platform command that stores a key.
 func keychainSetCommand(provider, key string) (string, []string, string) {
-	switch runtime.GOOS {
+	return keychainSetCommandFor(runtime.GOOS, provider, key)
+}
+
+// keychainSetCommandFor returns the command that stores a key on goos. Linux
+// passes the key on stdin; darwin must pass it as an argument because
+// security(1) has no documented stdin password input, which makes it briefly
+// visible in the process list. The third value is the stdin payload.
+func keychainSetCommandFor(goos, provider, key string) (string, []string, string) {
+	switch goos {
 	case "darwin":
 		return "security", []string{"add-generic-password", "-U", "-s", keychainService, "-a", provider, "-w", key}, ""
 	case "linux":

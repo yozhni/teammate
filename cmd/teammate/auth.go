@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -22,8 +23,11 @@ func createAuthCmd() *cobra.Command {
 	return cmd
 }
 
-// createAuthSetKeyCmd stores a key read from stdin so it never appears in the
-// shell history or in a process listing.
+// createAuthSetKeyCmd stores a key read from stdin, so it never enters the
+// shell history or a typed command line. The keychain backend may still expose
+// it briefly: on macOS security(1) takes the password in argv and the value is
+// visible in the process list; on Linux it is passed on stdin. runAuthSetKey
+// prints that caveat on macOS.
 func createAuthSetKeyCmd() *cobra.Command {
 	var provider string
 	cmd := &cobra.Command{
@@ -54,6 +58,9 @@ func runAuthSetKey(in io.Reader, provider string, store func(string, string) err
 	key := strings.TrimSpace(string(raw))
 	if key == "" {
 		return fmt.Errorf("no key on stdin")
+	}
+	if runtime.GOOS == "darwin" {
+		fmt.Fprintln(os.Stderr, "note: macOS passes the key to security(1) as an argument; it is briefly visible in the process list")
 	}
 	if err := store(provider, key); err != nil {
 		return fmt.Errorf("store key: %w", err)
