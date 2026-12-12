@@ -145,9 +145,6 @@ func NewTestRunner(cfg TestRunnerConfig) (*TestRunner, error) {
 	}, nil
 }
 
-// Sandbox returns the normalised sandbox mode.
-func (r *TestRunner) Sandbox() string { return r.sandbox }
-
 // Run executes the configured command once. A failing command is a TestResult
 // with a non-zero exit code; infrastructure failures return an error.
 func (r *TestRunner) Run(ctx context.Context) (TestResult, error) {

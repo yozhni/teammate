@@ -457,11 +457,9 @@ func implement(ctx context.Context, opts FeatureOptions, plan FeaturePlan,
 
 	steps := 0
 	refusals := &refusalTracker{}
-	maxIterations := plan.MaxSteps + maxTotalRefusals + 1
-	for iterations := 0; steps < plan.MaxSteps; iterations++ {
-		if iterations > maxIterations {
-			return "", fmt.Errorf("%w: %d iterations without progress", ErrBudgetExceeded, iterations)
-		}
+	// Refusals do not spend a step, but refusalTracker bounds them, so this
+	// loop cannot spin without either making progress or returning.
+	for steps < plan.MaxSteps {
 		if err := ctx.Err(); err != nil {
 			return "", fmt.Errorf("%w: %w", ErrBudgetExceeded, err)
 		}

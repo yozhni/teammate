@@ -330,6 +330,65 @@ func TestRunFeature_PushFailureKeepsDelivery(t *testing.T) {
 	}
 }
 
+// TestRunFeature_ReportsUnknownAction verifies the invalid-action branch is
+// reachable through the FeatureModel interface: the refusal names the action
+// and the run continues.
+func TestRunFeature_ReportsUnknownAction(t *testing.T) {
+	repo := featureRepo(t)
+	var refused []string
+	model := &scriptedModel{
+		plan: subPlan(),
+		actions: []FeatureAction{
+			{Kind: "teleport"},
+			editAction(subImpl),
+			{Kind: ActionTest},
+			{Kind: ActionDone, Claim: "sub added"},
+		},
+	}
+	report, err := runScripted(t, repo, model, featureConfig(), func(opts *FeatureOptions) {
+		opts.Observer = func(event FeatureEvent) {
+			if message, ok := event.Data.(string); ok && event.Type == EventRefused {
+				refused = append(refused, message)
+			}
+		}
+	})
+	if err != nil {
+		t.Fatalf("error = %v; report:\n%s", err, report.Summary())
+	}
+	if len(refused) != 1 {
+		t.Fatalf("refusals = %v, want one", refused)
+	}
+	if !strings.Contains(refused[0], ErrInvalidAction.Error()) || !strings.Contains(refused[0], "teleport") {
+		t.Fatalf("refusal does not name the invalid action: %q", refused[0])
+	}
+}
+
+// TestWritePlanTestsRefusesExistingPath verifies a drafted test never
+// overwrites an existing file, so the oracle cannot be replaced by the write
+// step even if validation was bypassed.
+func TestWritePlanTestsRefusesExistingPath(t *testing.T) {
+	fx := newEditFixture(t, config.EditsAllow)
+	original, err := os.ReadFile(filepath.Join(fx.root, "main.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := FeaturePlan{Tests: []TestSpec{{
+		Path: "main.go", Name: "existing file", Content: "package main\n",
+	}}}
+
+	_, err = writePlanTests(fx.applier, plan)
+	if !errors.Is(err, ErrTestPathExists) {
+		t.Fatalf("error = %v, want ErrTestPathExists", err)
+	}
+	after, readErr := os.ReadFile(filepath.Join(fx.root, "main.go"))
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if string(after) != string(original) {
+		t.Fatalf("existing file changed from %q to %q", original, after)
+	}
+}
+
 // TestRunFeature_NoPushWithoutCommit verifies push: auto with commit: manual
 // does not publish a branch that contains no feature commit.
 func TestRunFeature_NoPushWithoutCommit(t *testing.T) {

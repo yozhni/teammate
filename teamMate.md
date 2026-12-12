@@ -2485,6 +2485,14 @@ dead. `maxIterations` and `TestRunner.Sandbox()` are genuinely dead.
 Fix: delete the two dead items; add a fake-model test for invalid actions; test
 `writePlanTests` directly if its `ErrTestPathExists` defense stays.
 
+Status: **fixed 2026-12-12.** Removed the `maxIterations` backstop (bounded by
+`refusalTracker`, never reached) and the unused `TestRunner.Sandbox()`.
+`TestRunFeature_ReportsUnknownAction` drives `Kind: "teleport"` through a
+scripted model and sees one refusal naming `invalid feature action`; the run
+continues to green. `TestWritePlanTestsRefusesExistingPath` shows the write step
+returns `ErrTestPathExists` and leaves the file untouched. Both are
+documentation tests for live defensive code, not fixes.
+
 *Push without a commit.*
 
 Review text:
