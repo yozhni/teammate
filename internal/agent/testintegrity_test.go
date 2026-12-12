@@ -20,9 +20,17 @@ func TestIsTestPath(t *testing.T) {
 		{"src/app.spec.jsx", true},
 		{"src/AppTest.java", true},
 		{"tests/integration/flow.go", true},
+		{"src/__tests__/app.js", true},
+		{"e2e/login.spec.ts", true},
+		{"spec/models/user_spec.rb", true},
+		{"internal/testdata/golden.json", true},
+		{"fixtures/data.json", true},
+		{"src/button.cy.ts", true},
+		{"cdk/test/handler.go", true},
 		{"latest.go", false},
 		{"contest.md", false},
 		{"src/app.ts", false},
+		{"src/specification.go", false},
 		{"README.md", false},
 	}
 	for _, test := range tests {

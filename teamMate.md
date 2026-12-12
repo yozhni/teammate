@@ -2332,6 +2332,12 @@ Fix:
   `tests`, `__tests__`, `testdata`, `spec`, `e2e`, `fixtures`).
 - One red-before row per previously missed layout.
 
+Status: **fixed 2026-12-11.** Five rows were red before the change
+(`__tests__/`, `testdata/`, `fixtures/`, `.cy.`, `cdk/test/`) and are green
+after. The matcher is now a suffix table plus a directory table (`test`,
+`tests`, `__tests__`, `testdata`, `spec`, `specs`, `e2e`, `fixtures`); source
+files and `specification.go` stay unflagged.
+
 **7 — major — oracle verified only at the end**
 
 Review text:

@@ -29,6 +29,28 @@ var testIntegritySkipDirs = map[string]bool{
 	"__pycache__":  true,
 }
 
+// testPathSuffixes are file-name suffixes that mark a test file.
+var testPathSuffixes = []string{
+	"_test.go", "_test.py", "_test.rs", "_test.dart", "_test.exs",
+	"_test.rb", "_spec.rb", "_test.c", "_test.cpp", "_test.cc",
+	"test.java", "tests.java", "test.kt", "tests.kt",
+	"test.cs", "tests.cs", "spec.ts", "spec.tsx", "spec.js", "spec.jsx",
+}
+
+// testDirNames are directories whose contents are test material. Fixtures and
+// golden files are included: changing test data can make a wrong
+// implementation pass, so it is part of the oracle.
+var testDirNames = map[string]bool{
+	"test":      true,
+	"tests":     true,
+	"__tests__": true,
+	"testdata":  true,
+	"spec":      true,
+	"specs":     true,
+	"e2e":       true,
+	"fixtures":  true,
+}
+
 // isTestPath reports whether path looks like a test file for a supported
 // language. The check is deliberately conservative: a false positive only
 // protects a file the model should not edit without a human decision.
@@ -36,12 +58,10 @@ func isTestPath(path string) bool {
 	p := strings.ToLower(filepath.ToSlash(path))
 	base := filepath.Base(p)
 
-	for _, suffix := range []string{
-		"_test.go", "_test.py", "_test.rs", "_test.dart", "_test.exs",
-		"_test.rb", "_spec.rb", "_test.c", "_test.cpp", "_test.cc",
-		"test.java", "tests.java", "test.kt", "tests.kt",
-		"test.cs", "tests.cs", "spec.ts", "spec.tsx", "spec.js", "spec.jsx",
-	} {
+	if testDirNames[p] {
+		return true
+	}
+	for _, suffix := range testPathSuffixes {
 		if strings.HasSuffix(base, suffix) {
 			return true
 		}
@@ -49,10 +69,16 @@ func isTestPath(path string) bool {
 	if strings.HasPrefix(base, "test_") && strings.HasSuffix(base, ".py") {
 		return true
 	}
-	if strings.Contains(base, ".test.") || strings.Contains(base, ".spec.") {
+	if strings.Contains(base, ".test.") || strings.Contains(base, ".spec.") || strings.Contains(base, ".cy.") {
 		return true
 	}
-	return p == "tests" || strings.HasPrefix(p, "tests/") || strings.Contains(p, "/tests/")
+	parts := strings.Split(p, "/")
+	for _, part := range parts[:len(parts)-1] {
+		if testDirNames[part] {
+			return true
+		}
+	}
+	return false
 }
 
 // SnapshotTestHashes records the content hash of every existing test file in
