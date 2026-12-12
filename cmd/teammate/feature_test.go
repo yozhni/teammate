@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -11,6 +12,36 @@ import (
 
 	"github.com/yozhni/teammate/internal/agent"
 )
+
+// TestJSONStreamWritesEventsAndReport verifies the --json path emits one NDJSON
+// object per event and a final report that carries the run error.
+func TestJSONStreamWritesEventsAndReport(t *testing.T) {
+	var buf bytes.Buffer
+	observe := jsonObserver(&buf)
+	observe(agent.FeatureEvent{Type: agent.EventPlan, Data: agent.FeaturePlan{Summary: "add Sub"}})
+	emitReportEvent(&buf, &agent.FeatureReport{Status: agent.StatusFailed}, errors.New("budget exceeded"))
+
+	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("lines = %d, want 2:\n%s", len(lines), buf.String())
+	}
+	var first, last map[string]any
+	if err := json.Unmarshal([]byte(lines[0]), &first); err != nil {
+		t.Fatal(err)
+	}
+	if first["type"] != agent.EventPlan {
+		t.Fatalf("first event type = %v, want %s", first["type"], agent.EventPlan)
+	}
+	if err := json.Unmarshal([]byte(lines[1]), &last); err != nil {
+		t.Fatal(err)
+	}
+	if last["type"] != "report" || last["error"] != "budget exceeded" {
+		t.Fatalf("report = %v", last)
+	}
+	if _, ok := last["report"]; !ok {
+		t.Fatal("report record has no report payload")
+	}
+}
 
 // TestTextObserverShowsRefusalsAndStalls verifies text mode is not blind to a
 // refused action or a slow model call, and stays quiet for a routine call.

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -131,14 +132,14 @@ func runFeatureCmd(cmd *cobra.Command, opts featureCLIOptions) error {
 		}
 	}
 	if opts.jsonOut {
-		runOpts.Observer = jsonObserver()
+		runOpts.Observer = jsonObserver(os.Stdout)
 	} else {
 		runOpts.Observer = textObserver(cmd.ErrOrStderr())
 	}
 
 	report, runErr := agent.RunFeature(cmd.Context(), runOpts)
 	if opts.jsonOut {
-		emitReportEvent(report, runErr)
+		emitReportEvent(os.Stdout, report, runErr)
 		return runErr
 	}
 	printErr := printFeatureReport(report, runErr)
@@ -168,9 +169,9 @@ func cliApprover(opts featureCLIOptions) (agent.PlanApprover, error) {
 	}), nil
 }
 
-// jsonObserver writes one NDJSON event per line.
-func jsonObserver() func(agent.FeatureEvent) {
-	encoder := json.NewEncoder(os.Stdout)
+// jsonObserver writes one NDJSON event per line to w.
+func jsonObserver(w io.Writer) func(agent.FeatureEvent) {
+	encoder := json.NewEncoder(w)
 	return func(event agent.FeatureEvent) {
 		if err := encoder.Encode(event); err != nil {
 			fmt.Fprintf(os.Stderr, "Warning: write event: %v\n", err)
@@ -178,13 +179,13 @@ func jsonObserver() func(agent.FeatureEvent) {
 	}
 }
 
-// emitReportEvent writes the final NDJSON record.
-func emitReportEvent(report *agent.FeatureReport, runErr error) {
+// emitReportEvent writes the final NDJSON record to w.
+func emitReportEvent(w io.Writer, report *agent.FeatureReport, runErr error) {
 	event := map[string]any{"type": "report", "report": report}
 	if runErr != nil {
 		event["error"] = runErr.Error()
 	}
-	if err := json.NewEncoder(os.Stdout).Encode(event); err != nil {
+	if err := json.NewEncoder(w).Encode(event); err != nil {
 		fmt.Fprintf(os.Stderr, "Warning: write report: %v\n", err)
 	}
 }

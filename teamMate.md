@@ -2539,6 +2539,16 @@ Judgment: accurate; every gap maps to an issue above (8 and 10, 3 and push,
 Fix: attach each test to the fix that owns it instead of a separate coverage
 project.
 
+Status: **closed 2026-12-12.** Each gap now has a test attached to its issue:
+observers and report printing (`TestTextObserverShowsRefusalsAndStalls`,
+`TestJSONStreamWritesEventsAndReport`), deliver push
+(`TestRunFeature_PushFailureKeepsDelivery`, `TestRunFeature_NoPushWithoutCommit`),
+retention (`TestRunFeature_BudgetFailureCleansUp`, `TestRunFeature_StaysRed`),
+config never in a prompt (`TestListProjectFilesOmitsConfig`,
+`TestLLMFeatureModel_RedactsSecrets`), keychain
+(`TestKeychainSetCommand`). `runFeatureCmd` itself still has no end-to-end test;
+its observers, report encoder and approval gate are covered directly.
+
 **Open item — unnumbered in the review**
 
 Review text:
@@ -2572,6 +2582,10 @@ Run these to verify each fix yourself; they are the same tests cited above.
 | 9 | `go test ./internal/agent -run TestFeaturePlan_ValidateCountsTestsAgainstMaxFiles -v` | fails at validation, names `agent.max_files` |
 | 10 | `go test ./internal/router -run TestAgentChatConfigAppliesModelTimeout -v` | 90s reaches the agent config |
 | M5 | `go test ./internal/agent -run TestRunFeature_NoPushWithoutCommit -v` | no push, `push skipped` risk in the report |
+| JSON | `go test ./cmd/teammate -run TestJSONStreamWritesEventsAndReport -v` | one NDJSON per event, report carries the error |
+| size/root | `go test ./internal/agent -run 'TestReadLimited\|TestSnapshotStore_RestoreRefusesOtherRoot' -v` | `ErrFileTooLarge`; cross-worktree restore refused |
+| symbols | `go test ./internal/agent -run TestValidateDraftedTestSymbols -v` | const, var, type and grouped var rejected; method allowed |
+| dead code | `go test ./internal/agent -run 'TestRunFeature_ReportsUnknownAction\|TestWritePlanTestsRefusesExistingPath' -v` | action named in one refusal; existing test file untouched |
 
 Item 2 can also be checked by hand in an empty directory:
 
