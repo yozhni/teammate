@@ -590,7 +590,12 @@ func TestCustomClient_ChatStream_StallError(t *testing.T) {
 // spaced within the idle window survives: slow generation must NOT be killed by
 // the total-deadline bug.
 func TestCustomClient_ChatStream_SlowProgress(t *testing.T) {
-	const idle = 300 * time.Millisecond
+	// The idle window must be generous: the point is that the total stream
+	// time can exceed it, not that a 150ms gap survives a loaded machine. A
+	// 300ms window failed in `make test` when all packages ran in parallel.
+	const idle = 2 * time.Second
+	const chunks = 10
+	const gap = idle / 8
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/x-ndjson")
@@ -599,11 +604,11 @@ func TestCustomClient_ChatStream_SlowProgress(t *testing.T) {
 			t.Fatal("response writer does not support flushing")
 		}
 
-		for i := 0; i < 3; i++ {
+		for i := 0; i < chunks; i++ {
 			resp := chatResponse{Message: Message{Role: "assistant", Content: "x"}}
 			json.NewEncoder(w).Encode(resp) //nolint:errcheck // best-effort test handler
 			flusher.Flush()
-			time.Sleep(idle / 2) // gap well below the idle window
+			time.Sleep(gap) // each gap is 1/8 of the idle window
 		}
 		final := chatResponse{Done: true}
 		json.NewEncoder(w).Encode(final) //nolint:errcheck // best-effort test handler
@@ -622,8 +627,8 @@ func TestCustomClient_ChatStream_SlowProgress(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ChatStream() with slow-but-progressing chunks failed: %v", err)
 	}
-	if collected != "xxx" {
-		t.Errorf("expected %q, got %q", "xxx", collected)
+	if want := strings.Repeat("x", chunks); collected != want {
+		t.Errorf("expected %q, got %q", want, collected)
 	}
 }
 

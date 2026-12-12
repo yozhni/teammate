@@ -2562,8 +2562,23 @@ occurrence, not reproducible, not proven a flake. Same shape as the known
 load-sensitive `TestParseRealProjectLatency/gin` failure (wall 50.1 ms vs
 cpu 28.4 ms against a 20 ms band), but unconfirmed.
 
-Fix: none to the code. Keep the full gate log, and identify the package before
-calling it environmental.
+Fix: none to the code, keep the full gate log and identify the package — which
+is what reproduced it. Once identified, the fix is the test's timing margins,
+not the idle-window code.
+
+Status: **reproduced and fixed 2026-12-12.** The full log identified the
+package: `internal/llm`, `TestCustomClient_ChatStream_SlowProgress`, with
+`no response from ollama within 300ms (connection stalled)` at 0.64 s. The test
+used a 300 ms idle window and 150 ms gaps, so package-parallel scheduling
+stretched one gap past the window. The mechanics under test are sound; the
+assertion was too tight. The window is now 2 s with ten 250 ms chunks (total
+2.5 s > idle, each gap 1/8 of it), which still proves slow progress is not cut
+by a total deadline. Evidence: 15 consecutive runs green, including
+`GOMAXPROCS=1`; `make commit-check` then exited 0 with zero FAIL lines. Red
+before: the first full `make commit-check` of this session failed on this
+test. Full log kept at `/private/var/folders/.../opencode/commit-check.log`;
+green at `commit-check2.log`. The earlier occurrence is the same defect, not
+an unexplained flake.
 
 **Manual review — fixed so far (2026-12-11/12)**
 
