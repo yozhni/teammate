@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yozhni/teammate/internal/config"
@@ -45,6 +46,10 @@ type TestRunnerConfig struct {
 	Sandbox string
 	// SandboxImage is required for the docker sandbox.
 	SandboxImage string
+	// SandboxModuleCache is an absolute host path mounted read-only into the
+	// docker sandbox as the Go module cache. Empty leaves the container with
+	// no module cache, so the tested repository must have no dependencies.
+	SandboxModuleCache string
 	// MaxOutputBytes caps retained output. Zero uses one megabyte.
 	MaxOutputBytes int
 	// LookPath resolves executables; nil uses exec.LookPath.
@@ -75,13 +80,17 @@ func (r TestResult) Passed() bool {
 
 // TestRunner runs the configured command in a worktree without a shell.
 type TestRunner struct {
-	root      string
-	command   string
-	timeout   time.Duration
-	sandbox   string
-	image     string
-	maxOutput int
-	lookPath  func(string) (string, error)
+	root        string
+	command     string
+	timeout     time.Duration
+	sandbox     string
+	image       string
+	moduleCache string
+	maxOutput   int
+	lookPath    func(string) (string, error)
+	// mountOnce keeps the worktree-visibility probe to one container per run.
+	mountOnce sync.Once
+	mountErr  error
 	// env overrides the sanitized environment; tests set it, production uses
 	// testEnv.
 	env []string
@@ -129,20 +138,39 @@ func NewTestRunner(cfg TestRunnerConfig) (*TestRunner, error) {
 		lookPath = exec.LookPath
 	}
 
+	if err := validateModuleCache(strings.TrimSpace(cfg.SandboxModuleCache)); err != nil {
+		return nil, err
+	}
 	if cfg.Command != "" {
 		if _, err := ParseTestCommand(cfg.Command); err != nil {
 			return nil, err
 		}
 	}
 	return &TestRunner{
-		root:      root,
-		command:   cfg.Command,
-		timeout:   timeout,
-		sandbox:   sandbox,
-		image:     cfg.SandboxImage,
-		maxOutput: maxOutput,
-		lookPath:  lookPath,
+		root:        root,
+		command:     cfg.Command,
+		timeout:     timeout,
+		sandbox:     sandbox,
+		image:       cfg.SandboxImage,
+		moduleCache: strings.TrimSpace(cfg.SandboxModuleCache),
+		maxOutput:   maxOutput,
+		lookPath:    lookPath,
 	}, nil
+}
+
+// validateModuleCache checks an optional host module cache before a run starts.
+func validateModuleCache(path string) error {
+	if path == "" {
+		return nil
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return fmt.Errorf("agent.sandbox_module_cache: %w", err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("agent.sandbox_module_cache is not a directory")
+	}
+	return nil
 }
 
 // Run executes the configured command once. A failing command is a TestResult
@@ -161,7 +189,7 @@ func (r *TestRunner) Run(ctx context.Context) (TestResult, error) {
 // runArgv executes one already-parsed argv through the sandbox. It is split
 // from Run so tests can run the current binary as a scripted child.
 func (r *TestRunner) runArgv(ctx context.Context, argv []string) (TestResult, error) {
-	command, err := BuildSandboxCommand(r.sandbox, r.image, r.root, argv)
+	command, err := BuildSandboxCommand(r.sandbox, r.image, r.moduleCache, r.root, argv)
 	if err != nil {
 		return TestResult{ExitCode: -1}, err
 	}
@@ -172,6 +200,9 @@ func (r *TestRunner) runArgv(ctx context.Context, argv []string) (TestResult, er
 		}
 		return TestResult{ExitCode: -1}, fmt.Errorf("test command %q not found: %w", command[0], err)
 	}
+	if err := r.checkWorktreeMount(ctx, binary); err != nil {
+		return TestResult{ExitCode: -1}, err
+	}
 
 	runCtx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
@@ -179,10 +210,7 @@ func (r *TestRunner) runArgv(ctx context.Context, argv []string) (TestResult, er
 	//nolint:gosec // the command is the user's configured allowlist entry, exec'd without a shell.
 	cmd := exec.CommandContext(runCtx, binary, command[1:]...)
 	cmd.Dir = r.root
-	cmd.Env = r.env
-	if cmd.Env == nil {
-		cmd.Env = testEnv()
-	}
+	cmd.Env = r.commandEnv()
 	prepareCommand(cmd)
 	output := &cappedBuffer{limit: r.maxOutput}
 	cmd.Stdout = output
@@ -350,9 +378,11 @@ func testEnv() []string {
 }
 
 // BuildSandboxCommand returns the argv used to run command in the configured
-// sandbox. The docker form mounts only the worktree, disables networking and
-// applies CPU, memory and PID limits.
-func BuildSandboxCommand(mode, image, worktree string, argv []string) ([]string, error) {
+// sandbox. The docker form mounts only the worktree and an optional read-only
+// module cache, disables networking and applies CPU, memory and PID limits.
+// /tmp is mounted exec: Docker Desktop's tmpfs defaults to noexec, and go test
+// runs its compiled test binary from there.
+func BuildSandboxCommand(mode, image, moduleCache, worktree string, argv []string) ([]string, error) {
 	if len(argv) == 0 {
 		return nil, fmt.Errorf("%w: command is empty", ErrInvalidCommand)
 	}
@@ -369,18 +399,31 @@ func BuildSandboxCommand(mode, image, worktree string, argv []string) ([]string,
 		if worktree == "" || !filepath.IsAbs(worktree) {
 			return nil, fmt.Errorf("sandbox worktree must be an absolute path")
 		}
-		dockerArgs := make([]string, 0, 25+len(argv))
-		dockerArgs = append(dockerArgs,
+		dockerArgs := []string{
 			"docker", "run", "--rm",
 			"--network", "none",
 			"--cpus", "2",
 			"--memory", "2g",
 			"--pids-limit", "256",
 			"--read-only",
-			"--tmpfs", "/tmp",
+			"--tmpfs", "/tmp:exec",
 			"-e", "HOME=/tmp",
 			"-e", "GOCACHE=/tmp/go-cache",
+			"-e", "GOMODCACHE=/tmp/go-modcache",
 			"-e", "TMPDIR=/tmp",
+			// The sandbox has no network, so a module download that was not
+			// cached must fail with a clear message instead of hanging.
+			"-e", "GOPROXY=off",
+		}
+		if moduleCache != "" {
+			if !filepath.IsAbs(moduleCache) {
+				return nil, fmt.Errorf("sandbox module cache must be an absolute path")
+			}
+			dockerArgs = append(dockerArgs,
+				"-v", moduleCache+":/gomodcache:ro",
+				"-e", "GOMODCACHE=/gomodcache")
+		}
+		dockerArgs = append(dockerArgs,
 			"-v", worktree+":/work",
 			"-w", "/work",
 			image,
@@ -389,6 +432,80 @@ func BuildSandboxCommand(mode, image, worktree string, argv []string) ([]string,
 	default:
 		return nil, fmt.Errorf("unknown sandbox %q", mode)
 	}
+}
+
+// mountProbePath is the sentinel, relative to the worktree, that the sandbox
+// reads back. It lives in .teammate, which is already excluded from git.
+const mountProbePath = ".teammate/mount-probe"
+
+// mountProbeTimeout bounds the visibility check, independently of the test
+// timeout.
+const mountProbeTimeout = 30 * time.Second
+
+// commandEnv returns the environment for the test child.
+func (r *TestRunner) commandEnv() []string {
+	if r.env != nil {
+		return r.env
+	}
+	return testEnv()
+}
+
+// checkWorktreeMount proves once per runner that the worktree is visible at
+// /work inside the sandbox. A runtime that does not share the worktree base
+// mount an empty directory; without this check the tests would fail for a
+// reason unrelated to the code under test.
+func (r *TestRunner) checkWorktreeMount(ctx context.Context, dockerBinary string) error {
+	if r.sandbox != config.SandboxDocker {
+		return nil
+	}
+	r.mountOnce.Do(func() {
+		r.mountErr = r.probeWorktreeMount(ctx, dockerBinary)
+	})
+	return r.mountErr
+}
+
+// probeWorktreeMount writes a random token into the worktree, reads it back
+// from inside a container and reports a mismatch as a sandbox error.
+func (r *TestRunner) probeWorktreeMount(ctx context.Context, dockerBinary string) (err error) {
+	token := fmt.Sprintf("%s-%d", filepath.Base(r.root), time.Now().UnixNano())
+	hostPath := filepath.Join(r.root, mountProbePath)
+	if err := os.MkdirAll(filepath.Dir(hostPath), 0o700); err != nil {
+		return fmt.Errorf("create mount probe: %w", err)
+	}
+	if err := os.WriteFile(hostPath, []byte(token), 0o600); err != nil {
+		return fmt.Errorf("write mount probe: %w", err)
+	}
+	defer func() {
+		if removeErr := os.Remove(hostPath); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+			err = errors.Join(err, fmt.Errorf("remove mount probe: %w", removeErr))
+		}
+	}()
+
+	probeCtx, cancel := context.WithTimeout(ctx, mountProbeTimeout)
+	defer cancel()
+	args := []string{
+		"run", "--rm", "--network", "none", "--read-only",
+		"--entrypoint", "sh",
+		"-v", r.root + ":/work",
+		"-w", "/work",
+		r.image,
+		"-c", "cat " + mountProbePath,
+	}
+	//nolint:gosec // dockerBinary is resolved by LookPath; args are constructed here.
+	cmd := exec.CommandContext(probeCtx, dockerBinary, args...)
+	cmd.Env = r.commandEnv()
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("%w: cannot read the worktree inside %s: %v: %s",
+			ErrSandboxUnavailable, r.image, err, strings.TrimSpace(out.String()))
+	}
+	if got := strings.TrimSpace(out.String()); got != token {
+		return fmt.Errorf("%w: worktree %s is not shared with the Docker VM (read %q); place the worktree under a shared path with --base-dir or configure file sharing",
+			ErrSandboxUnavailable, r.root, got)
+	}
+	return nil
 }
 
 // validateSandboxImage rejects an image that could be read as a docker flag or

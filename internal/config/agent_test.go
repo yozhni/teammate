@@ -56,6 +56,7 @@ agent:
   model_timeout: "2m"
   sandbox: docker
   sandbox_image: "golang:1.26"
+  sandbox_module_cache: "/tmp/gomodcache"
   plan: auto
   git:
     commit: on_green
@@ -80,6 +81,9 @@ agent:
 	if agent.SandboxImage != "golang:1.26" {
 		t.Errorf("sandbox image = %q", agent.SandboxImage)
 	}
+	if agent.SandboxModuleCache != "/tmp/gomodcache" {
+		t.Errorf("sandbox module cache = %q", agent.SandboxModuleCache)
+	}
 	if agent.Git.Commit != GitOnGreen || agent.Git.Push != GitAuto || agent.Git.Remote != "upstream" {
 		t.Errorf("git = %q/%q/%q", agent.Git.Commit, agent.Git.Push, agent.Git.Remote)
 	}
@@ -101,6 +105,7 @@ func TestAgentConfig_Invalid(t *testing.T) {
 		{"commit", "agent:\n  git:\n    commit: always\n", "agent.git.commit"},
 		{"push", "agent:\n  git:\n    push: sometimes\n", "agent.git.push"},
 		{"docker image", "agent:\n  sandbox: docker\n", "agent.sandbox_image"},
+		{"relative module cache", "agent:\n  sandbox_module_cache: pkg/mod\n", "agent.sandbox_module_cache"},
 		{"timeout parse", "agent:\n  test_timeout: soon\n", "agent.test_timeout"},
 		{"timeout zero", "agent:\n  test_timeout: 0s\n", "agent.test_timeout"},
 		{"model timeout parse", "agent:\n  model_timeout: soon\n", "agent.model_timeout"},

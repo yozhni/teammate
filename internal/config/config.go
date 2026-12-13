@@ -107,6 +107,12 @@ type AgentConfig struct {
 	// It is required in that mode.
 	SandboxImage string `yaml:"sandbox_image"`
 
+	// SandboxModuleCache is the host Go module cache mounted read-only at
+	// /gomodcache when Sandbox is "docker". The container has no network, so a
+	// repository with dependencies needs this cache to build. Empty means the
+	// tests must be dependency-free.
+	SandboxModuleCache string `yaml:"sandbox_module_cache"`
+
 	// Plan is the approval checkpoint: "manual" or "auto".
 	// Default: "manual"
 	Plan string `yaml:"plan"`
@@ -247,6 +253,9 @@ func (a *AgentConfig) validateEnums() error {
 	}
 	if a.Sandbox == SandboxDocker && strings.TrimSpace(a.SandboxImage) == "" {
 		return fmt.Errorf("agent.sandbox_image is required when agent.sandbox is docker")
+	}
+	if cache := strings.TrimSpace(a.SandboxModuleCache); cache != "" && !filepath.IsAbs(cache) {
+		return fmt.Errorf("agent.sandbox_module_cache must be an absolute path, got %q", cache)
 	}
 	return nil
 }

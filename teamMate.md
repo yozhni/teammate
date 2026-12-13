@@ -1963,6 +1963,7 @@ review surface.
 | `agent.model_timeout` | duration | `3m` | bounds one plan/coding model call |
 | `agent.sandbox` | `none`/`docker` | `none` | run tests in an isolated container |
 | `agent.sandbox_image` | string | empty | required when `sandbox: docker` |
+| `agent.sandbox_module_cache` | absolute path | empty | host Go module cache mounted read-only at `/gomodcache`; needed for repositories with dependencies because the container has no network |
 | `agent.plan` | `manual`/`auto` | `manual` | approval checkpoint before code |
 | `agent.git.commit` | `on_green`/`manual`/`off` | `manual` | commit after green tests, on request, or never |
 | `agent.git.push` | `auto`/`manual`/`off` | `manual` | push the feature branch, ask, or never |
@@ -2153,8 +2154,8 @@ fixes below the same tests were 0/5.
 unread-file test, O3 (per-call timing events, no retry after a client timeout,
 accurate timeout message), O9 (environment > keychain > plaintext with a
 warning; `agent_model` first-class; `teammate auth set-key|clear|status`).
-Still open: O4 Docker, O5 MCP gating, O6 extension UI, O7 CI smoke, O10 formal
-batches.
+Still open: O5 MCP gating, O6 extension UI, O7 CI smoke, O10 formal batches.
+O4 is closed: see "O4 Docker sandbox verified" below.
 
 **O8 implemented 2026-12-09, before its scheduled slot.** Refusals no longer
 spend a step; three consecutive identical refusals abort with `ErrRefusalLoop`;
@@ -2676,15 +2677,53 @@ path. Effort is focused work, not calendar promises.
 | Thu 2026-12-17 | **O6c** plan/diff/report webview + trust settings | 2-3 h | Plan, diff stat and report render in the webview; workspace trust and `agent.edits` surfaced; `make extension-test` green |
 | Fri 2026-12-18 | **O10** formal measurement | 2-2.5 h | Two 30-run batches, stall count reported separately, `docs/C21_change_result.md` published, gate ≥26/30 |
 | Fri 2026-12-18 | **O7** CI smoke (only if O10 is green) | 1-2 h | Nightly two-run smoke is observational; weekly `feature-eval.yml` added; monthly minutes stay under 2,000 |
-| Unscheduled | **O4** Docker sandbox | ~1 h + host | Blocked: this machine has no Docker daemon. Needs a host with a daemon before the isolation claim can be made |
+| Sun 2026-12-13 | **O4** Docker sandbox | done | Verified on Docker Desktop 29.7.2: full feature run in the container, read-only root, worktree writable, network disabled, offline module cache. Two sandbox bugs found and fixed: `--tmpfs /tmp` was noexec, and the container needed a module cache mount |
+
+**O4 Docker sandbox verified (2026-12-13).** Host: macOS arm64, Docker Desktop
+29.7.2 (daemon was installed but not running; `open -a Docker` was the whole
+host fix), image `golang:1.26`, host module cache mounted read-only. Suite:
+`internal/agent/sandbox_docker_test.go`, opt-in so the default test run stays
+offline:
+
+```sh
+TEAMMATE_DOCKER_TEST=1 TEAMMATE_GOMODCACHE="$(go env GOMODCACHE)" \
+  go test ./internal/agent -run TestDockerSandbox -v
+```
+
+- `TestDockerSandbox_RunsFixture` (36 s): a full feature run — plan, visible
+  tests, edits, measured suite — inside the container; report green with a
+  commit.
+- `TestDockerSandbox_Isolation` (1.8 s): writing to `/etc` fails, a write under
+  `/work` appears on the host, `/dev/tcp/1.1.1.1/80` fails.
+- `TestDockerSandbox_UsesModuleCache` (16 s): a cobra-importing fixture fails
+  offline with `GOPROXY=off` and passes with the read-only cache mount.
+
+Two sandbox defects were found by running the suite, both fixed with tests:
+
+1. **`--tmpfs /tmp` is noexec on Docker Desktop.** `go test` compiles the test
+   binary into `TMPDIR` and could not exec it: `fork/exec
+   /tmp/go-build.../agent.test: permission denied`. The argv is now
+   `--tmpfs /tmp:exec`.
+2. **No module cache.** With `HOME=/tmp` the image's `GOPATH=/go` made Go try
+   `mkdir /go/pkg` on the read-only root (`could not create module cache`).
+   `GOMODCACHE` now defaults to `/tmp/go-modcache`; when
+   `agent.sandbox_module_cache` is set it is mounted read-only at
+   `/gomodcache`, and `GOPROXY=off` turns a missing module into one clear
+   error instead of a hang.
+
+A mount probe now runs once per sandboxed runner: a token is written to
+`.teammate/mount-probe` and read back from `/work`. A runtime that does not
+share the worktree base fails with an actionable `ErrSandboxUnavailable`
+instead of running tests in an empty directory. The probe needs `sh` in the
+image.
 
 **Decision recorded for O8 (2026-12-09).** Refusals do not count toward
 `MaxSteps`; three consecutive identical refusals abort the run with a clear
 error. Measured reason: the 3B model repeated the same refused action 8 and 11
 times, exhausting the budget without progress.
 
-**Explicitly not next week.** O4 stays open until a Docker host exists. O7 does
-not run before O10 is green. No new C-number is opened; all of this is C21.
+**Explicitly not next week.** O7 does not run before O10 is green. No new
+C-number is opened; all of this is C21.
 
 ---
 
@@ -3490,7 +3529,7 @@ github.com/yozhni/teammate/
 12d. **Agent reliability (C1–C17):** ✅ delivered through `3596c9f` — see [Agent Hardening Track](#agent-hardening-track-c1c17)
 13. **Agent track close-out:** ✅ re-measured `3596c9f` twice (56/60) plus a q4-only 30-run batch (18/30; 21/36 cumulative). C14 was tried and **rejected** (the agent's `"Command"` query never triggers the boost). Agent track closed at 56/60.
 14. **Now — Week 12:** ✅ VS Code Extension core, diagnostics, one-command install and real-repository E2E delivered; C19 (agent session history) measured, merged (`be34ae6`) and pushed; E2E is nightly-only and always cold, with cache reuse tested separately (`d55bd5c`).
-15. **Week 13 (current):** C20 delivered in `7cd77ba`. The blocking E2E gates remain C23 (Python negative definitions) and C22 (JS/TS reference coverage). C21 implementation started 2026-12-08: deterministic guards, runner, worktree/git policy, pipeline, single-model adapter and CLI are in place. Two checkpoints landed on `c21-live-evidence`: `061c8ab` (pipeline fixes, O1/O2, Git-env hardening) and `711a63d` (O3 stall observability, O9 model/credential config). O4 Docker, O5 MCP write gating, O6 extension UI, O7 CI smoke, O8 refusal budget and O10 formal batches are scheduled for the week of 2026-12-14 in the Week 13 section above; no separate plan doc.
+15. **Week 13 (current):** C20 delivered in `7cd77ba`. The blocking E2E gates remain C23 (Python negative definitions) and C22 (JS/TS reference coverage). C21 implementation started 2026-12-08: deterministic guards, runner, worktree/git policy, pipeline, single-model adapter and CLI are in place. Two checkpoints landed on `c21-live-evidence`: `061c8ab` (pipeline fixes, O1/O2, Git-env hardening) and `711a63d` (O3 stall observability, O9 model/credential config). O4 Docker is verified (2026-12-13); O5 MCP write gating, O6 extension UI, O7 CI smoke, O8 refusal budget and O10 formal batches are scheduled for the week of 2026-12-14 in the Week 13 section above; no separate plan doc.
 16. **Week 14:** Multi-Project Ecosystem + Release (incl. multi-repository workspace — Phase 7.1)
 17. **Week 15:** Phase 8 MCP Server Polish (error handling, auth layer)
 18. **Week 16:** Phase 9 Test Coverage (`docs` 40.8% → 60%+, `graph` 54.4% → 70%+)

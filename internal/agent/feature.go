@@ -212,11 +212,12 @@ func RunFeature(ctx context.Context, opts FeatureOptions) (report *FeatureReport
 	defer cancel()
 
 	runner, err := NewTestRunner(TestRunnerConfig{
-		Root:         worktree.Path,
-		Command:      cfg.TestCommand,
-		Timeout:      timeoutOrDefault(cfg),
-		Sandbox:      cfg.EffectiveSandbox(),
-		SandboxImage: cfg.SandboxImage,
+		Root:               worktree.Path,
+		Command:            cfg.TestCommand,
+		Timeout:            timeoutOrDefault(cfg),
+		Sandbox:            cfg.EffectiveSandbox(),
+		SandboxImage:       cfg.SandboxImage,
+		SandboxModuleCache: cfg.SandboxModuleCache,
 	})
 	if err != nil {
 		report.Status = StatusFailed

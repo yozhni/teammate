@@ -67,9 +67,10 @@ func TestParseTestCommand(t *testing.T) {
 // argv form for the none sandbox.
 func TestBuildSandboxCommand(t *testing.T) {
 	worktree := t.TempDir()
+	moduleCache := t.TempDir()
 	argv := []string{"go", "test", "./..."}
 
-	direct, err := BuildSandboxCommand(config.SandboxNone, "", worktree, argv)
+	direct, err := BuildSandboxCommand(config.SandboxNone, "", "", worktree, argv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +78,7 @@ func TestBuildSandboxCommand(t *testing.T) {
 		t.Fatalf("direct argv = %q", direct)
 	}
 
-	docker, err := BuildSandboxCommand(config.SandboxDocker, "golang:1.26", worktree, argv)
+	docker, err := BuildSandboxCommand(config.SandboxDocker, "golang:1.26", "", worktree, argv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +90,8 @@ func TestBuildSandboxCommand(t *testing.T) {
 		"--memory 2g",
 		"--pids-limit 256",
 		"--read-only",
-		"--tmpfs /tmp",
+		"--tmpfs /tmp:exec",
+		"-e GOPROXY=off",
 		"-v " + worktree + ":/work",
 		"-w /work",
 		"golang:1.26 go test ./...",
@@ -101,22 +103,41 @@ func TestBuildSandboxCommand(t *testing.T) {
 	if strings.Contains(joined, "docker.sock") {
 		t.Error("docker argv exposes the socket")
 	}
+	if strings.Contains(joined, "/gomodcache") {
+		t.Errorf("docker argv mounts a module cache when none is configured: %s", joined)
+	}
+
+	withCache, err := BuildSandboxCommand(config.SandboxDocker, "golang:1.26", moduleCache, worktree, argv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cached := strings.Join(withCache, " ")
+	for _, want := range []string{
+		"-v " + moduleCache + ":/gomodcache:ro",
+		"-e GOMODCACHE=/gomodcache",
+	} {
+		if !strings.Contains(cached, want) {
+			t.Errorf("cached argv missing %q: %s", want, cached)
+		}
+	}
 
 	tests := []struct {
-		name     string
-		mode     string
-		image    string
-		worktree string
+		name        string
+		mode        string
+		image       string
+		moduleCache string
+		worktree    string
 	}{
-		{"empty image", config.SandboxDocker, "", worktree},
-		{"flag image", config.SandboxDocker, "--privileged", worktree},
-		{"space image", config.SandboxDocker, "golang 1.26", worktree},
-		{"relative worktree", config.SandboxDocker, "golang:1.26", "repo"},
-		{"unknown mode", "podman", "img", worktree},
+		{"empty image", config.SandboxDocker, "", "", worktree},
+		{"flag image", config.SandboxDocker, "--privileged", "", worktree},
+		{"space image", config.SandboxDocker, "golang 1.26", "", worktree},
+		{"relative worktree", config.SandboxDocker, "golang:1.26", "", "repo"},
+		{"relative cache", config.SandboxDocker, "golang:1.26", "pkg/mod", worktree},
+		{"unknown mode", "podman", "img", "", worktree},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if _, err := BuildSandboxCommand(tt.mode, tt.image, tt.worktree, argv); err == nil {
+			if _, err := BuildSandboxCommand(tt.mode, tt.image, tt.moduleCache, tt.worktree, argv); err == nil {
 				t.Fatal("expected an error")
 			}
 		})
@@ -278,6 +299,82 @@ func TestTestRunner_DockerUnavailable(t *testing.T) {
 	if !errors.Is(err, ErrSandboxUnavailable) {
 		t.Fatalf("error = %v, want ErrSandboxUnavailable", err)
 	}
+}
+
+// TestNewTestRunnerRejectsMissingModuleCache verifies a configured cache path
+// is checked before any test runs, so a typo is a startup error.
+func TestNewTestRunnerRejectsMissingModuleCache(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing")
+	_, err := NewTestRunner(TestRunnerConfig{
+		Root:               t.TempDir(),
+		Command:            "go test ./...",
+		Sandbox:            config.SandboxDocker,
+		SandboxImage:       "golang:1.26",
+		SandboxModuleCache: missing,
+	})
+	if err == nil || !strings.Contains(err.Error(), "sandbox_module_cache") {
+		t.Fatalf("error = %v, want agent.sandbox_module_cache", err)
+	}
+}
+
+// fakeDocker writes a docker stand-in: it answers the mount probe with the
+// sentinel file when FAKE_MOUNT=ok and with nothing otherwise.
+func fakeDocker(t *testing.T, root string, mountOK bool) (*TestRunner, string) {
+	t.Helper()
+	dir := t.TempDir()
+	script := filepath.Join(dir, "docker")
+	body := "#!/bin/sh\n" +
+		"if [ \"$FAKE_MOUNT\" = \"ok\" ]; then\n" +
+		"  cat \"$FAKE_WORKTREE/.teammate/mount-probe\"\n" +
+		"fi\n" +
+		"exit 0\n"
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mount := "missing"
+	if mountOK {
+		mount = "ok"
+	}
+	runner, err := NewTestRunner(TestRunnerConfig{
+		Root:         root,
+		Command:      "go test ./...",
+		Sandbox:      config.SandboxDocker,
+		SandboxImage: "golang:1.26",
+		LookPath: func(string) (string, error) {
+			return script, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner.env = append(os.Environ(), "FAKE_MOUNT="+mount, "FAKE_WORKTREE="+root)
+	return runner, filepath.Join(root, mountProbePath)
+}
+
+// TestTestRunner_DockerMountProbe verifies a worktree missing from the VM is a
+// sandbox error, and a visible one passes the probe and is cleaned up.
+func TestTestRunner_DockerMountProbe(t *testing.T) {
+	t.Run("visible", func(t *testing.T) {
+		root := t.TempDir()
+		runner, probe := fakeDocker(t, root, true)
+		if _, err := runner.Run(context.Background()); err != nil {
+			t.Fatalf("probe failed for a visible worktree: %v", err)
+		}
+		if _, err := os.Stat(probe); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("probe file left behind: %v", err)
+		}
+	})
+
+	t.Run("not shared", func(t *testing.T) {
+		runner, _ := fakeDocker(t, t.TempDir(), false)
+		_, err := runner.Run(context.Background())
+		if !errors.Is(err, ErrSandboxUnavailable) {
+			t.Fatalf("error = %v, want ErrSandboxUnavailable", err)
+		}
+		if !strings.Contains(err.Error(), "not shared with the Docker VM") {
+			t.Fatalf("error does not explain the mount: %v", err)
+		}
+	})
 }
 
 // helperRunner builds a runner that executes the current test binary through
