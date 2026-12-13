@@ -1,4 +1,4 @@
-name: Feature smoke
+name: Feature nightly smoke
 
 # Nightly end-to-end smoke: two real `teammate feature` runs against the
 # configured Ollama model. It is observational until O10 clears: a red run is

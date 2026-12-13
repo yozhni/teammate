@@ -94,6 +94,9 @@ type TestRunner struct {
 	// env overrides the sanitized environment; tests set it, production uses
 	// testEnv.
 	env []string
+	// probeTimeout and pullTimeout override the defaults; tests set them.
+	probeTimeout time.Duration
+	pullTimeout  time.Duration
 }
 
 // NewTestRunner validates the runner settings. An empty command is accepted so
@@ -442,6 +445,62 @@ const mountProbePath = ".teammate/mount-probe"
 // timeout.
 const mountProbeTimeout = 30 * time.Second
 
+// imagePullTimeout bounds the one-time image download. A cold runner needs
+// minutes for a Go image; the probe itself must stay short.
+const imagePullTimeout = 15 * time.Minute
+
+// probeBudget returns the visibility-check timeout.
+func (r *TestRunner) probeBudget() time.Duration {
+	if r.probeTimeout > 0 {
+		return r.probeTimeout
+	}
+	return mountProbeTimeout
+}
+
+// pullBudget returns the image-download timeout.
+func (r *TestRunner) pullBudget() time.Duration {
+	if r.pullTimeout > 0 {
+		return r.pullTimeout
+	}
+	return imagePullTimeout
+}
+
+// ensureImage makes the sandbox image present before the probe runs. Docker
+// pulls a missing image inside the first `run`, which used to spend the probe's
+// own 30s budget pulling and kill the command mid-download; the probe then
+// reported a shared worktree as unshared ("cannot read the worktree inside
+// golang:1.26: signal: killed").
+func (r *TestRunner) ensureImage(ctx context.Context, dockerBinary string) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	_, _, err := r.docker(ctx, dockerBinary, r.probeBudget(), "image", "inspect", r.image)
+	if err == nil {
+		return nil
+	}
+	_, stderr, pullErr := r.docker(ctx, dockerBinary, r.pullBudget(), "pull", r.image)
+	if pullErr != nil {
+		return fmt.Errorf("%w: cannot pull %s: %v: %s",
+			ErrSandboxUnavailable, r.image, pullErr, strings.TrimSpace(stderr))
+	}
+	return nil
+}
+
+// docker runs one docker command with a timeout, keeping the streams apart so
+// callers can separate the payload from docker's progress output.
+func (r *TestRunner) docker(ctx context.Context, dockerBinary string, timeout time.Duration, args ...string) (string, string, error) {
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	//nolint:gosec // dockerBinary is resolved by LookPath; args are constructed here.
+	cmd := exec.CommandContext(runCtx, dockerBinary, args...)
+	cmd.Env = r.commandEnv()
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	return stdout.String(), stderr.String(), err
+}
+
 // commandEnv returns the environment for the test child.
 func (r *TestRunner) commandEnv() []string {
 	if r.env != nil {
@@ -481,8 +540,9 @@ func (r *TestRunner) probeWorktreeMount(ctx context.Context, dockerBinary string
 		}
 	}()
 
-	probeCtx, cancel := context.WithTimeout(ctx, mountProbeTimeout)
-	defer cancel()
+	if err := r.ensureImage(ctx, dockerBinary); err != nil {
+		return err
+	}
 	args := []string{
 		"run", "--rm", "--network", "none", "--read-only",
 		"--entrypoint", "sh",
@@ -491,23 +551,15 @@ func (r *TestRunner) probeWorktreeMount(ctx context.Context, dockerBinary string
 		r.image,
 		"-c", "cat " + mountProbePath,
 	}
-	//nolint:gosec // dockerBinary is resolved by LookPath; args are constructed here.
-	cmd := exec.CommandContext(probeCtx, dockerBinary, args...)
-	cmd.Env = r.commandEnv()
-	// Docker writes "Unable to find image" and pull progress to stderr on a
-	// cold host. Capturing it with stdout made the probe read the pull log
-	// instead of the token and report a shared worktree as unshared.
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	stdout, stderr, err := r.docker(ctx, dockerBinary, r.probeBudget(), args...)
+	if err != nil {
 		return fmt.Errorf("%w: cannot read the worktree inside %s: %v: %s",
-			ErrSandboxUnavailable, r.image, err, strings.TrimSpace(stderr.String()))
+			ErrSandboxUnavailable, r.image, err, strings.TrimSpace(stderr))
 	}
 	// The token is the last line even when a docker version prints progress on
 	// stdout as well.
-	if got := lastNonEmptyLine(stdout.String()); got != token {
-		detail := strings.TrimSpace(stderr.String())
+	if got := lastNonEmptyLine(stdout); got != token {
+		detail := strings.TrimSpace(stderr)
 		if detail != "" {
 			detail = ": " + detail
 		}

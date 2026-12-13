@@ -323,9 +323,18 @@ func fakeDocker(t *testing.T, root string, mountOK bool) (*TestRunner, string) {
 	t.Helper()
 	dir := t.TempDir()
 	script := filepath.Join(dir, "docker")
-	// A cold runner pulls the image on the first probe; docker writes the pull
+	// A cold runner pulls the image before the probe; docker writes the pull
 	// progress to stderr and, depending on the version, also to stdout.
 	body := "#!/bin/sh\n" +
+		"if [ \"$1\" = \"image\" ]; then\n" +
+		"  echo \"Error: No such image: golang:1.26\" >&2\n" +
+		"  exit 1\n" +
+		"fi\n" +
+		"if [ \"$1\" = \"pull\" ]; then\n" +
+		"  echo \"Unable to find image 'golang:1.26' locally\" >&2\n" +
+		"  echo \"133e21d3e00f: Pull complete\"\n" +
+		"  exit 0\n" +
+		"fi\n" +
 		"echo \"Unable to find image 'golang:1.26' locally\" >&2\n" +
 		"echo \"133e21d3e00f: Pull complete\"\n" +
 		"if [ \"$FAKE_MOUNT\" = \"ok\" ]; then\n" +
@@ -417,5 +426,47 @@ func TestTestHelperProcess(t *testing.T) {
 	default:
 		fmt.Println("scripted pass")
 		os.Exit(0)
+	}
+}
+
+// TestTestRunner_PullsImageBeforeProbe verifies a cold host is not mistaken for
+// an unshared worktree. docker pulls a missing image inside the first `run`,
+// which used to consume the probe's own 30s budget and kill the command
+// mid-pull on CI ("cannot read the worktree inside golang:1.26: signal: killed").
+func TestTestRunner_PullsImageBeforeProbe(t *testing.T) {
+	root := t.TempDir()
+	dir := t.TempDir()
+	state := filepath.Join(dir, "pulled")
+	script := filepath.Join(dir, "docker")
+	body := "#!/bin/sh\n" +
+		"if [ \"$1\" = \"image\" ]; then exit 1; fi\n" +
+		"if [ \"$1\" = \"pull\" ]; then sleep 1; : > \"$FAKE_STATE\"; exit 0; fi\n" +
+		"if [ ! -f \"$FAKE_STATE\" ]; then sleep 1; fi\n" +
+		"if [ \"$FAKE_MOUNT\" = \"ok\" ]; then\n" +
+		"  cat \"$FAKE_WORKTREE/.teammate/mount-probe\"\n" +
+		"fi\n" +
+		"exit 0\n"
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runner, err := NewTestRunner(TestRunnerConfig{
+		Root:         root,
+		Command:      "go test ./...",
+		Sandbox:      config.SandboxDocker,
+		SandboxImage: "golang:1.26",
+		LookPath: func(string) (string, error) {
+			return script, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A short probe budget makes the simulated pull-inside-run exceed it.
+	runner.probeTimeout = 200 * time.Millisecond
+	runner.pullTimeout = 5 * time.Second
+	runner.env = append(os.Environ(), "FAKE_MOUNT=ok", "FAKE_WORKTREE="+root, "FAKE_STATE="+state)
+
+	if _, err := runner.Run(context.Background()); err != nil {
+		t.Fatalf("cold-host probe failed: %v", err)
 	}
 }

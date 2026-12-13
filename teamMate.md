@@ -2607,6 +2607,7 @@ Run these to verify each fix yourself; they are the same tests cited above.
 | smoke parser | `python3 -m unittest scripts/test_feature_smoke.py -v` | last report wins, stalls counted, a missing report exits 2 |
 | docker CI guard | `PATH=/usr/bin TEAMMATE_DOCKER_TEST=1 TEAMMATE_REQUIRE_DOCKER=1 <test-binary> -test.run TestDockerSandbox_Isolation` | fails with `docker is not installed` instead of skipping |
 | mount probe | `go test ./internal/agent -run TestTestRunner_DockerMountProbe -v` | docker pull noise on stdout and stderr still matches the token; a missing token names the worktree |
+| cold host | `go test ./internal/agent -run TestTestRunner_PullsImageBeforeProbe -v` | the image is pulled before the probe; removing the pre-pull reproduces `signal: killed` |
 
 Item 2 can also be checked by hand in an empty directory:
 
@@ -2773,6 +2774,13 @@ install and build is about 5 minutes a night, roughly 150 minutes a month,
 well under the 2,000-minute cap. CI minutes are the only cost; the model pull
 is cached.
 
+Dispatch of the fixed workflow (run 49073950482): 3m22s including install and
+build, the feature run green in 99.8 s with a commit, zero stalls, and the
+model cache saved — the container version's `tar` exit 2 is gone.
+`feature-eval.yml` has no push trigger, so GitHub registers and schedules it
+only from the default branch; it cannot be dispatched from this branch, and
+the job stays off until `FEATURE_EVAL_ENABLED=true`.
+
 CI wiring, so none of this stays local-only. `test.yml` now runs on every
 branch push (not only `main`) and has four jobs:
 
@@ -2798,14 +2806,32 @@ Two defects only the real CI path exposed, both fixed:
    set `OLLAMA_DIR: ${{ runner.temp }}/ollama` in job-level `env`, and the
    `runner` context is not available there. GitHub reported a zero-second
    failure. The steps use the runner home directly now.
-2. **The mount probe read docker's pull log as the token.** On a cold runner
-   the image does not exist yet, so `docker run` prints `Unable to find image`
-   and the pull progress; the probe merged stdout and stderr and compared the
-   whole buffer with the token, so `TestDockerSandbox_RunsFixture` failed with
-   "worktree ... is not shared with the Docker VM (read \"Unable to find
-   image ...\")". The probe now captures the streams separately and compares
-   the last non-empty stdout line. The fake docker emits pull noise on both
-   streams, which reproduced the CI error locally before the fix.
+2. **The mount probe mistook a cold host for an unshared worktree.** Two
+   separate causes, both only visible on the first run of a fresh runner:
+   - `docker run` pulls a missing image inside the probe's own 30 s budget.
+     CI killed it mid-download: `cannot read the worktree inside golang:1.26:
+     signal: killed`, and `TestDockerSandbox_RunsFixture` failed.
+   - The probe merged stdout and stderr, so once the pull completed the pull
+     log shared the buffer with the token and the comparison could never
+     match ("worktree ... is not shared with the Docker VM (read \"Unable to
+     find image ...\")").
+
+   The probe now runs `docker image inspect` and, when absent, `docker pull`
+   with its own 15-minute budget before probing, and compares the last
+   non-empty stdout line with stderr kept separate. `TestTestRunner_PullsImageBeforeProbe`
+   fails with the exact CI message when the pre-pull is removed
+   (`signal: killed`) and passes with it.
+
+Local reference point, so the next reader does not misread a red run. The full
+`go test ./...` is not a reliable gate on this 8 GB M1: with Ollama and the
+Docker VM resident, `TestRunFeature_StaysRed` and `TestEvalQueries_WithDocs`
+hit the 10-minute package timeout, `TestSearchLatency` misses its 2 s budget on
+live embedding calls (2.4-7.2 s), and the parser latency guards report 10-35 ms
+of wall/system time over CPU that they do not report on a quiet host
+(`gin.go`: 9.4 ms wall / 9.4 ms CPU when measured alone). The same suite is
+green on `ubuntu-24.04` in 54 s (`test` job), and every package above is green
+locally when run alone without the Docker VM. CI is the reference environment;
+the local machine is a performance-guard false-fail.
 
 **Decision recorded for O8 (2026-12-09).** Refusals do not count toward
 `MaxSteps`; three consecutive identical refusals abort the run with a clear
