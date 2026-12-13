@@ -38,6 +38,16 @@ func TestFeaturePlan_Validate(t *testing.T) {
 		{"test name", func(p *FeaturePlan) { p.Tests[0].Name = " " }, ErrInvalidPlan},
 		{"empty test", func(p *FeaturePlan) { p.Tests[0].Content = "" }, ErrInvalidPlan},
 		{"duplicate test", func(p *FeaturePlan) { p.Tests = append(p.Tests, p.Tests[0]) }, ErrInvalidPlan},
+		{"go test without package", func(p *FeaturePlan) {
+			p.Tests[0].Content = "\nfunc TestSub(t *testing.T) {}\n"
+		}, ErrInvalidPlan},
+		{"go test syntax error", func(p *FeaturePlan) {
+			p.Tests[0].Content = "package calc\n\nfunc TestSub( {\n"
+		}, ErrInvalidPlan},
+		{"non-go test is not parsed", func(p *FeaturePlan) {
+			p.Tests[0].Path = "web/sub.test.js"
+			p.Tests[0].Content = "test('sub', () => {})\n"
+		}, nil},
 		{"file traversal", func(p *FeaturePlan) { p.Files = []string{"../x.go"} }, ErrInvalidPlan},
 		{"zero budget", func(p *FeaturePlan) { p.MaxFiles = 0 }, ErrInvalidPlan},
 		{"too many files", func(p *FeaturePlan) { p.MaxFiles = 1; p.Files = []string{"a.go", "b.go"} }, ErrBudgetExceeded},

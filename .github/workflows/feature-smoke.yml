@@ -1,0 +1,115 @@
+name: Feature smoke
+
+# Nightly end-to-end smoke: two real `teammate feature` runs against the
+# configured Ollama model. It is observational until O10 clears: a red run is
+# uploaded as an artifact and reported, but the job only fails when the smoke
+# itself cannot run (binary, fixture, Ollama).
+#
+# Weekly gating lives in feature-eval.yml, which calls this workflow with
+# require_green once the two 30-run batches have passed.
+
+on:
+  schedule:
+    # 03:17 UTC, off the hour so it does not queue with other nightly jobs.
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: Number of feature runs
+        default: '2'
+      model:
+        description: Ollama model
+        default: qwen2.5:3b
+      require_green:
+        description: Fail unless every run is green
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      runs:
+        type: string
+        default: '2'
+      model:
+        type: string
+        default: qwen2.5:3b
+      require_green:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    # Two runs at the measured duration plus a cold model pull. The runner has
+    # four vCPUs and no GPU; raise this only after timing a real run.
+    timeout-minutes: 90
+    env:
+      MODEL: ${{ inputs.model || 'qwen2.5:3b' }}
+      RUNS: ${{ inputs.runs || '2' }}
+      OLLAMA_DIR: ${{ runner.temp }}/ollama
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26'
+          cache: true
+
+      - name: Build the CLI
+        run: make build-cli
+
+      - name: Cache the model
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.OLLAMA_DIR }}
+          # A new model gets a new key; the old one is evicted by the 10 GB cap.
+          key: ollama-${{ env.MODEL }}-v1
+
+      - name: Start Ollama
+        run: |
+          mkdir -p "$OLLAMA_DIR"
+          # Deliberately floating: a pinned tag must match the model format the
+          # smoke was measured against. Pin it once the workflow has run green.
+          docker run -d --name ollama -p 11434:11434 \
+            -v "$OLLAMA_DIR:/root/.ollama" ollama/ollama:latest
+          for _ in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:11434/api/tags >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Ollama did not become ready" >&2
+          docker logs ollama
+          exit 1
+
+      - name: Pull the model
+        run: docker exec ollama ollama pull "$MODEL"
+
+      - name: Hand the cache back to the runner
+        # The container writes the model cache as root; actions/cache runs as
+        # the runner user and cannot save a root-owned tree.
+        run: sudo chown -R "$(id -u):$(id -g)" "$OLLAMA_DIR"
+
+      - name: Run the smoke
+        run: |
+          python3 scripts/feature-smoke.py \
+            --binary bin/teammate \
+            --workdir "$RUNNER_TEMP/feature-smoke" \
+            --runs "$RUNS" \
+            --model "$MODEL" \
+            --timeout 1800 \
+            ${{ inputs.require_green && '--require-green' || '' }}
+
+      - name: Upload the reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: feature-smoke
+          path: ${{ runner.temp }}/feature-smoke
+          if-no-files-found: warn
+
+      - name: Stop Ollama
+        if: always()
+        run: docker rm -f ollama || true

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -124,6 +126,9 @@ func (p FeaturePlan) Validate() error {
 		if strings.TrimSpace(test.Content) == "" {
 			return fmt.Errorf("%w: test %s has no content", ErrInvalidPlan, rel)
 		}
+		if err := validateGoTestContent(rel, test.Content); err != nil {
+			return err
+		}
 	}
 	for _, file := range p.Files {
 		if _, err := validateAgentPath(file); err != nil {
@@ -136,6 +141,21 @@ func (p FeaturePlan) Validate() error {
 	if len(p.Files)+len(p.Tests) > p.MaxFiles {
 		return fmt.Errorf("%w: %d files and %d visible tests exceed agent.max_files %d",
 			ErrBudgetExceeded, len(p.Files), len(p.Tests), p.MaxFiles)
+	}
+	return nil
+}
+
+// validateGoTestContent rejects a drafted Go test file that does not parse.
+// The drafted tests are written into the worktree before the baseline run, so a
+// file that starts with a function instead of a package clause turns the whole
+// package red ("expected 'package', found 'func'") and no implementation edit
+// can make it green. Other languages are left to the configured test command.
+func validateGoTestContent(path, content string) error {
+	if !strings.HasSuffix(path, ".go") {
+		return nil
+	}
+	if _, err := parser.ParseFile(token.NewFileSet(), path, content, parser.AllErrors); err != nil {
+		return fmt.Errorf("%w: test %s does not parse: %v", ErrInvalidPlan, path, err)
 	}
 	return nil
 }

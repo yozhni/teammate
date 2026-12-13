@@ -345,3 +345,30 @@ func TestLLMFeatureModel_DoesNotRetryClientErrors(t *testing.T) {
 		t.Fatalf("client called %d times, want 1", len(client.prompts))
 	}
 }
+
+// TestLLMFeatureModel_PlanRetriesInvalidTestContent verifies a plan whose Go
+// test does not parse is sent back once with the reason. Writing such a test
+// would turn the whole package red and no implementation edit could fix it.
+func TestLLMFeatureModel_PlanRetriesInvalidTestContent(t *testing.T) {
+	broken := `{"summary":"add Sub","files":["calc/calc.go"],"tests":[{"path":"calc/calc_test_model.go","name":"Sub","content":"\nfunc TestSub(t *testing.T) {}\n"}]}`
+	good := `{"summary":"add Sub","files":["calc/calc.go"],"tests":[{"path":"calc/calc_test_model.go","name":"Sub","content":"package calc\n\nimport \"testing\"\n\nfunc TestSub(t *testing.T) {}\n"}]}`
+	client := &fakeLLM{replies: []string{broken, good}}
+	model, err := NewLLMFeatureModel(client, 5, 10, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := model.Plan(context.Background(), "add Sub", []string{"calc/calc.go"})
+	if err != nil {
+		t.Fatalf("plan = %v", err)
+	}
+	if len(plan.Tests) != 1 || !strings.HasPrefix(plan.Tests[0].Content, "package calc") {
+		t.Fatalf("plan tests = %+v", plan.Tests)
+	}
+	if len(client.prompts) != 2 {
+		t.Fatalf("client called %d times, want 2", len(client.prompts))
+	}
+	correction := client.prompts[1][1].Content
+	if !strings.Contains(correction, "rejected") || !strings.Contains(correction, "does not parse") {
+		t.Fatalf("correction prompt does not name the problem:\n%s", correction)
+	}
+}

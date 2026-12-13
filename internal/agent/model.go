@@ -15,6 +15,10 @@ import (
 // malformed reply. The second failure is reported; it is not looped forever.
 const maxModelParseAttempts = 2
 
+// maxPlanAttempts bounds how many times an invalid plan is sent back to the
+// model with the validation error. Two attempts is one correction, not a loop.
+const maxPlanAttempts = 2
+
 // maxPromptOutput caps the test output copied into the next prompt.
 const maxPromptOutput = 1500
 
@@ -109,19 +113,25 @@ Rules:
 	user := fmt.Sprintf("Requirement: %s\n\nRepository files:\n%s\n\nBudgets: %d files, %d steps, %d minutes.",
 		requirement, strings.Join(files, "\n"), m.maxFiles, m.maxSteps, m.budgetMinutes)
 
-	var plan FeaturePlan
-	err := m.askJSON(ctx, system, user, &plan)
-	if err != nil {
-		return FeaturePlan{}, err
+	var lastErr error
+	for attempt := 0; attempt < maxPlanAttempts; attempt++ {
+		var plan FeaturePlan
+		if err := m.askJSON(ctx, system, user, &plan); err != nil {
+			return FeaturePlan{}, err
+		}
+		plan.Requirement = requirement
+		plan.MaxFiles = m.maxFiles
+		plan.MaxSteps = m.maxSteps
+		plan.BudgetMinutes = m.budgetMinutes
+		if err := plan.Validate(); err != nil {
+			lastErr = err
+			user += "\n\nYour previous plan was rejected: " + err.Error() +
+				"\nReturn a corrected plan that fixes exactly that problem. Every Go test file must start with a package clause."
+			continue
+		}
+		return plan, nil
 	}
-	plan.Requirement = requirement
-	plan.MaxFiles = m.maxFiles
-	plan.MaxSteps = m.maxSteps
-	plan.BudgetMinutes = m.budgetMinutes
-	if err := plan.Validate(); err != nil {
-		return FeaturePlan{}, err
-	}
-	return plan, nil
+	return FeaturePlan{}, fmt.Errorf("plan is still invalid after %d attempts: %w", maxPlanAttempts, lastErr)
 }
 
 // Next implements FeatureModel.

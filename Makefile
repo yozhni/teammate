@@ -17,7 +17,7 @@
         bench bench-baseline spike multi-spike build build-cli build-sdk install \
         clean re-index clean-testdata mcp-inspector mcp-config lint fmt commit-check \
         enable-sdk disable-sdk sdk-status extension-setup extension-test extension-package \
-        extension-install extension-uninstall extension-dev extension-doctor e2e
+        extension-install extension-uninstall extension-dev extension-doctor e2e feature-smoke
 
 # =============================================================================
 # SDK Management
@@ -338,6 +338,21 @@ e2e: build-cli
 			--report-dir "$(E2E_REPORTS)/$$name" || exit 1; \
 	done
 	@echo "Reports: $(E2E_REPORTS)/*/report.md"
+
+FEATURE_SMOKE_DIR ?= /tmp/teammate-feature-smoke
+FEATURE_SMOKE_MODEL ?= qwen2.5:3b
+FEATURE_SMOKE_RUNS ?= 2
+
+## feature-smoke: Run N real `teammate feature` runs against local Ollama
+##   `FEATURE_SMOKE_RUNS=2 make feature-smoke`. The script writes NDJSON and
+##   summary.json; the same script runs nightly in feature-smoke.yml.
+feature-smoke: build-cli
+	@rm -rf "$(FEATURE_SMOKE_DIR)"
+	@python3 scripts/feature-smoke.py \
+		--binary "$(CURDIR)/bin/teammate" \
+		--workdir "$(FEATURE_SMOKE_DIR)" \
+		--runs "$(FEATURE_SMOKE_RUNS)" \
+		--model "$(FEATURE_SMOKE_MODEL)"
 
 # =============================================================================
 # Code Quality

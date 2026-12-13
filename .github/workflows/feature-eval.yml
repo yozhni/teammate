@@ -1,0 +1,26 @@
+name: Feature eval
+
+# Weekly gated evaluation. It reuses feature-smoke.yml with --require-green, so
+# the job is red when any feature run is not green.
+#
+# Enabled only after the two 30-run batches (O10) are green and the owner sets
+# the repository variable FEATURE_EVAL_ENABLED=true. Until then the scheduled
+# event fires and the job is skipped, which keeps costs and noise at zero.
+
+on:
+  schedule:
+    # Mondays 04:23 UTC, after the nightly smoke.
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  eval:
+    if: vars.FEATURE_EVAL_ENABLED == 'true'
+    uses: ./.github/workflows/feature-smoke.yml
+    with:
+      runs: '2'
+      model: qwen2.5:3b
+      require_green: true

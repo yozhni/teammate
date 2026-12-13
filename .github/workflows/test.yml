@@ -25,3 +25,23 @@ jobs:
 
       - name: Test
         run: go test -tags "${{ matrix.build-tag }}" ./...
+
+  # The docker sandbox is opt-in locally (TEAMMATE_DOCKER_TEST=1) because it
+  # needs a daemon and a Go image. The runner has both, so the isolation claim
+  # is exercised on every push instead of only on a developer machine.
+  sandbox:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26'
+          cache: true
+
+      - name: Docker sandbox
+        env:
+          TEAMMATE_DOCKER_TEST: "1"
+        run: |
+          TEAMMATE_GOMODCACHE="$(go env GOMODCACHE)" \
+            go test ./internal/agent -run TestDockerSandbox -count=1 -v
