@@ -64,32 +64,30 @@ jobs:
         with:
           path: ~/.ollama/models
           # A new model gets a new key; the old one is evicted by the 10 GB cap.
-          key: ollama-${{ env.MODEL }}-v1
+          key: ollama-${{ runner.os }}-${{ env.MODEL }}-v1
 
-      - name: Start Ollama
+      # The native install, not the ollama/ollama container. Measured on the
+      # same runner class: native plans in 69s and finishes a green run in
+      # 101s, while the containerised server did not finish the plan inside the
+      # 5m agent.model_timeout (345.8s, one stall). The smoke measures the
+      # agent, not container CPU overhead.
+      - name: Install Ollama
         run: |
-          mkdir -p "$HOME/.ollama/models"
-          # Deliberately floating: a pinned tag must match the model format the
-          # smoke was measured against. Pin it once the workflow has run green.
-          docker run -d --name ollama -p 11434:11434 \
-            -v "$HOME/.ollama:/root/.ollama" ollama/ollama:latest
+          curl -fsSL https://ollama.com/install.sh | sh
+          if ! curl -sf http://127.0.0.1:11434/api/tags >/dev/null; then
+            nohup ollama serve >/tmp/ollama.log 2>&1 &
+          fi
           for _ in $(seq 1 60); do
             if curl -sf http://127.0.0.1:11434/api/tags >/dev/null; then
               exit 0
             fi
             sleep 2
           done
-          echo "Ollama did not become ready" >&2
-          docker logs ollama
+          cat /tmp/ollama.log
           exit 1
 
       - name: Pull the model
-        run: docker exec ollama ollama pull "$MODEL"
-
-      - name: Hand the cache back to the runner
-        # The container writes the model cache as root; actions/cache runs as
-        # the runner user and cannot save a root-owned tree.
-        run: sudo chown -R "$(id -u):$(id -g)" "$HOME/.ollama"
+        run: ollama pull "$MODEL"
 
       - name: Run the smoke
         run: |
@@ -109,6 +107,3 @@ jobs:
           path: ${{ runner.temp }}/feature-smoke
           if-no-files-found: warn
 
-      - name: Stop Ollama
-        if: always()
-        run: docker rm -f ollama || true

@@ -2606,6 +2606,7 @@ Run these to verify each fix yourself; they are the same tests cited above.
 | plan parse | `go test ./internal/agent -run 'TestFeaturePlan_Validate\|TestLLMFeatureModel_PlanRetriesInvalidTestContent' -v` | a Go test without a package clause is rejected; one retry names the parse error |
 | smoke parser | `python3 -m unittest scripts/test_feature_smoke.py -v` | last report wins, stalls counted, a missing report exits 2 |
 | docker CI guard | `PATH=/usr/bin TEAMMATE_DOCKER_TEST=1 TEAMMATE_REQUIRE_DOCKER=1 <test-binary> -test.run TestDockerSandbox_Isolation` | fails with `docker is not installed` instead of skipping |
+| mount probe | `go test ./internal/agent -run TestTestRunner_DockerMountProbe -v` | docker pull noise on stdout and stderr still matches the token; a missing token names the worktree |
 
 Item 2 can also be checked by hand in an empty directory:
 
@@ -2758,12 +2759,19 @@ The fixture requirement now names the exact signature (`func Sub(a, b int) int`)
 because the plan prompt lists file paths, not their contents; without it the
 model invented `NewCalc()`.
 
-Minutes: a local two-run batch costs about 3.4 minutes of model work plus the
-one-time build, so two runs nightly is roughly 120 minutes a month plus a
-cached model pull, well under the 2,000-minute cap. A GitHub runner has four
-vCPUs and no GPU, so the 90-minute workflow timeout is sized for a slower
-runner; the first scheduled run is the real runner measurement, and the
-artifacts make that visible.
+Runner measurement (ubuntu-24.04, four vCPUs, no GPU, native Ollama,
+`qwen2.5:3b`): plan 69 s, next 29 s, green run 101 s with a commit and no
+stalls. The first workflow version ran Ollama in a container instead; the same
+run took 345.8 s, hit the 5m `agent.model_timeout` on the plan call and
+reported one stall, so the workflow uses the native install that e2e.yml
+already proved. Container CPU overhead, not the model, made the difference.
+The container version also left root-owned cache files that broke the
+`actions/cache` save (`tar` exit 2); the native install removes that too.
+
+Minutes: one measured run is 101 s, so two runs nightly plus the one-time
+install and build is about 5 minutes a night, roughly 150 minutes a month,
+well under the 2,000-minute cap. CI minutes are the only cost; the model pull
+is cached.
 
 CI wiring, so none of this stays local-only. `test.yml` now runs on every
 branch push (not only `main`) and has four jobs:
@@ -2783,6 +2791,21 @@ branch push (not only `main`) and has four jobs:
 `feature-smoke.py` exit codes are now explicit: 0 = reports produced (gate not
 set), 1 = `--require-green` and a run is not green, 2 = infrastructure or a
 missing report. Unit tests pin all three cases.
+
+Two defects only the real CI path exposed, both fixed:
+
+1. **The workflow file was rejected on the first push.** `feature-smoke.yml`
+   set `OLLAMA_DIR: ${{ runner.temp }}/ollama` in job-level `env`, and the
+   `runner` context is not available there. GitHub reported a zero-second
+   failure. The steps use the runner home directly now.
+2. **The mount probe read docker's pull log as the token.** On a cold runner
+   the image does not exist yet, so `docker run` prints `Unable to find image`
+   and the pull progress; the probe merged stdout and stderr and compared the
+   whole buffer with the token, so `TestDockerSandbox_RunsFixture` failed with
+   "worktree ... is not shared with the Docker VM (read \"Unable to find
+   image ...\")". The probe now captures the streams separately and compares
+   the last non-empty stdout line. The fake docker emits pull noise on both
+   streams, which reproduced the CI error locally before the fix.
 
 **Decision recorded for O8 (2026-12-09).** Refusals do not count toward
 `MaxSteps`; three consecutive identical refusals abort the run with a clear
