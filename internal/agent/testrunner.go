@@ -494,18 +494,38 @@ func (r *TestRunner) probeWorktreeMount(ctx context.Context, dockerBinary string
 	//nolint:gosec // dockerBinary is resolved by LookPath; args are constructed here.
 	cmd := exec.CommandContext(probeCtx, dockerBinary, args...)
 	cmd.Env = r.commandEnv()
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = &out
+	// Docker writes "Unable to find image" and pull progress to stderr on a
+	// cold host. Capturing it with stdout made the probe read the pull log
+	// instead of the token and report a shared worktree as unshared.
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("%w: cannot read the worktree inside %s: %v: %s",
-			ErrSandboxUnavailable, r.image, err, strings.TrimSpace(out.String()))
+			ErrSandboxUnavailable, r.image, err, strings.TrimSpace(stderr.String()))
 	}
-	if got := strings.TrimSpace(out.String()); got != token {
-		return fmt.Errorf("%w: worktree %s is not shared with the Docker VM (read %q); place the worktree under a shared path with --base-dir or configure file sharing",
-			ErrSandboxUnavailable, r.root, got)
+	// The token is the last line even when a docker version prints progress on
+	// stdout as well.
+	if got := lastNonEmptyLine(stdout.String()); got != token {
+		detail := strings.TrimSpace(stderr.String())
+		if detail != "" {
+			detail = ": " + detail
+		}
+		return fmt.Errorf("%w: worktree %s is not shared with the Docker VM (read %q)%s; place the worktree under a shared path with --base-dir or configure file sharing",
+			ErrSandboxUnavailable, r.root, got, detail)
 	}
 	return nil
+}
+
+// lastNonEmptyLine returns the last non-blank line of s.
+func lastNonEmptyLine(s string) string {
+	lines := strings.Split(s, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if line := strings.TrimSpace(lines[i]); line != "" {
+			return line
+		}
+	}
+	return ""
 }
 
 // validateSandboxImage rejects an image that could be read as a docker flag or

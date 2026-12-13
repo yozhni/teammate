@@ -323,7 +323,11 @@ func fakeDocker(t *testing.T, root string, mountOK bool) (*TestRunner, string) {
 	t.Helper()
 	dir := t.TempDir()
 	script := filepath.Join(dir, "docker")
+	// A cold runner pulls the image on the first probe; docker writes the pull
+	// progress to stderr and, depending on the version, also to stdout.
 	body := "#!/bin/sh\n" +
+		"echo \"Unable to find image 'golang:1.26' locally\" >&2\n" +
+		"echo \"133e21d3e00f: Pull complete\"\n" +
 		"if [ \"$FAKE_MOUNT\" = \"ok\" ]; then\n" +
 		"  cat \"$FAKE_WORKTREE/.teammate/mount-probe\"\n" +
 		"fi\n" +
