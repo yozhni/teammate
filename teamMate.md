@@ -2604,7 +2604,8 @@ Run these to verify each fix yourself; they are the same tests cited above.
 | symbols | `go test ./internal/agent -run TestValidateDraftedTestSymbols -v` | const, var, type and grouped var rejected; method allowed |
 | dead code | `go test ./internal/agent -run 'TestRunFeature_ReportsUnknownAction\|TestWritePlanTestsRefusesExistingPath' -v` | action named in one refusal; existing test file untouched |
 | plan parse | `go test ./internal/agent -run 'TestFeaturePlan_Validate\|TestLLMFeatureModel_PlanRetriesInvalidTestContent' -v` | a Go test without a package clause is rejected; one retry names the parse error |
-| smoke parser | `python3 -m unittest scripts/test_feature_smoke.py -v` | last report wins; calls at or over 5m counted as stalls |
+| smoke parser | `python3 -m unittest scripts/test_feature_smoke.py -v` | last report wins, stalls counted, a missing report exits 2 |
+| docker CI guard | `PATH=/usr/bin TEAMMATE_DOCKER_TEST=1 TEAMMATE_REQUIRE_DOCKER=1 <test-binary> -test.run TestDockerSandbox_Isolation` | fails with `docker is not installed` instead of skipping |
 
 Item 2 can also be checked by hand in an empty directory:
 
@@ -2764,9 +2765,24 @@ vCPUs and no GPU, so the 90-minute workflow timeout is sized for a slower
 runner; the first scheduled run is the real runner measurement, and the
 artifacts make that visible.
 
-The docker suite is also wired into `.github/workflows/test.yml` as the
-`sandbox` job, so the O4 isolation claim now runs on every push instead of
-only on a developer machine.
+CI wiring, so none of this stays local-only. `test.yml` now runs on every
+branch push (not only `main`) and has four jobs:
+
+- `test`: `go test ./... -count=1` with and without the `ollama_sdk` tag.
+- `sandbox`: the O4 docker suite with `TEAMMATE_DOCKER_TEST=1` and
+  `TEAMMATE_REQUIRE_DOCKER=1`; a runner without a usable daemon fails instead
+  of reporting a green skip. Verified locally that the guard fails with
+  `docker is not installed` when the binary is off `PATH`.
+- `python`: `scripts/test_agent_batch.py`, `scripts/test_feature_smoke.py` and
+  the e2e matcher tests. These were local-only before.
+- `smoke`: one real feature run through `feature-smoke.py` on `qwen2.5:3b` with
+  the model cache. A red run is an artifact, not a job failure; a run with no
+  report exits 2 and fails the job, so a crashed binary or a format change
+  cannot masquerade as an observational red.
+
+`feature-smoke.py` exit codes are now explicit: 0 = reports produced (gate not
+set), 1 = `--require-green` and a run is not green, 2 = infrastructure or a
+missing report. Unit tests pin all three cases.
 
 **Decision recorded for O8 (2026-12-09).** Refusals do not count toward
 `MaxSteps`; three consecutive identical refusals abort the run with a clear

@@ -14,6 +14,22 @@ import (
 	"github.com/yozhni/teammate/internal/config"
 )
 
+// requireDocker turns a missing daemon into a failure instead of a skip. CI
+// sets TEAMMATE_REQUIRE_DOCKER=1 so a runner without a usable daemon cannot
+// report a green skip for the isolation suite.
+func requireDocker() bool {
+	return os.Getenv("TEAMMATE_REQUIRE_DOCKER") == "1"
+}
+
+// skipOrFail skips locally and fails in CI when docker is unusable.
+func skipOrFail(t *testing.T, format string, args ...any) {
+	t.Helper()
+	if requireDocker() {
+		t.Fatalf(format, args...)
+	}
+	t.Skipf(format, args...)
+}
+
 // Docker sandbox tests need a daemon and a Go image, so they are opt-in:
 //
 //	TEAMMATE_DOCKER_TEST=1 go test ./internal/agent -run TestDockerSandbox -v
@@ -26,12 +42,12 @@ func dockerImage(t *testing.T) string {
 		t.Skip("set TEAMMATE_DOCKER_TEST=1 to run the docker sandbox tests")
 	}
 	if _, err := exec.LookPath("docker"); err != nil {
-		t.Skipf("docker is not installed: %v", err)
+		skipOrFail(t, "docker is not installed: %v", err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if err := exec.CommandContext(ctx, "docker", "info").Run(); err != nil {
-		t.Skipf("docker daemon is not reachable: %v", err)
+		skipOrFail(t, "docker daemon is not reachable: %v", err)
 	}
 	if image := os.Getenv("TEAMMATE_DOCKER_IMAGE"); image != "" {
 		return image

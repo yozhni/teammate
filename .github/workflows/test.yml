@@ -1,10 +1,21 @@
 name: Test
 
 on:
+  # Every branch push runs the full suite, not only main: a change that lives
+  # for days on a feature branch should not wait for a PR to be tested.
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+# A new push supersedes the previous run on the same ref.
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   test:
@@ -24,7 +35,7 @@ jobs:
         run: make enable-sdk
 
       - name: Test
-        run: go test -tags "${{ matrix.build-tag }}" ./...
+        run: go test -tags "${{ matrix.build-tag }}" ./... -count=1
 
   # The docker sandbox is opt-in locally (TEAMMATE_DOCKER_TEST=1) because it
   # needs a daemon and a Go image. The runner has both, so the isolation claim
@@ -42,6 +53,84 @@ jobs:
       - name: Docker sandbox
         env:
           TEAMMATE_DOCKER_TEST: "1"
+          TEAMMATE_REQUIRE_DOCKER: "1"
         run: |
           TEAMMATE_GOMODCACHE="$(go env GOMODCACHE)" \
             go test ./internal/agent -run TestDockerSandbox -count=1 -v
+
+  # Measurement drivers decide gates, so their parsers are tested like code.
+  # None of these need a model.
+  python:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Agent batch tests
+        run: python3 -m unittest scripts/test_agent_batch.py
+
+      - name: Feature smoke tests
+        run: python3 -m unittest scripts/test_feature_smoke.py
+
+      - name: E2E matcher tests
+        run: python3 -m unittest discover -s scripts/e2e -p 'test_*.py'
+
+  # One real feature run through the same script the nightly smoke uses. A red
+  # run is a recorded result, not a job failure; only a broken driver, fixture
+  # or Ollama endpoint fails this job. Model quality becomes gating in O10 via
+  # feature-eval.yml.
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26'
+          cache: true
+
+      - name: Cache Ollama models
+        uses: actions/cache@v4
+        with:
+          path: ~/.ollama/models
+          key: ollama-${{ runner.os }}-feature-smoke-qwen2.5-3b-v1
+          restore-keys: |
+            ollama-${{ runner.os }}-
+
+      - name: Install Ollama
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          if ! curl -sf http://127.0.0.1:11434/api/tags >/dev/null; then
+            nohup ollama serve >/tmp/ollama.log 2>&1 &
+          fi
+          for _ in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:11434/api/tags >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/ollama.log
+          exit 1
+
+      - name: Pull the model
+        run: ollama pull qwen2.5:3b
+
+      - name: Build the CLI
+        run: make build-cli
+
+      - name: Run one feature end to end
+        run: |
+          python3 scripts/feature-smoke.py \
+            --binary bin/teammate \
+            --workdir "$RUNNER_TEMP/feature-smoke" \
+            --runs 1 \
+            --model qwen2.5:3b \
+            --timeout 1200
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: feature-smoke
+          path: ${{ runner.temp }}/feature-smoke
+          if-no-files-found: warn

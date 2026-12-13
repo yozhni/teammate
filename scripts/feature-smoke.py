@@ -16,7 +16,7 @@ Usage:
 Exit codes:
     0  every run produced a report and --require-green is not set
     1  a required green run failed
-    2  infrastructure problem (binary, Ollama, fixture setup)
+    2  infrastructure problem, or a run produced no report at all
 
 The nightly workflow runs without --require-green until the two 30-run
 batches clear (O10); the weekly eval sets it.
@@ -198,6 +198,20 @@ def run_one(binary: Path, workdir: Path, index: int, timeout: int) -> dict:
     return result
 
 
+def exit_code(rows: list[dict], require_green: bool) -> int:
+    """Return the process exit code for a finished batch.
+
+    A missing report is not an observational red: it means the binary crashed,
+    the fixture is wrong or the report format changed. That always fails, even
+    in an observational nightly run.
+    """
+    if any(row.get("status") == "no-report" for row in rows):
+        return 2
+    if require_green and any(row.get("status") != "green" for row in rows):
+        return 1
+    return 0
+
+
 def print_summary(rows: list[dict]) -> None:
     header = f"{'run':>3} {'exit':>4} {'status':>9} {'sec':>7} {'files':>5} {'slow':>4} commit"
     lines = [header]
@@ -244,9 +258,10 @@ def main() -> int:
     )
     print_summary(rows)
 
-    if ARGS.require_green and any(row["status"] != "green" for row in rows):
-        return 1
-    return 0
+    code = exit_code(rows, ARGS.require_green)
+    if code == 2:
+        print("feature-smoke: at least one run produced no report", file=sys.stderr)
+    return code
 
 
 if __name__ == "__main__":

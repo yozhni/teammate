@@ -75,3 +75,22 @@ class FixtureTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExitCodeTests(unittest.TestCase):
+    def test_a_run_without_a_report_is_an_infrastructure_failure(self) -> None:
+        # A crashed or misconfigured pipeline must not look observational: the
+        # nightly job would stay green while the feature never ran.
+        rows = [{"run": 1, "status": "no-report", "error": "panic"}]
+        self.assertEqual(feature_smoke.exit_code(rows, require_green=False), 2)
+
+    def test_a_red_run_is_observational_without_the_gate(self) -> None:
+        rows = [{"run": 1, "status": "failed"}, {"run": 2, "status": "red"}]
+        self.assertEqual(feature_smoke.exit_code(rows, require_green=False), 0)
+
+    def test_a_red_run_fails_the_gate(self) -> None:
+        rows = [{"run": 1, "status": "failed"}, {"run": 2, "status": "green"}]
+        self.assertEqual(feature_smoke.exit_code(rows, require_green=True), 1)
+
+    def test_all_green_passes(self) -> None:
+        self.assertEqual(feature_smoke.exit_code([{"status": "green"}], require_green=True), 0)
