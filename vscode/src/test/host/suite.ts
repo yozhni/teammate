@@ -7,7 +7,7 @@ import { HOST_CHECKS } from "./suiteResult";
 const MARKER_DIR = ".teammate-test";
 const TIMEOUT_MS = 15000;
 const POLL_INTERVAL_MS = 200;
-const COMMANDS = ["teammate.openChat", "teammate.askSymbol", "teammate.indexNow"];
+const COMMANDS = ["teammate.openChat", "teammate.askSymbol", "teammate.indexNow", "teammate.runFeature"];
 
 interface Marker {
   pid: number;

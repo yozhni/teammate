@@ -509,7 +509,7 @@ indexing:
 ##### Phase 3.2: Dependency Inversion ✅ COMPLETE
 - [x] Added `IndexSearcher` interface (`Search` + `GraphQuery`) in `internal/mcp/ready.go`
 - [x] `ReadyIndexer` depends on `IndexSearcher` not `*index.Indexer`
-- [x] Parser injected via `CreateMCPServer(readyIdx, p)` and `handleGetStructure(readyIdx, p)`
+- [x] Parser injected via `CreateMCPServer(readyIdx, p, maxFileSize, policy)` and `handleGetStructure(readyIdx, p)`
 - [x] All tests pass, lint clean
 
 ##### Phase 3.3: Single Responsibility — COMPLETE
@@ -2143,8 +2143,8 @@ fixes below the same tests were 0/5.
 | O2 | Editing an existing file the model never read is refused, but only covered indirectly | A future "fix" could silently remove read-before-edit protection | Explicit test asserting the refusal and that the file is unchanged |
 | O3 | Host stall: one generation at 0.10 tok/s (68 tokens in 683 s) | Two of 20 runs took 8-12 min and passed only because the timeout retried; a 10-minute budget is one stall from failing | Do not retry after a timeout; add a generation-rate watchdog with an actionable error; record stall count per batch |
 | O4 | Docker sandbox never exercised | Isolation claim is unverified | Run the container suite on a host with a daemon |
-| O5 | MCP write tools not gated | Write surface can bypass `agent.edits` | Register write tools only under `allow` or `--allow-edits`; tests |
-| O6 | Extension feature UI not built | The user cannot test the feature flow in VS Code | NDJSON protocol, approval handshake, plan/diff/report webview, trust settings, tests |
+| O5 | MCP write tools not gated | Write surface can bypass `agent.edits` | Done 2026-12-14: `write_file`/`apply_patch`/`run_tests` exist only under `agent.edits: allow` or `--allow-edits`; `deny` cannot be overridden |
+| O6 | Extension feature UI not built | The user cannot test the feature flow in VS Code | Done 2026-12-14: NDJSON approval handshake, extension runner, webview with plan/report, workspace trust gate, tests |
 | O7 | CI feature smoke and weekly eval not built | No daily signal on real model work | Done 2026-12-13: nightly two-run smoke is observational; weekly eval added but disabled until O10 |
 | O8 | Refusals consume the step budget | A refusal loop (observed 11x) exhausts the budget without progress | Done 2026-12-09: refusals spend no step; 3 identical refusals abort with `ErrRefusalLoop`; 9 total refusals bound the rest |
 | O9 | Model selection and credentials must be fully config-driven | Local/online switch, model name, base URL and key must be set per user without editing code | See "Model configuration" below |
@@ -2154,9 +2154,9 @@ fixes below the same tests were 0/5.
 unread-file test, O3 (per-call timing events, no retry after a client timeout,
 accurate timeout message), O9 (environment > keychain > plaintext with a
 warning; `agent_model` first-class; `teammate auth set-key|clear|status`).
-Still open: O5 MCP gating, O6 extension UI, O10 formal batches.
-O4 and O7 are closed: see "O4 Docker sandbox verified" and "O7 CI feature
-smoke" below.
+Still open: O10 formal batches. O4, O5, O6 and O7 are closed: see "O4 Docker
+sandbox verified", "O5 MCP write gating", "O6 extension feature UI" and "O7 CI
+feature smoke" below.
 
 **O8 implemented 2026-12-09, before its scheduled slot.** Refusals no longer
 spend a step; three consecutive identical refusals abort with `ErrRefusalLoop`;
@@ -2611,6 +2611,11 @@ Run these to verify each fix yourself; they are the same tests cited above.
 | JSON mode | `go test ./internal/agent -run TestLLMFeatureModel_AsksForJSONFormat -v` and `go test ./internal/llm -run TestCustomClient_ChatSendsFormat -v` | plan and next carry `format: json`; the wire request omits it when unset |
 | truncation tail | `go test ./internal/agent -run TestLLMFeatureModel_TruncationNamesTheTail -v` | the error names the reply length and its last bytes |
 | plan cap | `go test ./internal/agent -run TestLLMFeatureModel_PlanGetsRoomForItsTests -v` | plan gets 2x the cap, next keeps 1x |
+| O5 gate | `go test ./internal/mcp -run 'TestCreateMCPServer_WriteToolsFollowPolicy\|TestWritePolicyFor' -v` | read-only exposes none of the three; ask needs the flag; deny ignores it |
+| O5 paths | `go test ./internal/mcp -run 'TestHandleWriteFile\|TestHandleApplyPatch\|TestHandleRunTests' -v` | escape, symlink, oversize, stale hash and an unconfigured command all refused; nothing is written |
+| O6a approval | `go test ./cmd/teammate -run 'TestJSONApprover\|TestCLIApprover' -v` | one request out, matching answer in; EOF, bad JSON and a mismatched id fail closed |
+| O6b runner | `cd vscode && npm test -- out/test/featureRunner.test.js` | split records parse, approval writes one line, unknown ids are refused, cancel escalates |
+| O6c webview | `cd vscode && npm test -- out/test/featureView.test.js` | plan card lists tests, report renders measured fields, the script never assigns HTML |
 
 Item 2 can also be checked by hand in an empty directory:
 
@@ -2680,10 +2685,10 @@ path. Effort is focused work, not calendar promises.
 | Day | Work | Effort | Done when |
 |-----|------|--------|-----------|
 | Mon 2026-12-14 | **O8** refusal budget | done 2026-12-09 | Refusals no longer consume `MaxSteps`; 3 consecutive identical refusals abort with `ErrRefusalLoop`; tests for both |
-| Tue 2026-12-15 | **O5** MCP write gating | 2-3 h | `write_file`/`apply_patch`/`run_tests` register only under `agent.edits: allow` or `--allow-edits`; denied and unconfigured servers expose read-only tools; tests |
-| Wed 2026-12-16 | **O6a** CLI approval channel | 1-2 h | `teammate feature` can ask approve/reject over stdin when `agent.plan: manual`; NDJSON request/response documented and tested |
-| Wed 2026-12-16 | **O6b** extension runner | 2 h | VS Code spawns the feature run, streams events, sends approval, shows progress; tests |
-| Thu 2026-12-17 | **O6c** plan/diff/report webview + trust settings | 2-3 h | Plan, diff stat and report render in the webview; workspace trust and `agent.edits` surfaced; `make extension-test` green |
+| ~~Tue 2026-12-15~~ | **O5** MCP write gating | done 2026-12-14 | `write_file`/`apply_patch`/`run_tests` register only under `agent.edits: allow` or `--allow-edits`; denied and unconfigured servers expose read-only tools; tests |
+| ~~Wed 2026-12-16~~ | **O6a** CLI approval channel | done 2026-12-14 | `teammate feature` can ask approve/reject over stdin when `agent.plan: manual`; NDJSON request/response documented and tested |
+| ~~Wed 2026-12-16~~ | **O6b** extension runner | done 2026-12-14 | VS Code spawns the feature run, streams events, sends approval, shows progress; tests |
+| ~~Thu 2026-12-17~~ | **O6c** plan/diff/report webview + trust settings | done 2026-12-14 | Plan, diff stat and report render in the webview; workspace trust and `agent.edits` surfaced; `make extension-test` green |
 | Fri 2026-12-18 | **O10** formal measurement | 2-2.5 h | Two 30-run batches, stall count reported separately, `docs/C21_change_result.md` published, gate ≥26/30 |
 | Fri 2026-12-18 | **O7** CI smoke | done 2026-12-13 | Nightly two-run smoke is observational; weekly `feature-eval.yml` added but gated on `FEATURE_EVAL_ENABLED` until O10; monthly minutes stay under 2,000 |
 | Sun 2026-12-13 | **O4** Docker sandbox | done | Verified on Docker Desktop 29.7.2: full feature run in the container, read-only root, worktree writable, network disabled, offline module cache. Two sandbox bugs found and fixed: `--tmpfs /tmp` was noexec, and the container needed a module cache mount |
@@ -2888,6 +2893,102 @@ of wall/system time over CPU that they do not report on a quiet host
 green on `ubuntu-24.04` in 54 s (`test` job), and every package above is green
 locally when run alone without the Docker VM. CI is the reference environment;
 the local machine is a performance-guard false-fail.
+
+**O5 MCP write gating (2026-12-14).** The MCP server had no write surface at
+all, so the item was not "a hole to plug" but a missing capability that had to
+be added without weakening `agent.edits`. It now has one, gated at registration:
+
+| Situation | Tools registered |
+|-----------|------------------|
+| `agent.edits: allow` | read-only set + `write_file`, `apply_patch`, `run_tests` |
+| `agent.edits: ask` without a flag | read-only set only |
+| `agent.edits: ask` + `teammate serve --allow-edits` | read-only set + the three write tools |
+| `agent.edits: deny` (with or without the flag) | read-only set only |
+
+The decision is made once, at startup, by `mcp.WritePolicyFor`; a client cannot
+ask for writes at runtime. `WritePolicy{}.Enabled == false`, so any caller that
+forgets the policy gets the read-only server. Handlers re-check `Enabled` as a
+second layer, so a future registration mistake still refuses the call.
+
+`write_file` and `apply_patch` share one path rule: relative only, `..`
+rejected, the parent resolved with `EvalSymlinks` and required to stay inside
+the project root, a symlinked target rejected, and the content capped by the
+same `parser.max_file_size` the read tools use. Writes are a temp file in the
+target directory plus `rename`, so a failure leaves the old content in place.
+`apply_patch` requires `expected_hash` and reuses `agent.ApplyUnifiedDiff`, the
+same applier the pipeline uses, so the two cannot drift. `run_tests` builds an
+`agent.TestRunner` from `agent.test_command`, `agent.test_timeout` and the
+sandbox settings, which means the MCP tool inherits the Docker isolation and
+the 15-minute image budget rather than a second implementation.
+
+Red-before evidence, captured by reverting each guard:
+
+- Registering the write tools unconditionally fails
+  `tool "write_file" present = true, want false` in
+  `TestCreateMCPServer_WriteToolsFollowPolicy/read-only`.
+- Removing the resolved-parent check fails
+  `result = "content too large ...", want it to contain "escapes the project
+  root"` in `TestHandleWriteFile_Rejects/symlinked_directory`.
+
+Limit: `agent.edits: ask` has no human on the MCP side, so `ask` stays read-only
+until an MCP approval channel exists. O6's handshake is specific to the
+`feature` CLI, not MCP; reusing it for `serve` is a separate change.
+
+**O6 extension feature UI (2026-12-14).** Delivered in three pieces.
+
+*O6a, CLI approval channel.* `teammate feature --json` in manual plan mode no
+longer errors with "manual plan approval needs --yes". It writes one record and
+blocks for one answer:
+
+```json
+{"type":"approval_request","id":"8 random hex","summary":"rendered plan text","plan":{...FeaturePlan...}}
+```
+
+The client answers on stdin:
+
+```json
+{"type":"approval","id":"the same id","approve":true,"reason":"optional"}
+```
+
+Fail-closed rules: EOF, a non-JSON line, a wrong `type`, or a mismatched `id`
+is an error and the run is not approved. `--yes` still answers before the
+request is written, and a rejection ends the run with `StatusRejected` before
+any write. The observer and the approval channel share one mutex-protected
+`ndjsonWriter`, so an event line can never interleave with a request. Confirmed
+by `TestJSONApproverHandshake` (both answers) and `TestJSONApproverFailsClosed`
+(four failure shapes).
+
+End-to-end evidence on this host (`qwen2.5:3b`, fixture repository, `plan:
+manual`, `edits: ask`, `--json --allow-edits`): the child emitted `worktree`,
+`model`, `plan`, `approval_request`, and only after the answer continued with
+`baseline`, `model`, `edit`, `test`, `test`, `report` — status green, exit 0.
+Rejecting the same plan gave exit 1, `status: rejected`, 0 edits, 0 test runs;
+closing stdin after the request gave the same and the error
+`approval channel closed before a response; the plan was not approved`.
+The nightly smoke still runs `plan: auto` with `--yes`, so this handshake is
+covered by unit tests and that local run, not by CI yet.
+
+*O6b, extension runner.* `vscode/src/feature/runner.ts` spawns
+`teammate feature --json --allow-edits -- <requirement>`, splits stdout into
+records across chunk boundaries, forwards events, keeps approval ids pending,
+writes exactly one response line per answer, refuses unknown ids, and derives
+the run error from the report record first, stderr second. Unit tests feed
+split records, a repeated answer, an unparseable line, a missing report and a
+SIGTERM-ignoring child.
+
+*O6c, webview and trust.* `TeamMate: Run Feature` checks
+`vscode.workspace.isTrusted` before spawning anything, asks for the
+requirement, and opens a panel that lists the plan's visible tests, files and
+risks with Approve/Reject, then renders the measured report. `--allow-edits` is
+passed because the reviewed plan is the consent; an untrusted workspace cannot
+reach that point. Every value reaches the DOM through `textContent`; a test
+asserts `media/feature.js` contains no `innerHTML`/`insertAdjacentHTML`/`write`.
+
+Verification: `make extension-test` (tsc + 102 unit tests, 14 of them new) and
+`npm run test:host` — the host suite now also asserts the command is registered
+(`host suite passed: activation, commands, handshake, CodeLens, hover, cache,
+fallback, diagnostics, indexNow`). The host suite does not drive a live model:
+the panel's transport is unit-tested, and the end-to-end path is the CI smoke.
 
 **Decision recorded for O8 (2026-12-09).** Refusals do not count toward
 `MaxSteps`; three consecutive identical refusals abort the run with a clear
@@ -3702,7 +3803,7 @@ github.com/yozhni/teammate/
 12d. **Agent reliability (C1–C17):** ✅ delivered through `3596c9f` — see [Agent Hardening Track](#agent-hardening-track-c1c17)
 13. **Agent track close-out:** ✅ re-measured `3596c9f` twice (56/60) plus a q4-only 30-run batch (18/30; 21/36 cumulative). C14 was tried and **rejected** (the agent's `"Command"` query never triggers the boost). Agent track closed at 56/60.
 14. **Now — Week 12:** ✅ VS Code Extension core, diagnostics, one-command install and real-repository E2E delivered; C19 (agent session history) measured, merged (`be34ae6`) and pushed; E2E is nightly-only and always cold, with cache reuse tested separately (`d55bd5c`).
-15. **Week 13 (current):** C20 delivered in `7cd77ba`. The blocking E2E gates remain C23 (Python negative definitions) and C22 (JS/TS reference coverage). C21 implementation started 2026-12-08: deterministic guards, runner, worktree/git policy, pipeline, single-model adapter and CLI are in place. Two checkpoints landed on `c21-live-evidence`: `061c8ab` (pipeline fixes, O1/O2, Git-env hardening) and `711a63d` (O3 stall observability, O9 model/credential config). O4 Docker and O7 CI smoke are verified (2026-12-13); O5 MCP write gating, O6 extension UI, O8 refusal budget and O10 formal batches are scheduled for the week of 2026-12-14 in the Week 13 section above; no separate plan doc.
+15. **Week 13 (current):** C20 delivered in `7cd77ba`. The blocking E2E gates remain C23 (Python negative definitions) and C22 (JS/TS reference coverage). C21 implementation started 2026-12-08: deterministic guards, runner, worktree/git policy, pipeline, single-model adapter and CLI are in place. Two checkpoints landed on `c21-live-evidence`: `061c8ab` (pipeline fixes, O1/O2, Git-env hardening) and `711a63d` (O3 stall observability, O9 model/credential config). O4 Docker and O7 CI smoke are verified (2026-12-13); O5 MCP write gating and O6 extension UI are delivered (2026-12-14); O10 formal batches remain scheduled in the Week 13 section above; no separate plan doc.
 16. **Week 14:** Multi-Project Ecosystem + Release (incl. multi-repository workspace — Phase 7.1)
 17. **Week 15:** Phase 8 MCP Server Polish (error handling, auth layer)
 18. **Week 16:** Phase 9 Test Coverage (`docs` 40.8% → 60%+, `graph` 54.4% → 70%+)

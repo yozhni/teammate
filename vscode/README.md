@@ -10,6 +10,11 @@ A thin VS Code client over the TeamMate Go binary:
   prefilled question.
 - **Index health** — a `teammate-index` warning when the index is missing or
   older than the source tree, plus **TeamMate: Index Now**.
+- **Feature runs** — **TeamMate: Run Feature** asks for a requirement, runs
+  `teammate feature --json --allow-edits`, shows the plan's visible tests and
+  waits for Approve or Reject, then renders the measured report. The workspace
+  must be trusted, because the run edits files and executes
+  `agent.test_command`.
 
 The extension contains no LLM code and no language grammars: it asks the Go
 binary for definitions and the language's own document-symbol provider for

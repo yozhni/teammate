@@ -3,6 +3,8 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -116,6 +119,11 @@ func runFeatureCmd(cmd *cobra.Command, opts featureCLIOptions) error {
 		slug = agent.Slugify(opts.requirement)
 	}
 
+	var stream *ndjsonWriter
+	if opts.jsonOut {
+		stream = newNDJSONWriter(os.Stdout)
+	}
+
 	runOpts := agent.FeatureOptions{
 		RepoRoot:    root,
 		Requirement: opts.requirement,
@@ -125,37 +133,51 @@ func runFeatureCmd(cmd *cobra.Command, opts featureCLIOptions) error {
 		Model:       model,
 		AllowEdits:  opts.allowEdits || opts.yes,
 	}
-	if cfg.Agent.EffectivePlan() == config.PlanManual {
-		runOpts.Approver, err = cliApprover(opts)
-		if err != nil {
-			return err
-		}
-	}
-	if opts.jsonOut {
-		runOpts.Observer = jsonObserver(os.Stdout)
-	} else {
-		runOpts.Observer = textObserver(cmd.ErrOrStderr())
+	if err := wireFeatureChannels(&runOpts, cmd, opts, cfg, stream); err != nil {
+		return err
 	}
 
 	report, runErr := agent.RunFeature(cmd.Context(), runOpts)
 	if opts.jsonOut {
-		emitReportEvent(os.Stdout, report, runErr)
+		emitReportEvent(stream, report, runErr)
 		return runErr
 	}
 	printErr := printFeatureReport(report, runErr)
 	return errors.Join(runErr, printErr)
 }
 
-// cliApprover asks for plan approval. In NDJSON mode it requires --yes,
-// because a prompt would corrupt the event stream.
-func cliApprover(opts featureCLIOptions) (agent.PlanApprover, error) {
+// wireFeatureChannels attaches the event observer and, in manual plan mode,
+// the approval channel. Splitting it keeps the command body a sequence.
+func wireFeatureChannels(runOpts *agent.FeatureOptions, cmd *cobra.Command, opts featureCLIOptions, cfg *config.Config, stream *ndjsonWriter) error {
+	if cfg.Agent.EffectivePlan() == config.PlanManual {
+		approver, err := cliApprover(opts, stream, os.Stdin)
+		if err != nil {
+			return err
+		}
+		runOpts.Approver = approver
+	}
+	if opts.jsonOut {
+		runOpts.Observer = jsonObserver(stream)
+	} else {
+		runOpts.Observer = textObserver(cmd.ErrOrStderr())
+	}
+	return nil
+}
+
+// cliApprover asks for plan approval. In NDJSON mode it uses the approval
+// handshake: one approval_request record on stdout, one approval record on
+// stdin. --yes answers before the request is written.
+func cliApprover(opts featureCLIOptions, stream *ndjsonWriter, in io.Reader) (agent.PlanApprover, error) {
 	if opts.yes {
 		return agent.PlanApproverFunc(func(context.Context, agent.FeaturePlan) (bool, error) {
 			return true, nil
 		}), nil
 	}
 	if opts.jsonOut {
-		return nil, fmt.Errorf("manual plan approval needs --yes in --json mode")
+		if stream == nil {
+			return nil, fmt.Errorf("NDJSON approval needs an output stream")
+		}
+		return jsonApprover(stream, in), nil
 	}
 	return agent.PlanApproverFunc(func(_ context.Context, plan agent.FeaturePlan) (bool, error) {
 		fmt.Fprintln(os.Stderr, plan.ApprovalSummary())
@@ -169,25 +191,120 @@ func cliApprover(opts featureCLIOptions) (agent.PlanApprover, error) {
 	}), nil
 }
 
-// jsonObserver writes one NDJSON event per line to w.
-func jsonObserver(w io.Writer) func(agent.FeatureEvent) {
-	encoder := json.NewEncoder(w)
+// ndjsonWriter serializes NDJSON records from the observer and the approval
+// channel onto one stream. Without the mutex an approval request could
+// interleave with an event line and the client would read half a record.
+type ndjsonWriter struct {
+	mu  sync.Mutex
+	enc *json.Encoder
+}
+
+// newNDJSONWriter builds the single writer for a --json run.
+func newNDJSONWriter(w io.Writer) *ndjsonWriter {
+	return &ndjsonWriter{enc: json.NewEncoder(w)}
+}
+
+// write emits one record. Callers may be on the pipeline goroutine and the
+// approval call at the same time.
+func (n *ndjsonWriter) write(value any) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.enc.Encode(value)
+}
+
+// jsonObserver writes one NDJSON event per line.
+func jsonObserver(w *ndjsonWriter) func(agent.FeatureEvent) {
 	return func(event agent.FeatureEvent) {
-		if err := encoder.Encode(event); err != nil {
+		if err := w.write(event); err != nil {
 			fmt.Fprintf(os.Stderr, "Warning: write event: %v\n", err)
 		}
 	}
 }
 
-// emitReportEvent writes the final NDJSON record to w.
-func emitReportEvent(w io.Writer, report *agent.FeatureReport, runErr error) {
+// emitReportEvent writes the final NDJSON record.
+func emitReportEvent(w *ndjsonWriter, report *agent.FeatureReport, runErr error) {
 	event := map[string]any{"type": "report", "report": report}
 	if runErr != nil {
 		event["error"] = runErr.Error()
 	}
-	if err := json.NewEncoder(w).Encode(event); err != nil {
+	if err := w.write(event); err != nil {
 		fmt.Fprintf(os.Stderr, "Warning: write report: %v\n", err)
 	}
+}
+
+// The NDJSON approval handshake. The extension opens the process with
+// stdin/stdout pipes; it must answer every approval_request or the run fails
+// closed.
+const (
+	// approvalRequestType is the record written when the plan needs a review.
+	approvalRequestType = "approval_request"
+	// approvalResponseType is the record expected on stdin.
+	approvalResponseType = "approval"
+)
+
+// approvalRequest asks the client to approve one visible plan. Summary is the
+// rendered ApprovalSummary so a UI does not have to reproduce the layout; Plan
+// is the same object the CLI prints and the report carries.
+type approvalRequest struct {
+	Type    string            `json:"type"`
+	ID      string            `json:"id"`
+	Summary string            `json:"summary"`
+	Plan    agent.FeaturePlan `json:"plan"`
+}
+
+// approvalResponse is the client's answer. The ID must match the request, so a
+// stray or stale line cannot approve a plan.
+type approvalResponse struct {
+	Type    string `json:"type"`
+	ID      string `json:"id"`
+	Approve bool   `json:"approve"`
+	Reason  string `json:"reason,omitempty"`
+}
+
+// jsonApprover asks the NDJSON client to review the plan and blocks until it
+// answers. EOF, a malformed line or a mismatched ID is an error, never an
+// implicit approval: a crashed extension must not write code.
+func jsonApprover(out *ndjsonWriter, in io.Reader) agent.PlanApprover {
+	scanner := bufio.NewScanner(in)
+	scanner.Buffer(make([]byte, 0, 64*1024), 1<<20)
+	return agent.PlanApproverFunc(func(_ context.Context, plan agent.FeaturePlan) (bool, error) {
+		id, err := approvalID()
+		if err != nil {
+			return false, err
+		}
+		if err := out.write(approvalRequest{
+			Type:    approvalRequestType,
+			ID:      id,
+			Summary: plan.ApprovalSummary(),
+			Plan:    plan,
+		}); err != nil {
+			return false, fmt.Errorf("write approval request: %w", err)
+		}
+		fmt.Fprintf(os.Stderr, "waiting for an approval record on stdin: {\"type\":\"approval\",\"id\":%q,\"approve\":true}\n", id)
+		if !scanner.Scan() {
+			if err := scanner.Err(); err != nil {
+				return false, fmt.Errorf("read approval response: %w", err)
+			}
+			return false, fmt.Errorf("approval channel closed before a response; the plan was not approved")
+		}
+		var response approvalResponse
+		if err := json.Unmarshal(scanner.Bytes(), &response); err != nil {
+			return false, fmt.Errorf("approval response is not JSON: %w", err)
+		}
+		if response.Type != approvalResponseType || response.ID != id {
+			return false, fmt.Errorf("approval response does not match request %s", id)
+		}
+		return response.Approve, nil
+	})
+}
+
+// approvalID returns a short random identifier for one request/response pair.
+func approvalID() (string, error) {
+	var raw [8]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", fmt.Errorf("generate approval id: %w", err)
+	}
+	return hex.EncodeToString(raw[:]), nil
 }
 
 // progressWriter receives best-effort progress lines.

@@ -28,6 +28,10 @@
       {
         "command": "teammate.indexNow",
         "title": "TeamMate: Index Now"
+      },
+      {
+        "command": "teammate.runFeature",
+        "title": "TeamMate: Run Feature"
       }
     ],
     "configuration": {

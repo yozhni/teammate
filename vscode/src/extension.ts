@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import { resolveBinary } from "./binary/resolve";
 import { ChatPanel, type ChatPanelOptions } from "./chat/panel";
+import { FeaturePanel } from "./feature/panel";
 import { IndexRunner } from "./diagnostics/indexRunner";
 import { IndexStatus } from "./diagnostics/indexStatus";
 import type { StatusPresentation } from "./diagnostics/freshness";
@@ -145,6 +146,7 @@ export function activate(context: vscode.ExtensionContext): void {
       }
       void indexStatus.indexNow();
     }),
+    vscode.commands.registerCommand("teammate.runFeature", () => runFeatureCommand(context)),
   );
 }
 
@@ -189,4 +191,32 @@ function renderStatus(): void {
       status.tooltip = "teammate server stopped";
       break;
   }
+}
+
+/**
+ * Asks for a requirement and opens the feature panel. The run edits files and
+ * executes agent.test_command, so an untrusted workspace is refused before
+ * anything is spawned; the plan approval in the panel is the write consent.
+ */
+async function runFeatureCommand(context: vscode.ExtensionContext): Promise<void> {
+  if (!chatOptions) {
+    void vscode.window.showWarningMessage(CHAT_UNAVAILABLE);
+    return;
+  }
+  if (!vscode.workspace.isTrusted) {
+    void vscode.window.showWarningMessage(
+      "TeamMate: trust this workspace before running a feature. The run edits files and executes the configured test command.",
+    );
+    return;
+  }
+  const requirement = await vscode.window.showInputBox({
+    prompt: "Describe the feature to deliver",
+    placeHolder: "e.g. Add a Sub function to package calc",
+    ignoreFocusOut: true,
+  });
+  if (requirement === undefined || requirement.trim() === "") {
+    return;
+  }
+  const panel = FeaturePanel.show(context, chatOptions, requirement.trim());
+  panel.start();
 }

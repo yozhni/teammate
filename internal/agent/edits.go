@@ -634,6 +634,14 @@ func (a *EditApplier) ApplyPatch(req PatchRequest) (EditResult, error) {
 	})
 }
 
+// ApplyUnifiedDiff applies one file's unified diff to old content and returns
+// the patched bytes. It is the same applier the feature pipeline uses, exported
+// so the MCP apply_patch tool cannot drift from it. The caller owns the read,
+// the hash check and the write.
+func ApplyUnifiedDiff(old []byte, patch string) ([]byte, error) {
+	return applyUnifiedDiff(old, patch)
+}
+
 // applyUnifiedDiff applies one file's hunks to old bytes.
 func applyUnifiedDiff(old []byte, patch string) ([]byte, error) {
 	hunks, err := parseHunks(patch)

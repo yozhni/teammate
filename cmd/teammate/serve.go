@@ -14,12 +14,18 @@ import (
 func createServeCmd() *cobra.Command {
 	var transport string
 	var addr string
+	var allowEdits bool
 
 	cmd := &cobra.Command{
 		Use:   "serve [path]",
 		Short: "Start MCP server for LLM integration",
-		Long:  "Start an MCP server that exposes search, graph, and project data to LLM applications.",
-		Args:  cobra.MaximumNArgs(1),
+		Long: `Start an MCP server that exposes search, graph, and project data to LLM applications.
+
+Write tools (write_file, apply_patch, run_tests) are registered only when
+agent.edits is allow, or when --allow-edits is passed with agent.edits: ask.
+An MCP client cannot request writes at runtime, and agent.edits: deny always
+stays read-only.`,
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root := "."
 			if len(args) > 0 {
@@ -39,15 +45,22 @@ func createServeCmd() *cobra.Command {
 				addr = cfg.MCP.Addr()
 			}
 
+			policy, err := mcp.WritePolicyFor(root, cfg.Agent, allowEdits)
+			if err != nil {
+				return err
+			}
+			policy.MaxFileSize = cfg.Parser.MaxFileSize
+
 			readyIdx := mcp.CreateReadyIndexer()
 			loadedIdx := startBackgroundIndexLoad(cfg, readyIdx)
 
-			return startTransport(transport, addr, readyIdx, loadedIdx, cfg.Parser.MaxFileSize)
+			return startTransport(transport, addr, readyIdx, loadedIdx, cfg.Parser.MaxFileSize, policy)
 		},
 	}
 
 	cmd.Flags().StringVar(&transport, "transport", "stdio", "Transport type: stdio or http")
 	cmd.Flags().StringVar(&addr, "addr", "127.0.0.1:8787", "Listen address for HTTP transport")
+	cmd.Flags().BoolVar(&allowEdits, "allow-edits", false, "expose write_file, apply_patch and run_tests when agent.edits is ask")
 
 	return cmd
 }
@@ -95,16 +108,19 @@ func startBackgroundIndexLoad(cfg *config.Config, readyIdx *mcp.ReadyIndexer) *i
 	return loadedIdx
 }
 
-func startTransport(transport, addr string, readyIdx *mcp.ReadyIndexer, loadedIdx *index.Indexer, maxFileSize int) error {
+func startTransport(transport, addr string, readyIdx *mcp.ReadyIndexer, loadedIdx *index.Indexer, maxFileSize int, policy mcp.WritePolicy) error {
 	fmt.Fprintf(os.Stderr, "Starting MCP server (%s transport)...\n", transport)
+	if policy.Enabled {
+		fmt.Fprintf(os.Stderr, "Write tools enabled: write_file, apply_patch, run_tests (root %s)\n", policy.Root)
+	}
 
 	var serveErr error
 	switch transport {
 	case "http":
 		fmt.Fprintf(os.Stderr, "Listening on %s\n", addr)
-		serveErr = mcp.ServeHTTP(readyIdx, addr, maxFileSize)
+		serveErr = mcp.ServeHTTP(readyIdx, addr, maxFileSize, policy)
 	default:
-		serveErr = mcp.ServeStdioLazy(readyIdx, maxFileSize)
+		serveErr = mcp.ServeStdioLazy(readyIdx, maxFileSize, policy)
 	}
 
 	if loadedIdx != nil {

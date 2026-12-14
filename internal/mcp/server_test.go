@@ -77,7 +77,7 @@ func createTestResourceRequest(uri string) mcp.ReadResourceRequest {
 
 func TestCreateMCPServer(t *testing.T) {
 	readyIdx := createTestReadyIndexer(t)
-	s := CreateMCPServer(readyIdx, parser.CreateParser(), 0)
+	s := CreateMCPServer(readyIdx, parser.CreateParser(), 0, WritePolicy{})
 
 	if s == nil {
 		t.Fatal("NewMCPServer returned nil")

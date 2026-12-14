@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,9 +20,10 @@ import (
 // object per event and a final report that carries the run error.
 func TestJSONStreamWritesEventsAndReport(t *testing.T) {
 	var buf bytes.Buffer
-	observe := jsonObserver(&buf)
+	stream := newNDJSONWriter(&buf)
+	observe := jsonObserver(stream)
 	observe(agent.FeatureEvent{Type: agent.EventPlan, Data: agent.FeaturePlan{Summary: "add Sub"}})
-	emitReportEvent(&buf, &agent.FeatureReport{Status: agent.StatusFailed}, errors.New("budget exceeded"))
+	emitReportEvent(stream, &agent.FeatureReport{Status: agent.StatusFailed}, errors.New("budget exceeded"))
 
 	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
 	if len(lines) != 2 {
@@ -137,10 +141,10 @@ func TestFeatureCLI_AskWithoutFlagRefuses(t *testing.T) {
 	}
 }
 
-// TestCLIApprover verifies --yes approves and NDJSON without --yes refuses to
-// prompt.
+// TestCLIApprover verifies --yes approves immediately and NDJSON without --yes
+// uses the approval handshake instead of the terminal prompt.
 func TestCLIApprover(t *testing.T) {
-	approver, err := cliApprover(featureCLIOptions{yes: true})
+	approver, err := cliApprover(featureCLIOptions{yes: true}, nil, strings.NewReader(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +153,109 @@ func TestCLIApprover(t *testing.T) {
 		t.Fatalf("approved = %v, %v", approved, err)
 	}
 
-	if _, err := cliApprover(featureCLIOptions{jsonOut: true}); err == nil {
-		t.Fatal("expected NDJSON without --yes to refuse")
+	stream := newNDJSONWriter(&bytes.Buffer{})
+	if _, err := cliApprover(featureCLIOptions{jsonOut: true}, stream, strings.NewReader("")); err != nil {
+		t.Fatalf("NDJSON approval should be available: %v", err)
+	}
+}
+
+// TestJSONApproverHandshake drives the documented approval exchange: one
+// approval_request out, one matching approval in. The extension relies on the
+// id echo so a stale line cannot approve a different plan.
+func TestJSONApproverHandshake(t *testing.T) {
+	for _, approve := range []bool{true, false} {
+		t.Run(fmt.Sprintf("approve=%v", approve), func(t *testing.T) {
+			outReader, outWriter := io.Pipe()
+			inReader, inWriter := io.Pipe()
+			approver := jsonApprover(newNDJSONWriter(outWriter), inReader)
+			t.Cleanup(func() {
+				if err := outReader.Close(); err != nil {
+					t.Logf("close output pipe: %v", err)
+				}
+				if err := inWriter.Close(); err != nil {
+					t.Logf("close input pipe: %v", err)
+				}
+			})
+
+			type outcome struct {
+				approved bool
+				err      error
+			}
+			done := make(chan outcome, 1)
+			go func() {
+				approved, err := approver.Approve(t.Context(), agent.FeaturePlan{
+					Requirement: "add Sub",
+					Summary:     "add Sub",
+					Tests:       []agent.TestSpec{{Path: "calc/sub_test.go", Name: "sub"}},
+				})
+				done <- outcome{approved: approved, err: err}
+			}()
+
+			line := bufio.NewReader(outReader)
+			record, err := line.ReadString('\n')
+			if err != nil {
+				t.Fatalf("read approval request: %v", err)
+			}
+			var request approvalRequest
+			if err := json.Unmarshal([]byte(record), &request); err != nil {
+				t.Fatalf("decode request: %v", err)
+			}
+			if request.Type != approvalRequestType {
+				t.Fatalf("type = %q", request.Type)
+			}
+			if request.ID == "" || !strings.Contains(request.Summary, "calc/sub_test.go") {
+				t.Fatalf("request = %+v", request)
+			}
+			response, err := json.Marshal(approvalResponse{Type: approvalResponseType, ID: request.ID, Approve: approve})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := inWriter.Write(append(response, '\n')); err != nil {
+				t.Fatalf("write response: %v", err)
+			}
+
+			select {
+			case got := <-done:
+				if got.err != nil || got.approved != approve {
+					t.Fatalf("approved = %v, err = %v, want %v", got.approved, got.err, approve)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("approver did not return")
+			}
+		})
+	}
+}
+
+// TestJSONApproverFailsClosed pins the three ways a client can fail to answer.
+// None of them may approve: a crashed extension must not write code.
+func TestJSONApproverFailsClosed(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{"eof", "", "closed before a response"},
+		{"not json", "approve\n", "not JSON"},
+		{"mismatched id", `{"type":"approval","id":"other","approve":true}`, "does not match"},
+		{"wrong type", `{"type":"plan","id":"other","approve":true}`, "does not match"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var out bytes.Buffer
+			approver := jsonApprover(newNDJSONWriter(&out), strings.NewReader(tt.input))
+			approved, err := approver.Approve(t.Context(), agent.FeaturePlan{})
+			if err == nil {
+				t.Fatal("expected an error")
+			}
+			if approved {
+				t.Fatal("a failed handshake must not approve")
+			}
+			if !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("error = %q, want it to contain %q", err, tt.want)
+			}
+			if !strings.Contains(out.String(), approvalRequestType) {
+				t.Fatalf("request was not written: %q", out.String())
+			}
+		})
 	}
 }

@@ -18,7 +18,7 @@ import (
 
 func TestMCPServerIntegration(t *testing.T) {
 	readyIdx := CreateReadyIndexer()
-	s := CreateMCPServer(readyIdx, parser.CreateParser(), 0)
+	s := CreateMCPServer(readyIdx, parser.CreateParser(), 0, WritePolicy{})
 	httpSrv := server.NewStreamableHTTPServer(s)
 
 	ts := newTestHTTPServer(t, httpSrv)
@@ -100,7 +100,7 @@ func TestMCPServerToolCalls(t *testing.T) {
 
 	readyIdx := CreateReadyIndexer()
 	readyIdx.Set(idx)
-	s := CreateMCPServer(readyIdx, parser.CreateParser(), 0)
+	s := CreateMCPServer(readyIdx, parser.CreateParser(), 0, WritePolicy{})
 	httpSrv := server.NewStreamableHTTPServer(s)
 
 	ts := newTestHTTPServer(t, httpSrv)
