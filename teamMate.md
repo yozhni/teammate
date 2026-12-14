@@ -2790,7 +2790,7 @@ only from the default branch; it cannot be dispatched from this branch, and
 the job stays off until `FEATURE_EVAL_ENABLED=true`.
 
 CI wiring, so none of this stays local-only. `test.yml` now runs on every
-branch push (not only `main`) and has four jobs:
+branch push (not only `main`) and has five jobs:
 
 - `test`: `go test ./... -count=1` with and without the `ollama_sdk` tag.
 - `sandbox`: the O4 docker suite with `TEAMMATE_DOCKER_TEST=1` and
@@ -2803,6 +2803,10 @@ branch push (not only `main`) and has four jobs:
   the model cache. A red run is an artifact, not a job failure; a run with no
   report exits 2 and fails the job, so a crashed binary or a format change
   cannot masquerade as an observational red.
+- `extension` (added 2026-12-14): `npm ci`, `npm run compile` and `npm test`
+  in `vscode/`, so the extension's TypeScript and unit tests gate CI instead of
+  only the local pre-commit hook. The VS Code host suite stays local: it
+  downloads a whole VS Code and needs a display server.
 
 `feature-smoke.py` exit codes are now explicit: 0 = reports produced (gate not
 set), 1 = `--require-green` and a run is not green, 2 = infrastructure or a
