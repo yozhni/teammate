@@ -658,3 +658,48 @@ func TestOllamaChatTimeoutMessage(t *testing.T) {
 		t.Fatalf("timeout misreported as a connection failure: %v", err)
 	}
 }
+
+// TestCustomClient_ChatSendsFormat verifies a JSON-mode request carries
+// format="json" on the wire; without it the model is free to write prose and
+// the reply-token cap can truncate the object.
+func TestCustomClient_ChatSendsFormat(t *testing.T) {
+	tests := []struct {
+		name       string
+		format     string
+		wantOnWire bool
+	}{
+		{"json", "json", true},
+		{"unset", "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var gotFormat string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req struct {
+					Format string `json:"format"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Errorf("decode request: %v", err)
+					return
+				}
+				gotFormat = req.Format
+				resp := chatResponse{Message: Message{Role: "assistant", Content: "{}"}, Done: true}
+				json.NewEncoder(w).Encode(resp) //nolint:errcheck // best-effort test handler
+			}))
+			defer server.Close()
+
+			client := CreateOllamaClient("test-model", server.URL, 5*time.Second, "", 0)
+			if _, err := client.Chat(context.Background(), []Message{
+				{Role: "user", Content: "Hi"},
+			}, &ChatOptions{Format: tt.format}); err != nil {
+				t.Fatalf("Chat() error: %v", err)
+			}
+			if tt.wantOnWire && gotFormat != "json" {
+				t.Fatalf("format on the wire = %q, want \"json\"", gotFormat)
+			}
+			if !tt.wantOnWire && gotFormat != "" {
+				t.Fatalf("format on the wire = %q, want unset", gotFormat)
+			}
+		})
+	}
+}

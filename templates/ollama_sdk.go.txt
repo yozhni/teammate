@@ -4,9 +4,11 @@ package llm
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/ollama/ollama/api"
@@ -43,6 +45,9 @@ func (c *sdkClient) Chat(ctx context.Context, messages []Message, opts *ChatOpti
 		Stream:    new(bool), // false
 		KeepAlive: sdkKeepAlive(c.keepAlive),
 	}
+	if opts != nil && opts.Format != "" {
+		req.Format = json.RawMessage(strconv.Quote(opts.Format))
+	}
 	if o := c.convertToSDKChatOptions(opts); len(o) > 0 {
 		req.Options = o
 	}
@@ -74,6 +79,9 @@ func (c *sdkClient) ChatStream(ctx context.Context, messages []Message, opts *Ch
 		Model:     c.model,
 		Messages:  convertToSDKMessages(messages),
 		KeepAlive: sdkKeepAlive(c.keepAlive),
+	}
+	if opts != nil && opts.Format != "" {
+		req.Format = json.RawMessage(strconv.Quote(opts.Format))
 	}
 	if o := c.convertToSDKChatOptions(opts); len(o) > 0 {
 		req.Options = o

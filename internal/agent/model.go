@@ -197,7 +197,7 @@ func (m *LLMFeatureModel) askJSON(ctx context.Context, system, user string, targ
 		{Role: "system", Content: system},
 		{Role: "user", Content: user},
 	}
-	options := &llm.ChatOptions{Temperature: floatPtr(0)}
+	options := &llm.ChatOptions{Temperature: floatPtr(0), Format: "json"}
 	if m.maxOutputTokens > 0 {
 		options.NumPredict = intPtr(m.maxOutputTokens)
 	}

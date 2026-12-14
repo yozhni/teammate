@@ -53,6 +53,7 @@ type chatRequest struct {
 	Messages  []types.Message `json:"messages"`
 	Stream    bool            `json:"stream"`
 	KeepAlive *string         `json:"keep_alive,omitempty"`
+	Format    string          `json:"format,omitempty"`
 	Options   *chatOpts       `json:"options,omitempty"`
 }
 
@@ -83,6 +84,7 @@ func (c *ollamaClient) Chat(ctx context.Context, messages []types.Message, opts 
 		Messages:  messages,
 		Stream:    false,
 		KeepAlive: keepAlivePtr(c.keepAlive),
+		Format:    chatFormat(opts),
 		Options:   c.buildChatOpts(opts),
 	}
 	body, err := json.Marshal(reqBody)
@@ -141,6 +143,7 @@ func (c *ollamaClient) ChatStream(ctx context.Context, messages []types.Message,
 		Messages:  messages,
 		Stream:    true,
 		KeepAlive: keepAlivePtr(c.keepAlive),
+		Format:    chatFormat(opts),
 		Options:   c.buildChatOpts(opts),
 	}
 	body, err := json.Marshal(reqBody)
@@ -652,6 +655,16 @@ func (c *ollamaClient) Delete(ctx context.Context, model string) (err error) {
 	defer closeInto(&err, resp.Body)
 
 	return checkStatusError(resp)
+}
+
+// chatFormat returns the `format` value for a request: empty leaves the
+// server free-form, "json" makes it emit one JSON object (no prose), which is
+// what the feature pipeline needs from the plan and next-action calls.
+func chatFormat(opts *ChatOptions) string {
+	if opts == nil {
+		return ""
+	}
+	return opts.Format
 }
 
 func (c *ollamaClient) buildChatOpts(opts *ChatOptions) *chatOpts {

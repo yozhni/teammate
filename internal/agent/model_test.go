@@ -372,3 +372,33 @@ func TestLLMFeatureModel_PlanRetriesInvalidTestContent(t *testing.T) {
 		t.Fatalf("correction prompt does not name the problem:\n%s", correction)
 	}
 }
+
+// TestLLMFeatureModel_AsksForJSONFormat verifies every structured call is
+// grammar-constrained. Unconstrained, a 3B model sometimes spends the whole
+// reply-token cap on prose and is truncated ("reply was truncated by the token
+// cap", run 49196469333); with format=json the same 600 tokens can only hold
+// the object.
+func TestLLMFeatureModel_AsksForJSONFormat(t *testing.T) {
+	client := &fakeLLM{replies: []string{
+		`{"summary":"s","files":["calc/calc.go"],"tests":[{"path":"calc/sub_test.go","name":"sub","content":"package calc\n"}],"risks":[]}`,
+		`{"kind":"done","claim":"ok"}`,
+	}}
+	model, err := NewLLMFeatureModel(client, 4, 8, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := model.Plan(context.Background(), "add Sub", []string{"calc/calc.go"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := model.Next(context.Background(), FeatureState{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(client.options) != 2 {
+		t.Fatalf("calls = %d, want 2", len(client.options))
+	}
+	for i, opts := range client.options {
+		if opts == nil || opts.Format != "json" {
+			t.Fatalf("call %d format = %+v, want \"json\"", i, opts)
+		}
+	}
+}

@@ -17,6 +17,10 @@ type ChatOptions struct {
 	TopK        *int
 	NumPredict  *int
 	Stop        []string
+	// Format asks the server to constrain the reply to a JSON object. The
+	// Ollama clients send it as `format`; the OpenAI-compatible client ignores
+	// it, because not every hosted endpoint accepts response_format.
+	Format string
 }
 
 // ChatResponse represents a response from the chat API.

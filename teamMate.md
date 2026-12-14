@@ -2608,6 +2608,7 @@ Run these to verify each fix yourself; they are the same tests cited above.
 | docker CI guard | `PATH=/usr/bin TEAMMATE_DOCKER_TEST=1 TEAMMATE_REQUIRE_DOCKER=1 <test-binary> -test.run TestDockerSandbox_Isolation` | fails with `docker is not installed` instead of skipping |
 | mount probe | `go test ./internal/agent -run TestTestRunner_DockerMountProbe -v` | docker pull noise on stdout and stderr still matches the token; a missing token names the worktree |
 | cold host | `go test ./internal/agent -run TestTestRunner_PullsImageBeforeProbe -v` | the image is pulled before the probe; removing the pre-pull reproduces `signal: killed` |
+| JSON mode | `go test ./internal/agent -run TestLLMFeatureModel_AsksForJSONFormat -v` and `go test ./internal/llm -run TestCustomClient_ChatSendsFormat -v` | plan and next carry `format: json`; the wire request omits it when unset |
 
 Item 2 can also be checked by hand in an empty directory:
 
@@ -2800,7 +2801,7 @@ branch push (not only `main`) and has four jobs:
 set), 1 = `--require-green` and a run is not green, 2 = infrastructure or a
 missing report. Unit tests pin all three cases.
 
-Two defects only the real CI path exposed, both fixed:
+Three defects only the real CI path exposed, all fixed:
 
 1. **The workflow file was rejected on the first push.** `feature-smoke.yml`
    set `OLLAMA_DIR: ${{ runner.temp }}/ollama` in job-level `env`, and the
@@ -2821,6 +2822,31 @@ Two defects only the real CI path exposed, both fixed:
    non-empty stdout line with stderr kept separate. `TestTestRunner_PullsImageBeforeProbe`
    fails with the exact CI message when the pre-pull is removed
    (`signal: killed`) and passes with it.
+3. **A plan reply was truncated by the token cap.** Dispatch 49196469333
+   finished as a red feature run in 147.6 s:
+   `model reply is not valid JSON after 2 attempts: reply was truncated by the
+   token cap`. The plan prompt says "no prose", but a 3B model can ignore that,
+   and with `num_predict=600` (the shared chat cap) a rambling reply reaches
+   the cap before the object closes; at temperature 0 the retry repeats it.
+   Structured calls now ask for `format: "json"` — Ollama's grammar-constrained
+   output — so the same 600 tokens can only hold the object. `ChatOptions.Format`
+   is sent by both Ollama clients (wire test pins `format` on `Chat` and
+   `ChatStream`) and by the SDK adapter template; the OpenAI-compatible client
+   ignores it because not every hosted endpoint accepts `response_format`.
+
+   Honest limit: the truncation does not reproduce on this host. The local 3b
+   replies with a 138-token object and `done_reason=stop` both with and without
+   the flag, so the constraint removes the prose path that was open in CI but
+   this is not a demonstrated fix for that exact run. The nightly smoke is the
+   measurement; a second truncation means the cap, not the prose, is the cause.
+
+Head commit `f3fcdcf` on `c21-live-evidence` is green on every job (run
+49079570297): `test` 56 s, `test (ollama_sdk)` 1 m 36 s, `python` 5 s,
+`sandbox` 1 m 38 s (cold image pull included) and `smoke` green — 105.8 s, one
+commit, zero stalls. The red runs before it were each a defect this section
+describes: the 0 s workflow rejection, the mount-probe pull-log mismatch, and
+the probe killed mid-pull; the two cancelled runs were superseded by a newer
+push on the same ref.
 
 Local reference point, so the next reader does not misread a red run. The full
 `go test ./...` is not a reliable gate on this 8 GB M1: with Ollama and the
