@@ -53,7 +53,7 @@
   "scripts": {
     "compile": "tsc -p .",
     "watch": "tsc -p . -w",
-    "test": "node --test \"out/test/**/*.test.js\"",
+    "test": "node --test out/test/*.test.js out/test/host/*.test.js",
     "test:host": "node out/test/host/runTest.js",
     "test:real": "node out/test/host/runRealTest.js",
     "smoke:server": "node scripts/server-smoke.mjs",
