@@ -2610,6 +2610,7 @@ Run these to verify each fix yourself; they are the same tests cited above.
 | cold host | `go test ./internal/agent -run TestTestRunner_PullsImageBeforeProbe -v` | the image is pulled before the probe; removing the pre-pull reproduces `signal: killed` |
 | JSON mode | `go test ./internal/agent -run TestLLMFeatureModel_AsksForJSONFormat -v` and `go test ./internal/llm -run TestCustomClient_ChatSendsFormat -v` | plan and next carry `format: json`; the wire request omits it when unset |
 | truncation tail | `go test ./internal/agent -run TestLLMFeatureModel_TruncationNamesTheTail -v` | the error names the reply length and its last bytes |
+| plan cap | `go test ./internal/agent -run TestLLMFeatureModel_PlanGetsRoomForItsTests -v` | plan gets 2x the cap, next keeps 1x |
 
 Item 2 can also be checked by hand in an empty directory:
 
@@ -2850,10 +2851,24 @@ Three defects only the real CI path exposed, all fixed:
 
    Rate observed so far on CI, one run per push plus one dispatch: green
    105.8 s, red 147.6 s (truncated), red 210.0 s (truncated with `format: json`
-   in place), green 105.4 s. The running instrument has not fired yet, so
-   there is still no tail to choose between the two causes. The 30-run batches
-   in O10 are the way to collect it: roughly six failures at this rate, each
-   carrying the reply length and tail.
+   in place), green 105.4 s.
+
+   The 30-run batch (dispatch 49207052895, commit `62b26b5`) answered it:
+   **29/30 green**, and the single red run carried the tail
+   `reply was truncated by the token cap at 1566 chars, tail "... func
+   TestSubOverflow(t *testing.T) { a := 1000000000 b := 1000000000"`. So the
+   reply was neither prose nor a repetition loop: the model wrote a second and
+   third test function into the plan, and 600 tokens cannot hold them.
+
+   Fix: the plan call gets `planOutputTokens()` = twice the base cap (1200 with
+   the default 600); next-action calls keep 600, because they write one file
+   and 29/30 of them fitted. A normal plan still ends at `done_reason=stop`
+   well under the cap, so the larger bound costs nothing unless the model
+   rambles. `TestLLMFeatureModel_PlanGetsRoomForItsTests` pins both caps.
+
+   Batch shape worth knowing for O10: run 1 pays the model load (100 s) and
+   every later run reuses it (16 s: plan 10 s, next 5 s, two test passes).
+   A 30-run batch is therefore about 13 minutes, not 55.
 
 Head commit `f3fcdcf` on `c21-live-evidence` is green on every job (run
 49079570297): `test` 56 s, `test (ollama_sdk)` 1 m 36 s, `python` 5 s,

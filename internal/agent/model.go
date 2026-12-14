@@ -71,6 +71,22 @@ func (m *LLMFeatureModel) redactMessages(messages []types.Message) []types.Messa
 // until the client timeout; 600 tokens is the same bound the chat agent uses.
 const defaultFeatureMaxOutputTokens = 600
 
+// planOutputFactor multiplies the reply cap for the plan call. A plan carries
+// the complete content of a test file, and a 3B model often writes two or
+// three test functions into it: measured on CI, 29/30 green and one truncation
+// at 600 tokens whose tail was mid-way through a second test function
+// (`func TestSubOverflow`). The next-action calls keep the base cap.
+const planOutputFactor = 2
+
+// planOutputTokens returns the reply-token cap for the plan call, or 0 when
+// the caller disabled the cap.
+func (m *LLMFeatureModel) planOutputTokens() int {
+	if m.maxOutputTokens <= 0 {
+		return 0
+	}
+	return m.maxOutputTokens * planOutputFactor
+}
+
 // NewLLMFeatureModel creates the single-model adapter. The budgets are copied
 // into every plan so the plan review shows the same limits the harness uses.
 func NewLLMFeatureModel(client llm.LLMClient, maxFiles, maxSteps, budgetMinutes int) (*LLMFeatureModel, error) {
@@ -116,7 +132,7 @@ Rules:
 	var lastErr error
 	for attempt := 0; attempt < maxPlanAttempts; attempt++ {
 		var plan FeaturePlan
-		if err := m.askJSON(ctx, system, user, &plan); err != nil {
+		if err := m.askJSON(ctx, system, user, &plan, m.planOutputTokens()); err != nil {
 			return FeaturePlan{}, err
 		}
 		plan.Requirement = requirement
@@ -161,7 +177,7 @@ Rules:
 		Patch        string `json:"patch"`
 		Claim        string `json:"claim"`
 	}
-	if err := m.askJSON(ctx, system, user, &raw); err != nil {
+	if err := m.askJSON(ctx, system, user, &raw, m.maxOutputTokens); err != nil {
 		return FeatureAction{}, err
 	}
 
@@ -191,15 +207,16 @@ Rules:
 }
 
 // askJSON calls the model and decodes one JSON object, retrying once with the
-// parse error attached.
-func (m *LLMFeatureModel) askJSON(ctx context.Context, system, user string, target any) error {
+// parse error attached. numPredict is the reply-token cap for this call; 0
+// means no cap.
+func (m *LLMFeatureModel) askJSON(ctx context.Context, system, user string, target any, numPredict int) error {
 	messages := []types.Message{
 		{Role: "system", Content: system},
 		{Role: "user", Content: user},
 	}
 	options := &llm.ChatOptions{Temperature: floatPtr(0), Format: "json"}
-	if m.maxOutputTokens > 0 {
-		options.NumPredict = intPtr(m.maxOutputTokens)
+	if numPredict > 0 {
+		options.NumPredict = intPtr(numPredict)
 	}
 	var lastErr error
 	for attempt := 0; attempt < maxModelParseAttempts; attempt++ {

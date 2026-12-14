@@ -438,3 +438,34 @@ func TestLLMFeatureModel_TruncationNamesTheTail(t *testing.T) {
 		t.Fatalf("error = %q, want length and tail", msg)
 	}
 }
+
+// TestLLMFeatureModel_PlanGetsRoomForItsTests verifies the plan call gets a
+// larger reply cap than a next-action call. Run 1 of the 30-run CI batch was
+// red because the plan was truncated at 600 tokens while writing a second test
+// function ("func TestSubOverflow"); the other 29 plans fitted.
+func TestLLMFeatureModel_PlanGetsRoomForItsTests(t *testing.T) {
+	client := &fakeLLM{replies: []string{
+		`{"summary":"s","files":["calc/calc.go"],"tests":[{"path":"calc/sub_test.go","name":"sub","content":"package calc\n"}],"risks":[]}`,
+		`{"kind":"done","claim":"ok"}`,
+	}}
+	model, err := NewLLMFeatureModel(client, 4, 8, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := model.Plan(context.Background(), "add Sub", []string{"calc/calc.go"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := model.Next(context.Background(), FeatureState{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(client.options) != 2 {
+		t.Fatalf("calls = %d, want 2", len(client.options))
+	}
+	planCap, nextCap := client.options[0].NumPredict, client.options[1].NumPredict
+	if planCap == nil || *planCap != defaultFeatureMaxOutputTokens*planOutputFactor {
+		t.Fatalf("plan cap = %v, want %d", planCap, defaultFeatureMaxOutputTokens*planOutputFactor)
+	}
+	if nextCap == nil || *nextCap != defaultFeatureMaxOutputTokens {
+		t.Fatalf("next cap = %v, want %d", nextCap, defaultFeatureMaxOutputTokens)
+	}
+}
