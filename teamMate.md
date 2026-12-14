@@ -2848,6 +2848,13 @@ Three defects only the real CI path exposed, all fixed:
    object. Those two need opposite fixes: a loop needs a constrained schema or
    a repeat penalty, an oversized object needs a larger plan-only cap.
 
+   Rate observed so far on CI, one run per push plus one dispatch: green
+   105.8 s, red 147.6 s (truncated), red 210.0 s (truncated with `format: json`
+   in place), green 105.4 s. The running instrument has not fired yet, so
+   there is still no tail to choose between the two causes. The 30-run batches
+   in O10 are the way to collect it: roughly six failures at this rate, each
+   carrying the reply length and tail.
+
 Head commit `f3fcdcf` on `c21-live-evidence` is green on every job (run
 49079570297): `test` 56 s, `test (ollama_sdk)` 1 m 36 s, `python` 5 s,
 `sandbox` 1 m 38 s (cold image pull included) and `smoke` green — 105.8 s, one
