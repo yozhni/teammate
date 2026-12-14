@@ -210,7 +210,11 @@ func (m *LLMFeatureModel) askJSON(ctx context.Context, system, user string, targ
 		}
 		reply := resp.Message.Content
 		if resp.DoneReason == "length" {
-			lastErr = fmt.Errorf("reply was truncated by the token cap")
+			// The tail is the only way to see what filled the cap; without it
+			// a truncation is indistinguishable from prose, a repetition loop
+			// and an oversized object.
+			lastErr = fmt.Errorf("reply was truncated by the token cap at %d chars, tail %q",
+				len(reply), m.redact(tailOf(reply, 120)))
 			messages = append(messages,
 				types.Message{Role: "assistant", Content: reply},
 				types.Message{Role: "user", Content: "Your reply was truncated. Use a smaller patch instead of repeating the whole file, and return one valid JSON object only."},
@@ -228,6 +232,19 @@ func (m *LLMFeatureModel) askJSON(ctx context.Context, system, user string, targ
 		return nil
 	}
 	return fmt.Errorf("model reply is not valid JSON after %d attempts: %w", maxModelParseAttempts, lastErr)
+}
+
+// tailOf returns the last n bytes of s, at a rune boundary.
+func tailOf(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	cut := s[len(s)-n:]
+	// Drop a leading partial rune: its first byte is a continuation byte.
+	for len(cut) > 0 && (cut[0]&0xC0) == 0x80 {
+		cut = cut[1:]
+	}
+	return cut
 }
 
 // decodeModelJSON accepts a bare object, a fenced block or an object embedded

@@ -2609,6 +2609,7 @@ Run these to verify each fix yourself; they are the same tests cited above.
 | mount probe | `go test ./internal/agent -run TestTestRunner_DockerMountProbe -v` | docker pull noise on stdout and stderr still matches the token; a missing token names the worktree |
 | cold host | `go test ./internal/agent -run TestTestRunner_PullsImageBeforeProbe -v` | the image is pulled before the probe; removing the pre-pull reproduces `signal: killed` |
 | JSON mode | `go test ./internal/agent -run TestLLMFeatureModel_AsksForJSONFormat -v` and `go test ./internal/llm -run TestCustomClient_ChatSendsFormat -v` | plan and next carry `format: json`; the wire request omits it when unset |
+| truncation tail | `go test ./internal/agent -run TestLLMFeatureModel_TruncationNamesTheTail -v` | the error names the reply length and its last bytes |
 
 Item 2 can also be checked by hand in an empty directory:
 
@@ -2837,8 +2838,15 @@ Three defects only the real CI path exposed, all fixed:
    Honest limit: the truncation does not reproduce on this host. The local 3b
    replies with a 138-token object and `done_reason=stop` both with and without
    the flag, so the constraint removes the prose path that was open in CI but
-   this is not a demonstrated fix for that exact run. The nightly smoke is the
-   measurement; a second truncation means the cap, not the prose, is the cause.
+   this is not a demonstrated fix for that exact run.
+
+   The next CI run (49198789753) truncated again at 600 tokens in 210 s with
+   `format: json` in place, so the reply is a long JSON object, not prose. The
+   error now carries the reply length and its last 120 bytes (`reply was
+   truncated by the token cap at N chars, tail "..."`), because a bare
+   "truncated" cannot separate a repetition loop from a genuinely oversized
+   object. Those two need opposite fixes: a loop needs a constrained schema or
+   a repeat penalty, an oversized object needs a larger plan-only cap.
 
 Head commit `f3fcdcf` on `c21-live-evidence` is green on every job (run
 49079570297): `test` 56 s, `test (ollama_sdk)` 1 m 36 s, `python` 5 s,

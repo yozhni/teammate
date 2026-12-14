@@ -402,3 +402,39 @@ func TestLLMFeatureModel_AsksForJSONFormat(t *testing.T) {
 		}
 	}
 }
+
+// TestLLMFeatureModel_TruncationNamesTheTail verifies a truncated reply is
+// reported with its length and last bytes. Run 49198789753 truncated twice at
+// 600 tokens and the report only said "truncated by the token cap", which
+// cannot distinguish prose from a repetition loop from an oversized object.
+func TestLLMFeatureModel_TruncationNamesTheTail(t *testing.T) {
+	client := &fakeLLM{
+		replies:     []string{`{"kind":"edit","content":"` + strings.Repeat("x", 200) + `TAIL`, `{"kind":"done"}`},
+		doneReasons: []string{"length", "stop"},
+	}
+	model, err := NewLLMFeatureModel(client, 5, 10, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := model.Next(context.Background(), FeatureState{}); err != nil {
+		t.Fatalf("second attempt should succeed: %v", err)
+	}
+	// The truncation is retried; force both attempts to truncate so the error
+	// carries the diagnostic.
+	client = &fakeLLM{
+		replies:     []string{`{"kind":"edit","content":"abcTAIL`, `{"kind":"edit","content":"abcTAIL`},
+		doneReasons: []string{"length", "length"},
+	}
+	model, err = NewLLMFeatureModel(client, 5, 10, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = model.Next(context.Background(), FeatureState{})
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "truncated by the token cap at") || !strings.Contains(msg, "abcTAIL") {
+		t.Fatalf("error = %q, want length and tail", msg)
+	}
+}
