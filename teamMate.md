@@ -2611,6 +2611,7 @@ Run these to verify each fix yourself; they are the same tests cited above.
 | JSON mode | `go test ./internal/agent -run TestLLMFeatureModel_AsksForJSONFormat -v` and `go test ./internal/llm -run TestCustomClient_ChatSendsFormat -v` | plan and next carry `format: json`; the wire request omits it when unset |
 | truncation tail | `go test ./internal/agent -run TestLLMFeatureModel_TruncationNamesTheTail -v` | the error names the reply length and its last bytes |
 | plan cap | `go test ./internal/agent -run TestLLMFeatureModel_PlanGetsRoomForItsTests -v` | plan gets 2x the cap, next keeps 1x |
+| visible-test preload | `go test ./internal/agent -run TestRunFeature_DoesNotPreloadVisibleTest -v` | the first prompt has no TestSub body; the plan drops the test path and the risk explains it |
 | O5 gate | `go test ./internal/mcp -run 'TestCreateMCPServer_WriteToolsFollowPolicy\|TestWritePolicyFor' -v` | read-only exposes none of the three; ask needs the flag; deny ignores it |
 | O5 paths | `go test ./internal/mcp -run 'TestHandleWriteFile\|TestHandleApplyPatch\|TestHandleRunTests' -v` | escape, symlink, oversize, stale hash and an unconfigured command all refused; nothing is written |
 | O6a approval | `go test ./cmd/teammate -run 'TestJSONApprover\|TestCLIApprover' -v` | one request out, matching answer in; EOF, bad JSON and a mismatched id fail closed |
@@ -2874,6 +2875,26 @@ Three defects only the real CI path exposed, all fixed:
    and 29/30 of them fitted. A normal plan still ends at `done_reason=stop`
    well under the cap, so the larger bound costs nothing unless the model
    rambles. `TestLLMFeatureModel_PlanGetsRoomForItsTests` pins both caps.
+
+   The next dispatch (49210845430, commit `fcc51e7`) did not confirm that
+   change: **1/30 green, 29/30 red**, every red run 143-165 s instead of 16 s.
+   All 29 planned `calc/sub.go` and `calc/calc_test_sub.go`, and listed the
+   visible test `calc/calc_test_sub.go` in `Files`. `preloadPlanFiles` then put
+   the test body in the first implementation prompt, and the model copied
+   `TestSub` into `calc/sub.go`. The suite said `"testing" imported and not
+   used`, the model added the test function to the same file, the next run said
+   `TestSub redeclared in this block`, and three identical `edit did not change
+   calc/sub.go` refusals ended the run. The larger cap did not invent the
+   overlap; it let the model finish the plan it wanted, and the defect is that
+   the harness treated a visible test as an implementation file.
+
+   Fix: `dropVisibleTestsFromFiles` removes a visible test path from
+   `plan.Files` and records the removal as a risk, so the reviewed plan stays
+   honest; `preloadPlanFiles` also skips visible tests for any other caller.
+   `TestRunFeature_DoesNotPreloadVisibleTest` fails on the old code with the
+   test body in the first prompt and passes now. The plan cap stays: it is
+   still the fix for the truncation, and the overlap was a separate latent
+   defect that the longer plan exposed.
 
    Batch shape worth knowing for O10: run 1 pays the model load (100 s) and
    every later run reuses it (16 s: plan 10 s, next 5 s, two test passes).

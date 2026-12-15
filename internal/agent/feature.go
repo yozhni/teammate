@@ -331,10 +331,42 @@ func draftPlan(ctx context.Context, opts FeatureOptions, worktree string) (Featu
 	if err := adjustConflictingTestPaths(&plan, worktree); err != nil {
 		return FeaturePlan{}, err
 	}
+	dropVisibleTestsFromFiles(&plan)
 	if err := validateDraftedTestSymbols(&plan, worktree); err != nil {
 		return FeaturePlan{}, err
 	}
 	return plan, nil
+}
+
+// dropVisibleTestsFromFiles removes every visible acceptance test from the
+// plan's implementation files. The harness writes those tests itself, so a test
+// path in Files only makes the prompt treat the oracle as code to implement.
+// Measured on qwen2.5:3b: 29/30 CI plans listed calc/calc_test_sub.go, the
+// preload put its body in the first prompt, and the model wrote TestSub into
+// calc/sub.go three times until the refusal bound stopped the run. The removal
+// is recorded as a risk so the reviewed plan still explains itself.
+func dropVisibleTestsFromFiles(plan *FeaturePlan) {
+	if len(plan.Files) == 0 || len(plan.Tests) == 0 {
+		return
+	}
+	tests := make(map[string]bool, len(plan.Tests))
+	for _, test := range plan.Tests {
+		tests[stateKey(test.Path)] = true
+	}
+	kept := plan.Files[:0]
+	var removed []string
+	for _, file := range plan.Files {
+		if tests[stateKey(file)] {
+			removed = append(removed, file)
+			continue
+		}
+		kept = append(kept, file)
+	}
+	plan.Files = kept
+	if len(removed) > 0 {
+		plan.Risks = append(plan.Risks,
+			fmt.Sprintf("visible test %s was listed as an implementation file; the harness writes it and the model does not", strings.Join(removed, ", ")))
+	}
 }
 
 // newFeatureApplier builds the guard and snapshot store for a worktree that
@@ -454,7 +486,7 @@ func implement(ctx context.Context, opts FeatureOptions, plan FeaturePlan,
 	for _, file := range report.Files {
 		state.Hashes[file.Path] = file.Hash
 	}
-	preloadPlanFiles(applier.guard, plan.Files, &state)
+	preloadPlanFiles(applier.guard, plan, &state)
 
 	steps := 0
 	refusals := &refusalTracker{}
@@ -639,8 +671,20 @@ func isFatalActionError(err error) bool {
 // preloadPlanFiles puts the plan's existing files and hashes in the first
 // prompt. A model that cannot reliably issue a separate read can still edit
 // the file with the correct hash; missing files are left for create=true.
-func preloadPlanFiles(guard *EditGuard, files []string, state *FeatureState) {
-	for _, path := range files {
+//
+// Visible tests are never preloaded, even if a plan lists one as a file. The
+// test body is the oracle, and showing it made qwen2.5:3b copy TestSub into the
+// implementation file on the 30-run CI batch. dropVisibleTestsFromFiles repairs
+// the reviewed plan; this guard keeps the prompt safe for any other caller.
+func preloadPlanFiles(guard *EditGuard, plan FeaturePlan, state *FeatureState) {
+	visible := make(map[string]bool, len(plan.Tests))
+	for _, path := range testPaths(plan) {
+		visible[stateKey(path)] = true
+	}
+	for _, path := range plan.Files {
+		if visible[stateKey(path)] {
+			continue
+		}
 		read, err := readFileForModel(guard, path)
 		if err != nil {
 			continue

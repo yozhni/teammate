@@ -903,6 +903,43 @@ func TestRunFeature_PreloadsPlanFiles(t *testing.T) {
 	}
 }
 
+// TestRunFeature_DoesNotPreloadVisibleTest verifies a visible test listed in
+// plan.Files is not treated as an implementation file. Measured on the 30-run
+// CI batch (commit fcc51e7): 29/30 plans put calc/calc_test_sub.go in Files,
+// the preload showed the model the oracle body, it copied TestSub into
+// calc/sub.go and every run ended after three identical refusals.
+func TestRunFeature_DoesNotPreloadVisibleTest(t *testing.T) {
+	repo := featureRepo(t)
+	plan := subPlan()
+	plan.Files = []string{"calc/sub.go", "calc/sub_test.go"}
+	model := &scriptedModel{
+		plan:    plan,
+		actions: []FeatureAction{editAction(subImpl), {Kind: ActionDone, Claim: "Sub added"}},
+	}
+
+	report, err := runScripted(t, repo, model, featureConfig())
+	if err != nil {
+		t.Fatalf("run: %v\n%s", err, report.Summary())
+	}
+	if len(model.states) == 0 {
+		t.Fatal("model saw no state")
+	}
+	first := model.states[0]
+	for _, read := range first.Reads {
+		if read.Path == "calc/sub_test.go" {
+			t.Fatalf("visible test was preloaded as an implementation file: %q", read.Content)
+		}
+	}
+	for _, file := range first.Plan.Files {
+		if file == "calc/sub_test.go" {
+			t.Fatalf("visible test is still an expected implementation file")
+		}
+	}
+	if !strings.Contains(strings.Join(report.Plan.Risks, " "), "visible test") {
+		t.Fatalf("risks do not record the removal: %v", report.Plan.Risks)
+	}
+}
+
 // TestRunFeature_AutoFillsHash verifies the harness fills the hash it already
 // showed the model. The model sends create=true with no hash, which is exactly
 // the loop the 3B live run produced; the edit must apply as an update.
