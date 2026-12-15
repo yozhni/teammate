@@ -97,7 +97,17 @@ jobs:
             --runs "$RUNS" \
             --model "$MODEL" \
             --timeout 1800 \
+            --warmup \
             ${{ inputs.require_green && '--require-green' || '' }}
+
+      # The model load is measured separately by --warmup. Keep the server log
+      # next to the reports so a future cold-call timeout has its own evidence.
+      - name: Keep the Ollama log
+        if: always()
+        run: |
+          if [ -f /tmp/ollama.log ]; then
+            cp /tmp/ollama.log "$RUNNER_TEMP/feature-smoke/ollama.log"
+          fi
 
       - name: Upload the reports
         if: always()

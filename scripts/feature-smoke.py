@@ -153,6 +153,40 @@ def count_slow_calls(stdout: str) -> int:
     return slow
 
 
+def summarize_warmup(body: dict) -> dict:
+    """Return the load, eval and total seconds from one Ollama generate reply."""
+    return {
+        "load_seconds": round((body.get("load_duration") or 0) / 1e9, 1),
+        "eval_seconds": round((body.get("eval_duration") or 0) / 1e9, 1),
+        "total_seconds": round((body.get("total_duration") or 0) / 1e9, 1),
+    }
+
+
+def warmup(base_url: str, model: str, timeout: int) -> dict:
+    """Load the model with a one-token generate and report where the time went.
+
+    The first feature call otherwise pays the model load inside
+    ``agent.model_timeout``. On the 30-run batch 49450795266 the cold plan
+    stopped at exactly 5m while the warm plan took 38s, so the load and the
+    generation were being charged to the same budget. Measuring the load
+    separately keeps that fact in the artifact without failing a feature run.
+    """
+    payload = json.dumps({
+        "model": model,
+        "prompt": "Reply with OK.",
+        "stream": False,
+        "options": {"num_predict": 1},
+    }).encode("utf-8")
+    request = urllib.request.Request(
+        base_url.rstrip("/") + "/api/generate",
+        data=payload,
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(request, timeout=timeout) as resp:
+        body = json.loads(resp.read().decode("utf-8"))
+    return summarize_warmup(body)
+
+
 def run_one(binary: Path, workdir: Path, index: int, timeout: int) -> dict:
     root = workdir / f"run-{index}"
     if root.exists():
@@ -247,15 +281,20 @@ def main() -> int:
 
     workdir = Path(ARGS.workdir).resolve()
     workdir.mkdir(parents=True, exist_ok=True)
+    summary: dict = {"generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    if ARGS.warmup:
+        try:
+            summary["warmup"] = warmup(ARGS.base_url, ARGS.model, ARGS.warmup_timeout)
+        except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as err:
+            return fail(f"warmup failed: {err}")
+        print(f"warmup: {summary['warmup']}")
     try:
         rows = [run_one(binary, workdir, index, ARGS.timeout) for index in range(1, ARGS.runs + 1)]
     except (OSError, subprocess.CalledProcessError) as err:
         return fail(f"could not prepare a fixture: {err}")
+    summary["runs"] = rows
 
-    (workdir / "summary.json").write_text(
-        json.dumps({"runs": rows, "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}, indent=2),
-        encoding="utf-8",
-    )
+    (workdir / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print_summary(rows)
 
     code = exit_code(rows, ARGS.require_green)
@@ -273,5 +312,7 @@ if __name__ == "__main__":
     parser.add_argument("--model", default="qwen2.5:3b", help="Ollama chat model")
     parser.add_argument("--base-url", default="http://127.0.0.1:11434", help="Ollama endpoint")
     parser.add_argument("--require-green", action="store_true", help="exit non-zero unless every run is green")
+    parser.add_argument("--warmup", action="store_true", help="load the model before the measured runs")
+    parser.add_argument("--warmup-timeout", type=int, default=600, help="seconds allowed for the model load (default 600)")
     ARGS = parser.parse_args()
     sys.exit(main())

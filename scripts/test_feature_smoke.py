@@ -60,6 +60,27 @@ class SlowCallTests(unittest.TestCase):
         self.assertEqual(feature_smoke.count_slow_calls(stdout), 0)
 
 
+class WarmupTests(unittest.TestCase):
+    def test_converts_nanoseconds_to_seconds(self) -> None:
+        summary = feature_smoke.summarize_warmup({
+            "load_duration": 250_000_000_000,
+            "eval_duration": 1_500_000_000,
+            "total_duration": 252_000_000_000,
+        })
+        self.assertEqual(summary, {
+            "load_seconds": 250.0,
+            "eval_seconds": 1.5,
+            "total_seconds": 252.0,
+        })
+
+    def test_missing_durations_are_zero(self) -> None:
+        self.assertEqual(feature_smoke.summarize_warmup({}), {
+            "load_seconds": 0.0,
+            "eval_seconds": 0.0,
+            "total_seconds": 0.0,
+        })
+
+
 class FixtureTests(unittest.TestCase):
     def test_config_uses_one_model_everywhere(self) -> None:
         rendered = feature_smoke.CONFIG.format(base_url="http://127.0.0.1:11434", model="qwen2.5-coder:7b")

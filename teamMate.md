@@ -2613,6 +2613,7 @@ Run these to verify each fix yourself; they are the same tests cited above.
 | plan cap | `go test ./internal/agent -run TestLLMFeatureModel_PlanGetsRoomForItsTests -v` | plan gets 2x the cap, next keeps 1x |
 | visible-test preload | `go test ./internal/agent -run TestRunFeature_DoesNotPreloadVisibleTest -v` | the first prompt has no TestSub body; the plan drops the test path and the risk explains it |
 | truncation retry | `go test ./internal/agent -run TestLLMFeatureModel_RetriesTruncatedPlanWithMoreRoom -v` | first call 1200, retry 2400, prompt explains the truncation |
+| smoke warmup | `python3 -m unittest scripts/test_feature_smoke.py -v` | load/eval/total seconds parsed; missing durations are zero |
 | O5 gate | `go test ./internal/mcp -run 'TestCreateMCPServer_WriteToolsFollowPolicy\|TestWritePolicyFor' -v` | read-only exposes none of the three; ask needs the flag; deny ignores it |
 | O5 paths | `go test ./internal/mcp -run 'TestHandleWriteFile\|TestHandleApplyPatch\|TestHandleRunTests' -v` | escape, symlink, oversize, stale hash and an unconfigured command all refused; nothing is written |
 | O6a approval | `go test ./cmd/teammate -run 'TestJSONApprover\|TestCLIApprover' -v` | one request out, matching answer in; EOF, bad JSON and a mismatched id fail closed |
@@ -2907,6 +2908,21 @@ Three defects only the real CI path exposed, all fixed:
    1200); `maxModelParseAttempts` still bounds it to one doubling.
    `TestLLMFeatureModel_RetriesTruncatedPlanWithMoreRoom` fails on the old code
    (retry cap 1200, want 2400) and passes now.
+
+   Batch 4 (49450795266, commit `ad8b7db`) was 29/30 again, but the red moved:
+   run 1's plan call stopped at exactly 300.0 s with
+   `ollama request timed out after 5m0s`, before any reply, so the 2400 retry
+   never ran. The workflow pulled the model at 02:57:42 and the first plan
+   began at 02:57:44; run 2's warm plan took 38 s for the same 211-char test
+   content, while batch 3's warm plan took 14 s. The cold call was charging the
+   1.9 GB model load to the same `agent.model_timeout` as the generation. That
+   is why the first run fails and the rest pass: a load budget problem, not a
+   plan-size problem. The smoke now loads the model with a one-token generate
+   under its own `--warmup-timeout` and records `load_seconds`,
+   `eval_seconds` and `total_seconds` in `summary.json`; the measured feature
+   runs then start warm. The product's first-run timeout is still separate:
+   `model_timeout` covers load and generation, and a product fix needs a load
+   budget or a warmup before the plan.
 
    Batch shape worth knowing for O10: run 1 pays the model load (100 s) and
    every later run reuses it (16 s: plan 10 s, next 5 s, two test passes).
