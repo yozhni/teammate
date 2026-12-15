@@ -110,6 +110,83 @@ func TestValidateDraftedPlanBounds(t *testing.T) {
 	}
 }
 
+// TestRepairMissingPackage covers the plan repair for a test body that starts
+// with an import. Run 49519876005 failed both plan attempts with
+// "expected 'package', found 'import'" even after the correction prompt; the
+// harness now prepends the package clause and records it as a risk.
+func TestRepairMissingPackage(t *testing.T) {
+	tests := []struct {
+		name        string
+		path        string
+		content     string
+		wantContent string
+		wantRisk    bool
+	}{
+		{
+			name:        "starts with import",
+			path:        "calc/sub_test.go",
+			content:     "import \"testing\"\n\nfunc TestSub(t *testing.T) {}\n",
+			wantContent: "package calc\n\nimport \"testing\"\n\nfunc TestSub(t *testing.T) {}\n",
+			wantRisk:    true,
+		},
+		{
+			name:        "comment then package is untouched",
+			path:        "calc/sub_test.go",
+			content:     "// behaviour\npackage calc\n\nfunc TestSub(t *testing.T) {}\n",
+			wantContent: "// behaviour\npackage calc\n\nfunc TestSub(t *testing.T) {}\n",
+		},
+		{
+			name:        "already has package",
+			path:        "calc/sub_test.go",
+			content:     "package calc\n\nfunc TestSub(t *testing.T) {}\n",
+			wantContent: "package calc\n\nfunc TestSub(t *testing.T) {}\n",
+		},
+		{
+			name:        "function body without import is left for the retry",
+			path:        "calc/sub_test.go",
+			content:     "func TestSub(t *testing.T) {}\n",
+			wantContent: "func TestSub(t *testing.T) {}\n",
+		},
+		{
+			name:        "non-go test is untouched",
+			path:        "web/sub.test.js",
+			content:     "test('sub', () => {})\n",
+			wantContent: "test('sub', () => {})\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			plan := FeaturePlan{Tests: []TestSpec{{Path: tt.path, Content: tt.content}}}
+			repairMissingPackage(&plan)
+			if got := plan.Tests[0].Content; got != tt.wantContent {
+				t.Fatalf("content = %q, want %q", got, tt.wantContent)
+			}
+			if got := len(plan.Risks) > 0; got != tt.wantRisk {
+				t.Fatalf("risks = %v, want risk = %v", plan.Risks, tt.wantRisk)
+			}
+			if err := validateGoTestContent(plan.Tests[0].Path, plan.Tests[0].Content); tt.wantRisk && err != nil {
+				t.Fatalf("repaired test does not parse: %v", err)
+			}
+		})
+	}
+}
+
+// TestPackageNameForTestPath pins the package name the repair derives when the
+// plan carries no package clause.
+func TestPackageNameForTestPath(t *testing.T) {
+	tests := []struct{ path, want string }{
+		{"calc/sub_test.go", "calc"},
+		{"internal/types/x_test.go", "types"},
+		{"my-pkg/x_test.go", "my_pkg"},
+		{"sub_test.go", "main"},
+	}
+	for _, tt := range tests {
+		if got := packageNameForTestPath(tt.path); got != tt.want {
+			t.Fatalf("packageNameForTestPath(%q) = %q, want %q", tt.path, got, tt.want)
+		}
+	}
+}
+
 // TestFeaturePlan_ValidateCountsTestsAgainstMaxFiles verifies visible tests are
 // part of the file budget at review time. Otherwise a plan with MaxFiles tests
 // passes review and dies on its first implementation edit with a generic error.

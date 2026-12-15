@@ -2614,6 +2614,7 @@ Run these to verify each fix yourself; they are the same tests cited above.
 | visible-test preload | `go test ./internal/agent -run TestRunFeature_DoesNotPreloadVisibleTest -v` | the first prompt has no TestSub body; the plan drops the test path and the risk explains it |
 | plan bounds | `go test ./internal/agent -run 'TestValidateDraftedPlanBounds\|TestLLMFeatureModel_PlanRetriesMultipleTestFunctions' -v` | one test file and one function; a two-function plan or a test that assigns to t is retried, not accepted |
 | plan prompt | `go test ./internal/agent -run TestLLMFeatureModel_PlanPromptForbidsTableShadowing -v` | prompt asks for direct assertions, forbids a table and assigning to t |
+| package repair | `go test ./internal/agent -run 'TestRepairMissingPackage\|TestLLMFeatureModel_PlanRepairsMissingPackage\|TestPackageNameForTestPath' -v` | a body that starts with an import gets `package calc` and a risk; a clause behind a comment is left alone |
 | test path rename | `go test ./internal/agent -run TestAdjustConflictingTestPathsUpdatesFiles -v` | Files follows the renamed test, then the visible test is dropped |
 | truncation retry | `go test ./internal/agent -run TestLLMFeatureModel_TruncatedPlanAsksForSmallerPlan -v` | plan retry stays at 600 and asks for a smaller plan; next keeps the doubling |
 | smoke warmup | `python3 -m unittest scripts/test_feature_smoke.py -v` | load/eval/total seconds parsed; the nightly keeps run 1 cold |
@@ -2971,6 +2972,27 @@ Three defects only the real CI path exposed, all fixed:
    of t, so the same table bug is caught at plan validation even if the model
    ignores the prompt; the `shadows t` case in `TestValidateDraftedPlanBounds`
    fails on the old code and passes now.
+
+   The next single smoke on `adc207c` (49519876005) was red for a different
+   reason: both plan attempts wrote the test body without a `package` clause
+   (`expected 'package', found 'import'`), and the correction prompt did not fix
+   it. The 30-run batch 49519887221 was cancelled after that run.
+   `repairMissingPackage` now prepends the package clause derived from the test
+   directory (`calc/sub_test.go` -> `package calc`), records the repair as a
+   risk so the review still shows what the model produced, and leaves a test
+   that already has a clause (even behind a comment) untouched.
+   `TestLLMFeatureModel_PlanRepairsMissingPackage` is the red-before: without the
+   repair the same reply fails after 2 attempts with the exact CI error.
+
+   That is three consecutive cold-run defects of the same class: the model
+   writes Go source inline and the harness rejects or repairs each way it can be
+   invalid (too long, shadowed `t`, missing package). The plan bound is working
+   (one call, one small test, no truncation or timeout); the remaining risk is
+   the inline test body itself. If the next smoke finds another compile defect,
+   the durable fix is to have the model supply structured test cases (args and
+   want values) and let the harness render the Go file, so the package clause,
+   imports and `testing.T` use are harness-owned and cannot be malformed, not
+   another prompt rule.
 
    Batch shape worth knowing for O10: run 1 pays the model load (~100 s) and
    every later run reuses it (16-21 s: plan 10-38 s, next 5-49 s, two test

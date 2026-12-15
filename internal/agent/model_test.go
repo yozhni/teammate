@@ -528,6 +528,32 @@ func TestLLMFeatureModel_TruncatedPlanAsksForSmallerPlan(t *testing.T) {
 	}
 }
 
+// TestLLMFeatureModel_PlanRepairsMissingPackage is the red-before for the
+// repair: run 49519876005 failed both plan attempts with
+// "expected 'package', found 'import'". Without repairMissingPackage, Plan
+// rejects both replies and returns an error.
+func TestLLMFeatureModel_PlanRepairsMissingPackage(t *testing.T) {
+	reply := `{"summary":"s","files":["calc/calc.go"],"tests":[{"path":"calc/sub_test.go","name":"sub","content":"import \"testing\"\n\nfunc TestSub(t *testing.T) {}\n"}]}`
+	client := &fakeLLM{replies: []string{reply, reply}}
+	model, err := NewLLMFeatureModel(client, 4, 8, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := model.Plan(context.Background(), "add Sub", []string{"calc/calc.go"})
+	if err != nil {
+		t.Fatalf("plan = %v", err)
+	}
+	if len(client.prompts) != 1 {
+		t.Fatalf("client called %d times, want 1 (repaired in place)", len(client.prompts))
+	}
+	if got := plan.Tests[0].Content; !strings.HasPrefix(got, "package calc\n") {
+		t.Fatalf("test content = %q, want a package calc clause", got)
+	}
+	if len(plan.Risks) == 0 || !strings.Contains(plan.Risks[0], "no package clause") {
+		t.Fatalf("risks = %v, want the repair recorded", plan.Risks)
+	}
+}
+
 // TestLLMFeatureModel_PlanRetriesMultipleTestFunctions is the red-before for
 // the cold-plan bound: a plan with two Test functions is rejected and the
 // model is asked for one. Before validateDraftedPlanBounds, the first reply

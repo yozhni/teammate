@@ -141,6 +141,7 @@ Rules:
 		plan.MaxFiles = m.maxFiles
 		plan.MaxSteps = m.maxSteps
 		plan.BudgetMinutes = m.budgetMinutes
+		repairMissingPackage(&plan)
 		if err := plan.Validate(); err != nil {
 			lastErr = err
 			user += planCorrection(err)

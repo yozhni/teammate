@@ -161,6 +161,69 @@ func validateGoTestContent(path, content string) error {
 	return nil
 }
 
+// repairMissingPackage prepends the package clause when the model wrote only
+// the test body. Run 49519876005 failed both plan attempts with
+// "expected 'package', found 'import'" even after the correction prompt; the
+// content was otherwise a valid test. The directory base is the package name
+// for the calc fixture. The repair is recorded as a risk so the plan review
+// still says what the model produced. A body without a testing import is left
+// alone: it cannot compile, and prepending a package would hide that from the
+// one allowed correction.
+func repairMissingPackage(plan *FeaturePlan) {
+	for i := range plan.Tests {
+		test := &plan.Tests[i]
+		if !strings.HasSuffix(test.Path, ".go") {
+			continue
+		}
+		if hasPackageClause(test.Path, test.Content) {
+			continue
+		}
+		// Only repair a body that already imports testing. A bare
+		// "func TestX(t *testing.T)" without the import cannot compile, and
+		// prepending a package clause would hide that from the retry.
+		if !strings.Contains(test.Content, `"testing"`) {
+			continue
+		}
+		pkg := packageNameForTestPath(test.Path)
+		test.Content = "package " + pkg + "\n\n" + test.Content
+		plan.Risks = append(plan.Risks,
+			fmt.Sprintf("test %s had no package clause; prepended package %s", test.Path, pkg))
+	}
+}
+
+// hasPackageClause reports whether content already starts with a package
+// clause. PackageClauseOnly ignores leading comments and blank lines, so a test
+// that starts with a comment and then "package calc" is left untouched.
+func hasPackageClause(path, content string) bool {
+	_, err := parser.ParseFile(token.NewFileSet(), path, content, parser.PackageClauseOnly)
+	return err == nil
+}
+
+// packageNameForTestPath derives a Go package name from a test path. The
+// directory base is the usual package name; a root test uses main.
+func packageNameForTestPath(path string) string {
+	dir := filepath.Dir(path)
+	name := filepath.Base(dir)
+	if name == "." || name == string(filepath.Separator) || name == "" {
+		return "main"
+	}
+	var b strings.Builder
+	for i, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r == '_':
+			b.WriteRune(r)
+		case r >= '0' && r <= '9' && i > 0:
+			b.WriteRune(r)
+		default:
+			b.WriteByte('_')
+		}
+	}
+	if b.Len() == 0 {
+		return "main"
+	}
+	return b.String()
+}
+
 // maxDraftedTestBytes bounds the test body a plan may put in one reply. The
 // plan reply also pays the cold model load inside model_timeout; a 1200-byte
 // body plus the JSON envelope fits the 600-token cap and leaves headroom on
