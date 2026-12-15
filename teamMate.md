@@ -2612,6 +2612,7 @@ Run these to verify each fix yourself; they are the same tests cited above.
 | truncation tail | `go test ./internal/agent -run TestLLMFeatureModel_TruncationNamesTheTail -v` | the error names the reply length and its last bytes |
 | plan cap | `go test ./internal/agent -run TestLLMFeatureModel_PlanGetsRoomForItsTests -v` | plan gets 2x the cap, next keeps 1x |
 | visible-test preload | `go test ./internal/agent -run TestRunFeature_DoesNotPreloadVisibleTest -v` | the first prompt has no TestSub body; the plan drops the test path and the risk explains it |
+| truncation retry | `go test ./internal/agent -run TestLLMFeatureModel_RetriesTruncatedPlanWithMoreRoom -v` | first call 1200, retry 2400, prompt explains the truncation |
 | O5 gate | `go test ./internal/mcp -run 'TestCreateMCPServer_WriteToolsFollowPolicy\|TestWritePolicyFor' -v` | read-only exposes none of the three; ask needs the flag; deny ignores it |
 | O5 paths | `go test ./internal/mcp -run 'TestHandleWriteFile\|TestHandleApplyPatch\|TestHandleRunTests' -v` | escape, symlink, oversize, stale hash and an unconfigured command all refused; nothing is written |
 | O6a approval | `go test ./cmd/teammate -run 'TestJSONApprover\|TestCLIApprover' -v` | one request out, matching answer in; EOF, bad JSON and a mismatched id fail closed |
@@ -2895,6 +2896,17 @@ Three defects only the real CI path exposed, all fixed:
    test body in the first prompt and passes now. The plan cap stays: it is
    still the fix for the truncation, and the overlap was a separate latent
    defect that the longer plan exposed.
+
+   The next batch (49447670409, commit `6bbc8be`) was **29/30 green**: every
+   warm run took 21 s and the overlap defect did not recur. The single red was
+   run 1 again, the cold run: the plan stopped at 1200 tokens (2957 chars)
+   inside `func TestSubZeroOverflowNegative`, and the retry used the same cap,
+   so it stopped at the same byte. Raising the primary cap only invites a
+   longer plan; the retry is where the room belongs. `askJSON` now doubles
+   `num_predict` once after a `length` stop (plan 1200 -> 2400, next 600 ->
+   1200); `maxModelParseAttempts` still bounds it to one doubling.
+   `TestLLMFeatureModel_RetriesTruncatedPlanWithMoreRoom` fails on the old code
+   (retry cap 1200, want 2400) and passes now.
 
    Batch shape worth knowing for O10: run 1 pays the model load (100 s) and
    every later run reuses it (16 s: plan 10 s, next 5 s, two test passes).

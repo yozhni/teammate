@@ -232,6 +232,15 @@ func (m *LLMFeatureModel) askJSON(ctx context.Context, system, user string, targ
 			// and an oversized object.
 			lastErr = fmt.Errorf("reply was truncated by the token cap at %d chars, tail %q",
 				len(reply), m.redact(tailOf(reply, 120)))
+			// A retry at the same cap repeats the same truncated prefix at
+			// temperature 0. Run 1 of batch 49447670409 did exactly that: the
+			// plan stopped at 1200 tokens (2957 chars) in a third test function
+			// and the second attempt stopped at the same byte. Give the one
+			// retry twice the room; maxModelParseAttempts bounds the growth.
+			if numPredict > 0 {
+				numPredict *= 2
+				options = &llm.ChatOptions{Temperature: floatPtr(0), Format: "json", NumPredict: intPtr(numPredict)}
+			}
 			messages = append(messages,
 				types.Message{Role: "assistant", Content: reply},
 				types.Message{Role: "user", Content: "Your reply was truncated. Use a smaller patch instead of repeating the whole file, and return one valid JSON object only."},

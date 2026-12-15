@@ -469,3 +469,39 @@ func TestLLMFeatureModel_PlanGetsRoomForItsTests(t *testing.T) {
 		t.Fatalf("next cap = %v, want %d", nextCap, defaultFeatureMaxOutputTokens)
 	}
 }
+
+// TestLLMFeatureModel_RetriesTruncatedPlanWithMoreRoom verifies the retry after
+// a length stop doubles the reply cap. Run 1 of batch 49447670409 still
+// truncated at 1200 tokens (2957 chars) while writing a third test function,
+// and the retry used the same cap, so it truncated identically.
+func TestLLMFeatureModel_RetriesTruncatedPlanWithMoreRoom(t *testing.T) {
+	client := &fakeLLM{
+		replies: []string{
+			`{"summary":"s","files":["calc/calc.go"],"tests":[{"path":"calc/sub_test.go","name":"sub","content":"package calc\n"`,
+			`{"summary":"s","files":["calc/calc.go"],"tests":[{"path":"calc/sub_test.go","name":"sub","content":"package calc\n"}],"risks":[]}`,
+		},
+		doneReasons: []string{"length", "stop"},
+	}
+	model, err := NewLLMFeatureModel(client, 4, 8, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := model.Plan(context.Background(), "add Sub", []string{"calc/calc.go"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(client.options) != 2 {
+		t.Fatalf("calls = %d, want 2", len(client.options))
+	}
+	first, second := client.options[0].NumPredict, client.options[1].NumPredict
+	wantFirst := defaultFeatureMaxOutputTokens * planOutputFactor
+	if first == nil || *first != wantFirst {
+		t.Fatalf("first cap = %v, want %d", first, wantFirst)
+	}
+	if second == nil || *second != wantFirst*2 {
+		t.Fatalf("retry cap = %v, want %d", second, wantFirst*2)
+	}
+	last := client.prompts[1][len(client.prompts[1])-1].Content
+	if !strings.Contains(last, "truncated") {
+		t.Fatalf("retry prompt does not explain the truncation: %q", last)
+	}
+}
