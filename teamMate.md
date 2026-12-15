@@ -2613,6 +2613,7 @@ Run these to verify each fix yourself; they are the same tests cited above.
 | plan cap | `go test ./internal/agent -run TestLLMFeatureModel_PlanCapFitsOneTest -v` | plan and next both get 600; no doubled plan cap |
 | visible-test preload | `go test ./internal/agent -run TestRunFeature_DoesNotPreloadVisibleTest -v` | the first prompt has no TestSub body; the plan drops the test path and the risk explains it |
 | plan bounds | `go test ./internal/agent -run 'TestValidateDraftedPlanBounds\|TestLLMFeatureModel_PlanRetriesMultipleTestFunctions' -v` | one test file and one function; a two-function plan is retried, not accepted |
+| test path rename | `go test ./internal/agent -run TestAdjustConflictingTestPathsUpdatesFiles -v` | Files follows the renamed test, then the visible test is dropped |
 | truncation retry | `go test ./internal/agent -run TestLLMFeatureModel_TruncatedPlanAsksForSmallerPlan -v` | plan retry stays at 600 and asks for a smaller plan; next keeps the doubling |
 | smoke warmup | `python3 -m unittest scripts/test_feature_smoke.py -v` | load/eval/total seconds parsed; the nightly keeps run 1 cold |
 | O5 gate | `go test ./internal/mcp -run 'TestCreateMCPServer_WriteToolsFollowPolicy\|TestWritePolicyFor' -v` | read-only exposes none of the three; ask needs the flag; deny ignores it |
@@ -2938,6 +2939,22 @@ Three defects only the real CI path exposed, all fixed:
    bounds; `TestLLMFeatureModel_TruncatedPlanAsksForSmallerPlan` pins the 600
    retry and the prompt. The smoke's `--warmup` stays opt-in and the nightly
    omits it, so run 1 is measured cold.
+
+   Batch 5 (49504589391, commit `4227484`) confirmed the plan bound but exposed
+   a stale-path defect: all 30 plans made one plan call, wrote one 294-byte
+   test, and none truncated or timed out. Run 1 was cold at 682.9 s because it
+   then hit the 20-step budget, not because of the plan call. Every plan reused
+   `calc/calc_test.go` as the test path. `adjustConflictingTestPaths` renamed
+   the test to `calc/calc_test_model.go`, but `plan.Files` still held
+   `calc/calc_test.go`; `preloadPlanFiles` read the existing `TestAdd` body
+   into the first prompt, and the model spent the run trying to rewrite
+   `calc/calc.go` with no change. 29/30 ended on three identical refusals and
+   run 1 on `20 steps used without done`. The rename now updates the matching
+   `Files` entry, so `dropVisibleTestsFromFiles` removes it and only
+   `calc/calc.go` is preloaded. `TestAdjustConflictingTestPathsUpdatesFiles`
+   fails on the old code (`Files still lists the pre-adjustment test path`) and
+   passes now. This is the third distinct cold-run defect; the plan-size fix is
+   holding.
 
    Batch shape worth knowing for O10: run 1 pays the model load (~100 s) and
    every later run reuses it (16-21 s: plan 10-38 s, next 5-49 s, two test

@@ -232,6 +232,44 @@ func TestAdjustConflictingTestPaths(t *testing.T) {
 	}
 }
 
+// TestAdjustConflictingTestPathsUpdatesFiles verifies a test path that already
+// exists is renamed in plan.Files too. Batch 49504589391 planned
+// calc/calc_test.go, the guard renamed the test to calc/calc_test_model.go,
+// but Files kept calc/calc_test.go; preloadPlanFiles then put the existing
+// TestAdd body in the first prompt and 29/30 runs looped on a no-op edit.
+func TestAdjustConflictingTestPathsUpdatesFiles(t *testing.T) {
+	root := t.TempDir()
+	existing := filepath.Join(root, "calc", "calc_test.go")
+	if err := os.MkdirAll(filepath.Dir(existing), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(existing, []byte("package calc\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	plan := FeaturePlan{
+		Requirement: "add Sub",
+		Files:       []string{"calc/calc.go", "calc/calc_test.go"},
+		Tests:       []TestSpec{{Path: "calc/calc_test.go", Name: "behaviour", Content: "package calc\n"}},
+	}
+	if err := adjustConflictingTestPaths(&plan, root); err != nil {
+		t.Fatalf("adjust: %v", err)
+	}
+	if got := plan.Tests[0].Path; got != "calc/calc_test_model.go" {
+		t.Fatalf("test path = %q, want calc/calc_test_model.go", got)
+	}
+	for _, file := range plan.Files {
+		if stateKey(file) == "calc/calc_test.go" {
+			t.Fatalf("Files still lists the pre-adjustment test path: %v", plan.Files)
+		}
+	}
+	dropVisibleTestsFromFiles(&plan)
+	for _, file := range plan.Files {
+		if stateKey(file) == "calc/calc_test_model.go" {
+			t.Fatalf("visible test still in Files after drop: %v", plan.Files)
+		}
+	}
+}
+
 // TestValidateDraftedTestSymbols verifies a drafted test that redeclares an
 // existing top-level function in the same package is rejected with a clear
 // error instead of an opaque compiler failure.

@@ -369,10 +369,26 @@ func adjustConflictingTestPaths(plan *FeaturePlan, root string) error {
 		}
 		spec.Path = free
 		used[free] = true
+		// The model may have listed the test in Files as well. Rename that
+		// entry too, so dropVisibleTestsFromFiles can still remove it.
+		renamePlanFile(plan, rel, free)
 		plan.Risks = append(plan.Risks,
 			fmt.Sprintf("test path %s already existed; visible test written to %s", rel, free))
 	}
 	return nil
+}
+
+// renamePlanFile replaces a Files entry that matched a test path before
+// adjustConflictingTestPaths renamed the test. Batch 49504589391 planned
+// calc/calc_test.go, renamed the test to calc/calc_test_model.go, and left
+// calc/calc_test.go in Files; preloadPlanFiles then put the existing TestAdd
+// body in the first prompt and 29/30 runs looped on a no-op edit.
+func renamePlanFile(plan *FeaturePlan, from, to string) {
+	for i, file := range plan.Files {
+		if stateKey(file) == stateKey(from) {
+			plan.Files[i] = to
+		}
+	}
 }
 
 // pathTaken reports whether rel already exists in the worktree.
