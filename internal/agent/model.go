@@ -118,8 +118,9 @@ Return exactly one JSON object and no prose. Schema:
 Rules:
 - Write exactly one visible test file with exactly one func Test... function.
   Its content must be a complete, runnable test that fails before the change
-  and passes after it. If you need several cases, use a table inside that one
-  function. Keep the file short (at most 40 lines).
+  and passes after it. Use direct assertions on the testing.T parameter.
+  Do not use a table, subtests or helper functions, and never assign to t.
+  Keep the file short (at most 40 lines).
 - Every test path must be a NEW file. Never reuse or overwrite a path from the
   repository listing; the existing tests are the project's oracle.
 - Test and implementation paths are relative to the repository root.
@@ -132,7 +133,7 @@ Rules:
 	for attempt := 0; attempt < maxPlanAttempts; attempt++ {
 		var plan FeaturePlan
 		if err := m.askJSON(ctx, system, user, &plan, m.planOutputTokens(), modelRetry{
-			hint: "Write a smaller plan: exactly one test file with exactly one short test function. Use a table for multiple cases.",
+			hint: "Write a smaller plan: exactly one test file with exactly one short test function using direct assertions; do not use a table.",
 		}); err != nil {
 			return FeaturePlan{}, err
 		}
@@ -161,7 +162,7 @@ Rules:
 // model timeout then truncate.
 func planCorrection(err error) string {
 	return "\n\nYour previous plan was rejected: " + err.Error() +
-		"\nReturn a corrected plan that fixes exactly that problem. Every Go test file must start with a package clause. Write exactly one test file with exactly one short `func Test...`; use a table for multiple cases."
+		"\nReturn a corrected plan that fixes exactly that problem. Every Go test file must start with a package clause. Write exactly one test file with exactly one short `func Test...` using direct assertions; do not use a table or assign to t."
 }
 
 // Next implements FeatureModel.

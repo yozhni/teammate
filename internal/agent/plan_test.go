@@ -93,6 +93,7 @@ func TestValidateDraftedPlanBounds(t *testing.T) {
 		}}, true},
 		{"two test functions", FeaturePlan{Tests: []TestSpec{{Path: "calc/sub_test.go", Content: goTest("TestSub", "TestSubOverflow")}}}, true},
 		{"no test function", FeaturePlan{Tests: []TestSpec{{Path: "calc/sub_test.go", Content: "package calc\n"}}}, true},
+		{"shadows t", FeaturePlan{Tests: []TestSpec{{Path: "calc/sub_test.go", Content: "package calc\n\nfunc TestSub(t *testing.T) {\n\tt := 1\n\t_ = t\n}\n"}}}, true},
 		{"oversized", FeaturePlan{Tests: []TestSpec{{Path: "calc/sub_test.go", Content: "package calc\n" + strings.Repeat("// pad\n", maxDraftedTestBytes)}}}, true},
 		{"non-go test", FeaturePlan{Tests: []TestSpec{{Path: "calc/test_sub.py", Content: "def test_sub():\n    assert True\n"}}}, false},
 	}

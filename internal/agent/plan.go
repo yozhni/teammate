@@ -171,8 +171,9 @@ const maxDraftedTestBytes = 1200
 // call. Batch 49447670409 measured the failure: the cold plan wrote several
 // test functions (2957 chars, at least TestSub and TestSubZeroOverflowNegative)
 // while every warm plan wrote one 211-char TestSub. The token cap and the 5m
-// model timeout then truncated the cold reply. One short test function, with a
-// table for multiple cases, is the bound that fits both.
+// model timeout then truncated the cold reply. One short test function with
+// direct assertions is the bound that fits both; the table variant the cold
+// model wrote in run 49517834670 shadowed t and did not compile.
 func validateDraftedPlanBounds(plan FeaturePlan) error {
 	if len(plan.Tests) != 1 {
 		return fmt.Errorf("%w: draft exactly one test file, got %d", ErrInvalidPlan, len(plan.Tests))
@@ -197,10 +198,55 @@ func validateDraftedPlanBounds(plan FeaturePlan) error {
 		}
 	}
 	if functions != 1 {
-		return fmt.Errorf("%w: test %s has %d test functions; write exactly one and use a table for cases",
+		return fmt.Errorf("%w: test %s has %d test functions; write exactly one function",
 			ErrInvalidPlan, test.Path, functions)
 	}
+	return validateTestDoesNotShadowT(test.Path, file)
+}
+
+// validateTestDoesNotShadowT rejects a drafted Go test that assigns to its
+// testing.T parameter. The cold model wrote `t := tc.a - tc.b` inside a table
+// (run 49517834670); the file parsed but did not compile, so the baseline
+// failed and the model could not edit the oracle. A direct-assertion test
+// keeps t as the *testing.T.
+func validateTestDoesNotShadowT(path string, file *ast.File) error {
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Recv != nil || !strings.HasPrefix(fn.Name.Name, "Test") || fn.Body == nil {
+			continue
+		}
+		for _, param := range fn.Type.Params.List {
+			for _, name := range param.Names {
+				if name.Name == "t" && assignsIdent(fn.Body, "t") {
+					return fmt.Errorf("%w: test %s assigns to t; keep the testing.T parameter", ErrInvalidPlan, path)
+				}
+			}
+		}
+	}
 	return nil
+}
+
+// assignsIdent reports whether body contains an assignment or short variable
+// declaration whose left side is the identifier name.
+func assignsIdent(body *ast.BlockStmt, name string) bool {
+	found := false
+	ast.Inspect(body, func(node ast.Node) bool {
+		if found {
+			return false
+		}
+		assign, ok := node.(*ast.AssignStmt)
+		if !ok {
+			return true
+		}
+		for _, lhs := range assign.Lhs {
+			if id, ok := lhs.(*ast.Ident); ok && id.Name == name {
+				found = true
+				return false
+			}
+		}
+		return true
+	})
+	return found
 }
 
 // Budget returns the plan's wall-clock budget.

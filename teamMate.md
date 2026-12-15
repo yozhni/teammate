@@ -2612,7 +2612,8 @@ Run these to verify each fix yourself; they are the same tests cited above.
 | truncation tail | `go test ./internal/agent -run TestLLMFeatureModel_TruncationNamesTheTail -v` | the error names the reply length and its last bytes |
 | plan cap | `go test ./internal/agent -run TestLLMFeatureModel_PlanCapFitsOneTest -v` | plan and next both get 600; no doubled plan cap |
 | visible-test preload | `go test ./internal/agent -run TestRunFeature_DoesNotPreloadVisibleTest -v` | the first prompt has no TestSub body; the plan drops the test path and the risk explains it |
-| plan bounds | `go test ./internal/agent -run 'TestValidateDraftedPlanBounds\|TestLLMFeatureModel_PlanRetriesMultipleTestFunctions' -v` | one test file and one function; a two-function plan is retried, not accepted |
+| plan bounds | `go test ./internal/agent -run 'TestValidateDraftedPlanBounds\|TestLLMFeatureModel_PlanRetriesMultipleTestFunctions' -v` | one test file and one function; a two-function plan or a test that assigns to t is retried, not accepted |
+| plan prompt | `go test ./internal/agent -run TestLLMFeatureModel_PlanPromptForbidsTableShadowing -v` | prompt asks for direct assertions, forbids a table and assigning to t |
 | test path rename | `go test ./internal/agent -run TestAdjustConflictingTestPathsUpdatesFiles -v` | Files follows the renamed test, then the visible test is dropped |
 | truncation retry | `go test ./internal/agent -run TestLLMFeatureModel_TruncatedPlanAsksForSmallerPlan -v` | plan retry stays at 600 and asks for a smaller plan; next keeps the doubling |
 | smoke warmup | `python3 -m unittest scripts/test_feature_smoke.py -v` | load/eval/total seconds parsed; the nightly keeps run 1 cold |
@@ -2927,7 +2928,8 @@ Three defects only the real CI path exposed, all fixed:
    content. The smoke warmup added in `601e398` measures the load, but it also
    makes run 1 warm, which hides the product's first-run path; it is a
    diagnostic, not the fix. Fix implemented: the plan prompt asks for exactly
-   one test file with one short `func Test...` (a table for multiple cases);
+   one test file with one short `func Test...` using direct assertions (no
+   table, subtests or helpers, and never assign to t);
    `validateDraftedPlanBounds` rejects a second test file, a second test
    function, or a test body over 1200 bytes and sends the reason back for the
    one allowed correction; the plan cap is back to 600; and a truncated plan
@@ -2955,6 +2957,20 @@ Three defects only the real CI path exposed, all fixed:
    fails on the old code (`Files still lists the pre-adjustment test path`) and
    passes now. This is the third distinct cold-run defect; the plan-size fix is
    holding.
+
+   The Test workflow's single smoke on `fad849f` (49517834670) then exposed the
+   next defect: the plan is small, but the "table for multiple cases"
+   instruction led the model to write `t := tc.a - tc.b` inside the table,
+   shadowing `*testing.T`. The drafted test failed to compile
+   (`t.Errorf undefined (type int has no field or method Errorf)`), the model
+   could not fix the oracle, and the run was red. The 30-run batch 49517848796
+   was cancelled after that run. The plan prompt now asks for direct
+   assertions, forbids a table, subtests and helpers, and says never assign to
+   t; `TestLLMFeatureModel_PlanPromptForbidsTableShadowing` pins the text.
+   `validateTestDoesNotShadowT` also rejects an assignment or short declaration
+   of t, so the same table bug is caught at plan validation even if the model
+   ignores the prompt; the `shadows t` case in `TestValidateDraftedPlanBounds`
+   fails on the old code and passes now.
 
    Batch shape worth knowing for O10: run 1 pays the model load (~100 s) and
    every later run reuses it (16-21 s: plan 10-38 s, next 5-49 s, two test

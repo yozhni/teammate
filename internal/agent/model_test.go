@@ -328,6 +328,29 @@ func TestNextPrompt_EndsWithCompleteFileContract(t *testing.T) {
 	}
 }
 
+// TestLLMFeatureModel_PlanPromptForbidsTableShadowing verifies the plan prompt
+// asks for direct assertions and forbids the table form that shadowed t in
+// run 49517834670: the drafted test called t.Errorf on an int and the baseline
+// failed to compile.
+func TestLLMFeatureModel_PlanPromptForbidsTableShadowing(t *testing.T) {
+	client := &fakeLLM{replies: []string{
+		`{"summary":"s","files":["calc/calc.go"],"tests":[{"path":"calc/sub_test.go","name":"sub","content":"package calc\n\nfunc TestSub(t *testing.T) {}\n"}],"risks":[]}`,
+	}}
+	model, err := NewLLMFeatureModel(client, 4, 8, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := model.Plan(context.Background(), "add Sub", []string{"calc/calc.go"}); err != nil {
+		t.Fatal(err)
+	}
+	prompt := client.prompts[0][0].Content
+	for _, want := range []string{"direct assertions", "never assign to t", "Do not use a table"} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("plan prompt does not contain %q:\n%s", want, prompt)
+		}
+	}
+}
+
 // TestLLMFeatureModel_DoesNotRetryClientErrors verifies a timed-out or failed
 // call is returned immediately. Retrying would queue another request behind the
 // server task that is still running; measured once at 683s for 68 tokens.
