@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -156,6 +157,48 @@ func validateGoTestContent(path, content string) error {
 	}
 	if _, err := parser.ParseFile(token.NewFileSet(), path, content, parser.AllErrors); err != nil {
 		return fmt.Errorf("%w: test %s does not parse: %v", ErrInvalidPlan, path, err)
+	}
+	return nil
+}
+
+// maxDraftedTestBytes bounds the test body a plan may put in one reply. The
+// plan reply also pays the cold model load inside model_timeout; a 1200-byte
+// body plus the JSON envelope fits the 600-token cap and leaves headroom on
+// the slowest measured runner.
+const maxDraftedTestBytes = 1200
+
+// validateDraftedPlanBounds keeps a model-drafted plan small enough for one
+// call. Batch 49447670409 measured the failure: the cold plan wrote several
+// test functions (2957 chars, at least TestSub and TestSubZeroOverflowNegative)
+// while every warm plan wrote one 211-char TestSub. The token cap and the 5m
+// model timeout then truncated the cold reply. One short test function, with a
+// table for multiple cases, is the bound that fits both.
+func validateDraftedPlanBounds(plan FeaturePlan) error {
+	if len(plan.Tests) != 1 {
+		return fmt.Errorf("%w: draft exactly one test file, got %d", ErrInvalidPlan, len(plan.Tests))
+	}
+	test := plan.Tests[0]
+	if len(test.Content) > maxDraftedTestBytes {
+		return fmt.Errorf("%w: test %s is %d bytes; keep it under %d",
+			ErrInvalidPlan, test.Path, len(test.Content), maxDraftedTestBytes)
+	}
+	if !strings.HasSuffix(test.Path, ".go") {
+		return nil
+	}
+	file, err := parser.ParseFile(token.NewFileSet(), test.Path, test.Content, parser.AllErrors)
+	if err != nil {
+		return fmt.Errorf("%w: test %s does not parse: %v", ErrInvalidPlan, test.Path, err)
+	}
+	functions := 0
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if ok && fn.Recv == nil && strings.HasPrefix(fn.Name.Name, "Test") {
+			functions++
+		}
+	}
+	if functions != 1 {
+		return fmt.Errorf("%w: test %s has %d test functions; write exactly one and use a table for cases",
+			ErrInvalidPlan, test.Path, functions)
 	}
 	return nil
 }

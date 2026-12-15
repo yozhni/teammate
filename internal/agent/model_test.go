@@ -97,7 +97,7 @@ func TestLLMFeatureModel_Plan(t *testing.T) {
 	client := &fakeLLM{replies: []string{`{
 		"summary":"add Sub",
 		"files":["calc/sub.go"],
-		"tests":[{"path":"calc/sub_test.go","name":"Sub","content":"package calc\n"}],
+		"tests":[{"path":"calc/sub_test.go","name":"Sub","content":"package calc\n\nfunc TestSub(t *testing.T) {}\n"}],
 		"risks":["none"]
 	}`}}
 	model, err := NewLLMFeatureModel(client, 5, 10, 5)
@@ -380,7 +380,7 @@ func TestLLMFeatureModel_PlanRetriesInvalidTestContent(t *testing.T) {
 // the object.
 func TestLLMFeatureModel_AsksForJSONFormat(t *testing.T) {
 	client := &fakeLLM{replies: []string{
-		`{"summary":"s","files":["calc/calc.go"],"tests":[{"path":"calc/sub_test.go","name":"sub","content":"package calc\n"}],"risks":[]}`,
+		`{"summary":"s","files":["calc/calc.go"],"tests":[{"path":"calc/sub_test.go","name":"sub","content":"package calc\n\nfunc TestSub(t *testing.T) {}\n"}],"risks":[]}`,
 		`{"kind":"done","claim":"ok"}`,
 	}}
 	model, err := NewLLMFeatureModel(client, 4, 8, 10)
@@ -439,13 +439,14 @@ func TestLLMFeatureModel_TruncationNamesTheTail(t *testing.T) {
 	}
 }
 
-// TestLLMFeatureModel_PlanGetsRoomForItsTests verifies the plan call gets a
-// larger reply cap than a next-action call. Run 1 of the 30-run CI batch was
-// red because the plan was truncated at 600 tokens while writing a second test
-// function ("func TestSubOverflow"); the other 29 plans fitted.
-func TestLLMFeatureModel_PlanGetsRoomForItsTests(t *testing.T) {
+// TestLLMFeatureModel_PlanCapFitsOneTest verifies the plan and next-action
+// calls share the base cap. The plan was doubled to 1200 to fit extra test
+// functions, but batch 49447670409 showed the cold plan still wrote 2957
+// chars and the 1200-token call ran into the 5m model timeout. The cap now
+// stays at 600 and validateDraftedPlanBounds keeps the plan to one test.
+func TestLLMFeatureModel_PlanCapFitsOneTest(t *testing.T) {
 	client := &fakeLLM{replies: []string{
-		`{"summary":"s","files":["calc/calc.go"],"tests":[{"path":"calc/sub_test.go","name":"sub","content":"package calc\n"}],"risks":[]}`,
+		`{"summary":"s","files":["calc/calc.go"],"tests":[{"path":"calc/sub_test.go","name":"sub","content":"package calc\n\nfunc TestSub(t *testing.T) {}\n"}],"risks":[]}`,
 		`{"kind":"done","claim":"ok"}`,
 	}}
 	model, err := NewLLMFeatureModel(client, 4, 8, 10)
@@ -461,24 +462,22 @@ func TestLLMFeatureModel_PlanGetsRoomForItsTests(t *testing.T) {
 	if len(client.options) != 2 {
 		t.Fatalf("calls = %d, want 2", len(client.options))
 	}
-	planCap, nextCap := client.options[0].NumPredict, client.options[1].NumPredict
-	if planCap == nil || *planCap != defaultFeatureMaxOutputTokens*planOutputFactor {
-		t.Fatalf("plan cap = %v, want %d", planCap, defaultFeatureMaxOutputTokens*planOutputFactor)
-	}
-	if nextCap == nil || *nextCap != defaultFeatureMaxOutputTokens {
-		t.Fatalf("next cap = %v, want %d", nextCap, defaultFeatureMaxOutputTokens)
+	for i, opts := range client.options {
+		if opts.NumPredict == nil || *opts.NumPredict != defaultFeatureMaxOutputTokens {
+			t.Fatalf("call %d cap = %v, want %d", i, opts.NumPredict, defaultFeatureMaxOutputTokens)
+		}
 	}
 }
 
-// TestLLMFeatureModel_RetriesTruncatedPlanWithMoreRoom verifies the retry after
-// a length stop doubles the reply cap. Run 1 of batch 49447670409 still
-// truncated at 1200 tokens (2957 chars) while writing a third test function,
-// and the retry used the same cap, so it truncated identically.
-func TestLLMFeatureModel_RetriesTruncatedPlanWithMoreRoom(t *testing.T) {
+// TestLLMFeatureModel_TruncatedPlanAsksForSmallerPlan verifies a length stop
+// on the plan retries at the same cap with a smaller-plan instruction. The old
+// retry doubled 1200 -> 2400; run 1 of batch 49450795266 timed out at 5m
+// before that retry could run.
+func TestLLMFeatureModel_TruncatedPlanAsksForSmallerPlan(t *testing.T) {
 	client := &fakeLLM{
 		replies: []string{
-			`{"summary":"s","files":["calc/calc.go"],"tests":[{"path":"calc/sub_test.go","name":"sub","content":"package calc\n"`,
-			`{"summary":"s","files":["calc/calc.go"],"tests":[{"path":"calc/sub_test.go","name":"sub","content":"package calc\n"}],"risks":[]}`,
+			`{"summary":"s","files":["calc/calc.go"],"tests":[{"path":"calc/sub_test.go","name":"sub","content":"package calc\n\nfunc TestSub(t *testing.T) {}\n"`,
+			`{"summary":"s","files":["calc/calc.go"],"tests":[{"path":"calc/sub_test.go","name":"sub","content":"package calc\n\nfunc TestSub(t *testing.T) {}\n"}],"risks":[]}`,
 		},
 		doneReasons: []string{"length", "stop"},
 	}
@@ -492,16 +491,44 @@ func TestLLMFeatureModel_RetriesTruncatedPlanWithMoreRoom(t *testing.T) {
 	if len(client.options) != 2 {
 		t.Fatalf("calls = %d, want 2", len(client.options))
 	}
-	first, second := client.options[0].NumPredict, client.options[1].NumPredict
-	wantFirst := defaultFeatureMaxOutputTokens * planOutputFactor
-	if first == nil || *first != wantFirst {
-		t.Fatalf("first cap = %v, want %d", first, wantFirst)
-	}
-	if second == nil || *second != wantFirst*2 {
-		t.Fatalf("retry cap = %v, want %d", second, wantFirst*2)
+	for i, opts := range client.options {
+		if opts.NumPredict == nil || *opts.NumPredict != defaultFeatureMaxOutputTokens {
+			t.Fatalf("call %d cap = %v, want %d", i, opts.NumPredict, defaultFeatureMaxOutputTokens)
+		}
 	}
 	last := client.prompts[1][len(client.prompts[1])-1].Content
-	if !strings.Contains(last, "truncated") {
-		t.Fatalf("retry prompt does not explain the truncation: %q", last)
+	if !strings.Contains(last, "truncated") || !strings.Contains(last, "smaller plan") {
+		t.Fatalf("retry prompt does not ask for a smaller plan: %q", last)
+	}
+	if strings.Contains(last, "smaller patch") {
+		t.Fatalf("plan retry reused the next-action hint: %q", last)
+	}
+}
+
+// TestLLMFeatureModel_PlanRetriesMultipleTestFunctions is the red-before for
+// the cold-plan bound: a plan with two Test functions is rejected and the
+// model is asked for one. Before validateDraftedPlanBounds, the first reply
+// was accepted and the run proceeded with the oversized test.
+func TestLLMFeatureModel_PlanRetriesMultipleTestFunctions(t *testing.T) {
+	oversized := `{"summary":"s","files":["calc/calc.go"],"tests":[{"path":"calc/sub_test.go","name":"sub","content":"package calc\n\nfunc TestSub(t *testing.T) {}\n\nfunc TestSubOverflow(t *testing.T) {}\n"}]}`
+	single := `{"summary":"s","files":["calc/calc.go"],"tests":[{"path":"calc/sub_test.go","name":"sub","content":"package calc\n\nfunc TestSub(t *testing.T) {}\n"}]}`
+	client := &fakeLLM{replies: []string{oversized, single}}
+	model, err := NewLLMFeatureModel(client, 4, 8, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := model.Plan(context.Background(), "add Sub", []string{"calc/calc.go"})
+	if err != nil {
+		t.Fatalf("plan = %v", err)
+	}
+	if len(plan.Tests) != 1 || strings.Count(plan.Tests[0].Content, "func Test") != 1 {
+		t.Fatalf("plan tests = %+v", plan.Tests)
+	}
+	if len(client.prompts) != 2 {
+		t.Fatalf("client called %d times, want 2", len(client.prompts))
+	}
+	correction := client.prompts[1][1].Content
+	if !strings.Contains(correction, "exactly one test file") || !strings.Contains(correction, "2 test functions") {
+		t.Fatalf("correction prompt does not name the bound:\n%s", correction)
 	}
 }

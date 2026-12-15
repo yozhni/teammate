@@ -71,20 +71,17 @@ func (m *LLMFeatureModel) redactMessages(messages []types.Message) []types.Messa
 // until the client timeout; 600 tokens is the same bound the chat agent uses.
 const defaultFeatureMaxOutputTokens = 600
 
-// planOutputFactor multiplies the reply cap for the plan call. A plan carries
-// the complete content of a test file, and a 3B model often writes two or
-// three test functions into it: measured on CI, 29/30 green and one truncation
-// at 600 tokens whose tail was mid-way through a second test function
-// (`func TestSubOverflow`). The next-action calls keep the base cap.
-const planOutputFactor = 2
-
 // planOutputTokens returns the reply-token cap for the plan call, or 0 when
-// the caller disabled the cap.
+// the caller disabled the cap. The plan uses the base cap: doubling it to 1200
+// did not stop the cold truncation (batch 49447670409 still wrote 2957 chars)
+// and made the call slower than the 5m model timeout. The bound that works is
+// one short test function in the prompt and validateDraftedPlanBounds, not a
+// larger reply cap.
 func (m *LLMFeatureModel) planOutputTokens() int {
 	if m.maxOutputTokens <= 0 {
 		return 0
 	}
-	return m.maxOutputTokens * planOutputFactor
+	return m.maxOutputTokens
 }
 
 // NewLLMFeatureModel creates the single-model adapter. The budgets are copied
@@ -119,8 +116,10 @@ func (m *LLMFeatureModel) Plan(ctx context.Context, requirement string, files []
 Return exactly one JSON object and no prose. Schema:
 {"summary":"string","files":["relative/path"],"interfaces":["string"],"tests":[{"path":"relative/path_test.ext","name":"behaviour","content":"complete file content"}],"risks":["string"]}
 Rules:
-- At least one visible test file in "tests". Its content must be a complete,
-  runnable test that fails before the change and passes after it.
+- Write exactly one visible test file with exactly one func Test... function.
+  Its content must be a complete, runnable test that fails before the change
+  and passes after it. If you need several cases, use a table inside that one
+  function. Keep the file short (at most 40 lines).
 - Every test path must be a NEW file. Never reuse or overwrite a path from the
   repository listing; the existing tests are the project's oracle.
 - Test and implementation paths are relative to the repository root.
@@ -132,7 +131,9 @@ Rules:
 	var lastErr error
 	for attempt := 0; attempt < maxPlanAttempts; attempt++ {
 		var plan FeaturePlan
-		if err := m.askJSON(ctx, system, user, &plan, m.planOutputTokens()); err != nil {
+		if err := m.askJSON(ctx, system, user, &plan, m.planOutputTokens(), modelRetry{
+			hint: "Write a smaller plan: exactly one test file with exactly one short test function. Use a table for multiple cases.",
+		}); err != nil {
 			return FeaturePlan{}, err
 		}
 		plan.Requirement = requirement
@@ -141,13 +142,26 @@ Rules:
 		plan.BudgetMinutes = m.budgetMinutes
 		if err := plan.Validate(); err != nil {
 			lastErr = err
-			user += "\n\nYour previous plan was rejected: " + err.Error() +
-				"\nReturn a corrected plan that fixes exactly that problem. Every Go test file must start with a package clause."
+			user += planCorrection(err)
+			continue
+		}
+		if err := validateDraftedPlanBounds(plan); err != nil {
+			lastErr = err
+			user += planCorrection(err)
 			continue
 		}
 		return plan, nil
 	}
 	return FeaturePlan{}, fmt.Errorf("plan is still invalid after %d attempts: %w", maxPlanAttempts, lastErr)
+}
+
+// planCorrection renders the next plan prompt after a validation failure. The
+// one-test rule is repeated because the cold model's measured failure mode is
+// writing several test functions into one reply, which the token cap and the
+// model timeout then truncate.
+func planCorrection(err error) string {
+	return "\n\nYour previous plan was rejected: " + err.Error() +
+		"\nReturn a corrected plan that fixes exactly that problem. Every Go test file must start with a package clause. Write exactly one test file with exactly one short `func Test...`; use a table for multiple cases."
 }
 
 // Next implements FeatureModel.
@@ -177,7 +191,10 @@ Rules:
 		Patch        string `json:"patch"`
 		Claim        string `json:"claim"`
 	}
-	if err := m.askJSON(ctx, system, user, &raw, m.maxOutputTokens); err != nil {
+	if err := m.askJSON(ctx, system, user, &raw, m.maxOutputTokens, modelRetry{
+		doubleCap: true,
+		hint:      "Use a smaller patch instead of repeating the whole file, and return one valid JSON object only.",
+	}); err != nil {
 		return FeatureAction{}, err
 	}
 
@@ -206,10 +223,18 @@ Rules:
 	}
 }
 
+// modelRetry describes how askJSON reacts to a reply truncated by the token
+// cap. A plan retry asks for a smaller plan at the same cap; a next-action
+// retry doubles the cap once because a whole-file edit can need more room.
+type modelRetry struct {
+	doubleCap bool
+	hint      string
+}
+
 // askJSON calls the model and decodes one JSON object, retrying once with the
 // parse error attached. numPredict is the reply-token cap for this call; 0
-// means no cap.
-func (m *LLMFeatureModel) askJSON(ctx context.Context, system, user string, target any, numPredict int) error {
+// means no cap. retry controls the length-stop retry.
+func (m *LLMFeatureModel) askJSON(ctx context.Context, system, user string, target any, numPredict int, retry modelRetry) error {
 	messages := []types.Message{
 		{Role: "system", Content: system},
 		{Role: "user", Content: user},
@@ -232,18 +257,22 @@ func (m *LLMFeatureModel) askJSON(ctx context.Context, system, user string, targ
 			// and an oversized object.
 			lastErr = fmt.Errorf("reply was truncated by the token cap at %d chars, tail %q",
 				len(reply), m.redact(tailOf(reply, 120)))
-			// A retry at the same cap repeats the same truncated prefix at
-			// temperature 0. Run 1 of batch 49447670409 did exactly that: the
-			// plan stopped at 1200 tokens (2957 chars) in a third test function
-			// and the second attempt stopped at the same byte. Give the one
-			// retry twice the room; maxModelParseAttempts bounds the growth.
-			if numPredict > 0 {
+			// A plan retry at the same cap repeats the same prefix at
+			// temperature 0, so the plan path asks for a smaller plan instead.
+			// A next-action retry gets twice the room once, because a
+			// whole-file edit can legitimately need it;
+			// maxModelParseAttempts bounds the growth.
+			if retry.doubleCap && numPredict > 0 {
 				numPredict *= 2
 				options = &llm.ChatOptions{Temperature: floatPtr(0), Format: "json", NumPredict: intPtr(numPredict)}
 			}
+			hint := retry.hint
+			if hint == "" {
+				hint = "Return one valid JSON object only."
+			}
 			messages = append(messages,
 				types.Message{Role: "assistant", Content: reply},
-				types.Message{Role: "user", Content: "Your reply was truncated. Use a smaller patch instead of repeating the whole file, and return one valid JSON object only."},
+				types.Message{Role: "user", Content: "Your reply was truncated. " + hint},
 			)
 			continue
 		}

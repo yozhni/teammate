@@ -168,8 +168,11 @@ def warmup(base_url: str, model: str, timeout: int) -> dict:
     The first feature call otherwise pays the model load inside
     ``agent.model_timeout``. On the 30-run batch 49450795266 the cold plan
     stopped at exactly 5m while the warm plan took 38s, so the load and the
-    generation were being charged to the same budget. Measuring the load
-    separately keeps that fact in the artifact without failing a feature run.
+    generation were being charged to the same budget.
+
+    The nightly does not set this flag: run 1 must stay cold, because the first
+    plan is the case that failed. Use it only for a manual load measurement on
+    a fresh runner.
     """
     payload = json.dumps({
         "model": model,

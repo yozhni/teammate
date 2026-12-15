@@ -70,6 +70,45 @@ func TestFeaturePlan_Validate(t *testing.T) {
 	}
 }
 
+// TestValidateDraftedPlanBounds covers the one-test bound that keeps a plan
+// reply inside the 600-token cap and the 5m model timeout.
+func TestValidateDraftedPlanBounds(t *testing.T) {
+	goTest := func(functions ...string) string {
+		body := "package calc\n\n"
+		for _, name := range functions {
+			body += "func " + name + "(t *testing.T) {}\n"
+		}
+		return body
+	}
+	tests := []struct {
+		name string
+		plan FeaturePlan
+		want bool
+	}{
+		{"one test function", FeaturePlan{Tests: []TestSpec{{Path: "calc/sub_test.go", Content: goTest("TestSub")}}}, false},
+		{"no test file", FeaturePlan{}, true},
+		{"two test files", FeaturePlan{Tests: []TestSpec{
+			{Path: "calc/sub_test.go", Content: goTest("TestSub")},
+			{Path: "calc/add_test.go", Content: goTest("TestAdd")},
+		}}, true},
+		{"two test functions", FeaturePlan{Tests: []TestSpec{{Path: "calc/sub_test.go", Content: goTest("TestSub", "TestSubOverflow")}}}, true},
+		{"no test function", FeaturePlan{Tests: []TestSpec{{Path: "calc/sub_test.go", Content: "package calc\n"}}}, true},
+		{"oversized", FeaturePlan{Tests: []TestSpec{{Path: "calc/sub_test.go", Content: "package calc\n" + strings.Repeat("// pad\n", maxDraftedTestBytes)}}}, true},
+		{"non-go test", FeaturePlan{Tests: []TestSpec{{Path: "calc/test_sub.py", Content: "def test_sub():\n    assert True\n"}}}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := validateDraftedPlanBounds(tt.plan)
+			if (err != nil) != tt.want {
+				t.Fatalf("error = %v, wantErr = %v", err, tt.want)
+			}
+			if err != nil && !errors.Is(err, ErrInvalidPlan) {
+				t.Fatalf("error = %v, want ErrInvalidPlan", err)
+			}
+		})
+	}
+}
+
 // TestFeaturePlan_ValidateCountsTestsAgainstMaxFiles verifies visible tests are
 // part of the file budget at review time. Otherwise a plan with MaxFiles tests
 // passes review and dies on its first implementation edit with a generic error.

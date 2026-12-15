@@ -97,11 +97,11 @@ jobs:
             --runs "$RUNS" \
             --model "$MODEL" \
             --timeout 1800 \
-            --warmup \
             ${{ inputs.require_green && '--require-green' || '' }}
 
-      # The model load is measured separately by --warmup. Keep the server log
-      # next to the reports so a future cold-call timeout has its own evidence.
+      # The nightly keeps run 1 cold: the first plan pays the model load and is
+      # the case that failed in batches 49447670409 and 49450795266. Keep the
+      # server log next to the reports so a cold-call timeout has its evidence.
       - name: Keep the Ollama log
         if: always()
         run: |

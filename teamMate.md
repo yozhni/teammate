@@ -2610,10 +2610,11 @@ Run these to verify each fix yourself; they are the same tests cited above.
 | cold host | `go test ./internal/agent -run TestTestRunner_PullsImageBeforeProbe -v` | the image is pulled before the probe; removing the pre-pull reproduces `signal: killed` |
 | JSON mode | `go test ./internal/agent -run TestLLMFeatureModel_AsksForJSONFormat -v` and `go test ./internal/llm -run TestCustomClient_ChatSendsFormat -v` | plan and next carry `format: json`; the wire request omits it when unset |
 | truncation tail | `go test ./internal/agent -run TestLLMFeatureModel_TruncationNamesTheTail -v` | the error names the reply length and its last bytes |
-| plan cap | `go test ./internal/agent -run TestLLMFeatureModel_PlanGetsRoomForItsTests -v` | plan gets 2x the cap, next keeps 1x |
+| plan cap | `go test ./internal/agent -run TestLLMFeatureModel_PlanCapFitsOneTest -v` | plan and next both get 600; no doubled plan cap |
 | visible-test preload | `go test ./internal/agent -run TestRunFeature_DoesNotPreloadVisibleTest -v` | the first prompt has no TestSub body; the plan drops the test path and the risk explains it |
-| truncation retry | `go test ./internal/agent -run TestLLMFeatureModel_RetriesTruncatedPlanWithMoreRoom -v` | first call 1200, retry 2400, prompt explains the truncation |
-| smoke warmup | `python3 -m unittest scripts/test_feature_smoke.py -v` | load/eval/total seconds parsed; missing durations are zero |
+| plan bounds | `go test ./internal/agent -run 'TestValidateDraftedPlanBounds\|TestLLMFeatureModel_PlanRetriesMultipleTestFunctions' -v` | one test file and one function; a two-function plan is retried, not accepted |
+| truncation retry | `go test ./internal/agent -run TestLLMFeatureModel_TruncatedPlanAsksForSmallerPlan -v` | plan retry stays at 600 and asks for a smaller plan; next keeps the doubling |
+| smoke warmup | `python3 -m unittest scripts/test_feature_smoke.py -v` | load/eval/total seconds parsed; the nightly keeps run 1 cold |
 | O5 gate | `go test ./internal/mcp -run 'TestCreateMCPServer_WriteToolsFollowPolicy\|TestWritePolicyFor' -v` | read-only exposes none of the three; ask needs the flag; deny ignores it |
 | O5 paths | `go test ./internal/mcp -run 'TestHandleWriteFile\|TestHandleApplyPatch\|TestHandleRunTests' -v` | escape, symlink, oversize, stale hash and an unconfigured command all refused; nothing is written |
 | O6a approval | `go test ./cmd/teammate -run 'TestJSONApprover\|TestCLIApprover' -v` | one request out, matching answer in; EOF, bad JSON and a mismatched id fail closed |
@@ -2902,31 +2903,45 @@ Three defects only the real CI path exposed, all fixed:
    warm run took 21 s and the overlap defect did not recur. The single red was
    run 1 again, the cold run: the plan stopped at 1200 tokens (2957 chars)
    inside `func TestSubZeroOverflowNegative`, and the retry used the same cap,
-   so it stopped at the same byte. Raising the primary cap only invites a
-   longer plan; the retry is where the room belongs. `askJSON` now doubles
-   `num_predict` once after a `length` stop (plan 1200 -> 2400, next 600 ->
-   1200); `maxModelParseAttempts` still bounds it to one doubling.
-   `TestLLMFeatureModel_RetriesTruncatedPlanWithMoreRoom` fails on the old code
-   (retry cap 1200, want 2400) and passes now.
+   so it stopped at the same byte. The cap did not remove the truncation; it
+   moved it. `askJSON` now doubles `num_predict` once after a `length` stop
+   (plan 1200 -> 2400, next 600 -> 1200).
 
    Batch 4 (49450795266, commit `ad8b7db`) was 29/30 again, but the red moved:
    run 1's plan call stopped at exactly 300.0 s with
    `ollama request timed out after 5m0s`, before any reply, so the 2400 retry
-   never ran. The workflow pulled the model at 02:57:42 and the first plan
-   began at 02:57:44; run 2's warm plan took 38 s for the same 211-char test
-   content, while batch 3's warm plan took 14 s. The cold call was charging the
-   1.9 GB model load to the same `agent.model_timeout` as the generation. That
-   is why the first run fails and the rest pass: a load budget problem, not a
-   plan-size problem. The smoke now loads the model with a one-token generate
-   under its own `--warmup-timeout` and records `load_seconds`,
-   `eval_seconds` and `total_seconds` in `summary.json`; the measured feature
-   runs then start warm. The product's first-run timeout is still separate:
-   `model_timeout` covers load and generation, and a product fix needs a load
-   budget or a warmup before the plan.
+   never ran. That 300 s is not a stall; it is the cold call's arithmetic. The
+   green batch before these measured run 1 at 105.8 s with about 100 s of model
+   load, and warm plans at 14-38 s. Batch 3's cold plan generated 1200 tokens
+   on each of its two attempts, while every warm plan generated 138-148 tokens
+   (one 211-char `TestSub`). At the observed 6-8.5 tok/s, 1200 tokens is
+   142-200 s; load plus generation is 240-300 s, and the 5m `model_timeout`
+   kills the first call before the cap. A 2400-token retry would need roughly
+   400 s of generation and time out too. Doubling the cap was the wrong lever.
 
-   Batch shape worth knowing for O10: run 1 pays the model load (100 s) and
-   every later run reuses it (16 s: plan 10 s, next 5 s, two test passes).
-   A 30-run batch is therefore about 13 minutes, not 55.
+   The trigger is the plan itself: it asks for a complete test file inline and
+   does not bound the number of test functions. On the cold call the model
+   writes several (`TestSub...`, `TestSubZeroOverflowNegative`); on every warm
+   call it writes one. The cap and the timeout both fire on that unbounded
+   content. The smoke warmup added in `601e398` measures the load, but it also
+   makes run 1 warm, which hides the product's first-run path; it is a
+   diagnostic, not the fix. Fix implemented: the plan prompt asks for exactly
+   one test file with one short `func Test...` (a table for multiple cases);
+   `validateDraftedPlanBounds` rejects a second test file, a second test
+   function, or a test body over 1200 bytes and sends the reason back for the
+   one allowed correction; the plan cap is back to 600; and a truncated plan
+   retries at 600 with a smaller-plan instruction instead of doubling to 1200.
+   `askJSON` now takes a retry policy so the next-action path keeps its
+   one-time doubling. `TestLLMFeatureModel_PlanRetriesMultipleTestFunctions`
+   fails on the old code (the two-function plan is accepted in one call) and
+   passes now; `TestValidateDraftedPlanBounds` pins the file/function/byte
+   bounds; `TestLLMFeatureModel_TruncatedPlanAsksForSmallerPlan` pins the 600
+   retry and the prompt. The smoke's `--warmup` stays opt-in and the nightly
+   omits it, so run 1 is measured cold.
+
+   Batch shape worth knowing for O10: run 1 pays the model load (~100 s) and
+   every later run reuses it (16-21 s: plan 10-38 s, next 5-49 s, two test
+   passes). A 30-run batch is therefore about 13 minutes, not 55.
 
 Head commit `f3fcdcf` on `c21-live-evidence` is green on every job (run
 49079570297): `test` 56 s, `test (ollama_sdk)` 1 m 36 s, `python` 5 s,
