@@ -125,7 +125,7 @@ so it does not change review-time validation of stored plans.
 | vet | `go vet ./...` | ok |
 | lint | `golangci-lint run ./...` | 0 issues |
 | unit + integration | `go test -count=1 ./internal/... ./cmd/... ./tests/unit/` | all packages ok (agent 65.4 s; full run under 5 min) |
-| race | `go test -race -count=1 ./internal/agent ./internal/mcp ./internal/llm ./internal/config ./cmd/teammate` (fresh `GOCACHE`) | all packages ok, exit 0 (agent 105.3 s, mcp 85.8 s) |
+| race | `go test -race -count=1 ./internal/agent ./internal/mcp ./internal/llm ./internal/config ./cmd/teammate` (default cache after `go clean -cache`, run on `e8048e2`; product code equals `bafdaac`) | all packages ok, exit 0 (agent 114.2 s, mcp 108.2 s) |
 | smoke parser | `python3 -m unittest scripts/test_feature_smoke.py` | 13 tests OK |
 | extension | `cd vscode && npm run compile && npm test` | 102 tests, 102 pass, 0 fail |
 | CI | Test workflow `49779817298` on `bafdaac` | `test`, `test (ollama_sdk)`, `python`, `sandbox`, `smoke`, `extension` all success |
@@ -136,6 +136,19 @@ Red-before checks, quoted from the forced-branch runs on the pre-fix code:
 - removing the `shadows t` guard: `TestValidateDraftedPlanBounds/shadows_t: error = <nil>, wantErr = true`.
 - removing `repairMissingPackage`: `TestLLMFeatureModel_PlanRepairsMissingPackage` fails with `plan is still invalid after 2 attempts: invalid feature plan: test calc/sub_test.go does not parse: calc/sub_test.go:1:1: expected 'package', found 'import'`; restoring passes.
 - removing `renamePlanFile`: `TestAdjustConflictingTestPathsUpdatesFiles` fails with `Files still lists the pre-adjustment test path: [calc/calc.go calc/calc_test.go]`.
+
+Local cache incident, recorded because the fresh-cache race pass was diagnostic only:
+a red-before edit removed `validateDraftedPlanBounds` while an earlier background
+`go test -race` was running, so the default `GOCACHE` persisted a race archive
+compiled from the temporary edit under the clean source's key. On clean
+`e8048e2`, the default cache deterministically failed
+`TestLLMFeatureModel_PlanRetriesMultipleTestFunctions` (3/3), while a fresh
+`GOCACHE` passed; the default binary's `(*LLMFeatureModel).Plan` had no call to
+`validateDraftedPlanBounds`, the fresh binary did. The fresh-cache pass did not
+prove the default cache was healthy. `go clean -cache` cleared the 2.5 GB cache,
+after which the same default-cache command passed (targeted test and full
+suite). Clean up the local cache; do not treat a fresh `GOCACHE` pass as a
+replacement for re-running on the default cache.
 
 ### Static review — no hardcoding
 

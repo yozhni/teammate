@@ -3030,6 +3030,20 @@ Three defects only the real CI path exposed, all fixed:
    30 runs and batch 7 took 10m26s on the same commit; runner load moves the
    total more than the model does. Count the batch in runs, not minutes.
 
+   Local cache incident (2026-12-16): a red-before edit removing
+   `validateDraftedPlanBounds` ran concurrently with a background
+   `go test -race`, so the default Go cache kept a race archive compiled from
+   the temporary edit under the clean source's key. On clean `e8048e2` the
+   default cache deterministically failed
+   `TestLLMFeatureModel_PlanRetriesMultipleTestFunctions` (3/3) while a fresh
+   `GOCACHE` passed; disassembly showed the cached `(*LLMFeatureModel).Plan`
+   lacked the `validateDraftedPlanBounds` call. The fresh-cache pass was
+   diagnostic only and did not prove the default cache healthy. `go clean
+   -cache` removed the 2.5 GB cache; the same default-cache race suite then
+   passed (targeted test and all five packages, agent 114.2 s, mcp 108.2 s).
+   Recorded in `docs/C21_change_result.md` §4; re-run on the default cache
+   after clearing it, not only on a temp `GOCACHE`.
+
 Head commit `f3fcdcf` on `c21-live-evidence` is green on every job (run
 49079570297): `test` 56 s, `test (ollama_sdk)` 1 m 36 s, `python` 5 s,
 `sandbox` 1 m 38 s (cold image pull included) and `smoke` green — 105.8 s, one
