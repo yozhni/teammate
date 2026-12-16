@@ -46,14 +46,14 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: "24"
           cache: npm
           cache-dependency-path: vscode/package-lock.json
 
       - name: Cache Ollama models
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ~/.ollama/models
           key: ollama-${{ runner.os }}-${{ hashFiles('scripts/e2e/questions/*.json') }}
@@ -136,7 +136,7 @@ jobs:
 
       - name: Upload report and answers
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: e2e-${{ matrix.name }}
           path: ${{ runner.temp }}/e2e/reports/${{ matrix.name }}
