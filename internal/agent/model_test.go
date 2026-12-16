@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -348,6 +349,46 @@ func TestLLMFeatureModel_PlanPromptForbidsTableShadowing(t *testing.T) {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("plan prompt does not contain %q:\n%s", want, prompt)
 		}
+	}
+}
+
+// TestLLMFeatureModel_PlanPromptExampleIsValid verifies the example in the
+// plan prompt itself satisfies every plan check. A 3B model follows a shape
+// more closely than a rule list; the example must not teach a shape the
+// validator rejects. Run 49522556200 showed the rules alone still produced
+// malformed Go (missing ',' before newline in argument list).
+func TestLLMFeatureModel_PlanPromptExampleIsValid(t *testing.T) {
+	client := &fakeLLM{replies: []string{
+		`{"summary":"s","files":["calc/calc.go"],"tests":[{"path":"calc/sub_test.go","name":"sub","content":"package calc\n\nfunc TestSub(t *testing.T) {}\n"}],"risks":[]}`,
+	}}
+	model, err := NewLLMFeatureModel(client, 4, 8, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := model.Plan(context.Background(), "add Sub", []string{"calc/calc.go"}); err != nil {
+		t.Fatal(err)
+	}
+	prompt := client.prompts[0][0].Content
+	const marker = "Example shape (adapt names, package and paths to the requirement):\n"
+	i := strings.Index(prompt, marker)
+	if i < 0 {
+		t.Fatal("plan prompt has no example shape")
+	}
+	line := prompt[i+len(marker):]
+	if j := strings.IndexByte(line, '\n'); j >= 0 {
+		line = line[:j]
+	}
+	var plan FeaturePlan
+	if err := json.Unmarshal([]byte(line), &plan); err != nil {
+		t.Fatalf("example is not JSON: %v\n%s", err, line)
+	}
+	plan.Requirement = "add Hello"
+	plan.MaxFiles, plan.MaxSteps, plan.BudgetMinutes = 4, 8, 10
+	if err := plan.Validate(); err != nil {
+		t.Fatalf("example plan is invalid: %v", err)
+	}
+	if err := validateDraftedPlanBounds(plan); err != nil {
+		t.Fatalf("example plan breaks the draft bounds: %v", err)
 	}
 }
 

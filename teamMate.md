@@ -2615,6 +2615,7 @@ Run these to verify each fix yourself; they are the same tests cited above.
 | plan bounds | `go test ./internal/agent -run 'TestValidateDraftedPlanBounds\|TestLLMFeatureModel_PlanRetriesMultipleTestFunctions' -v` | one test file and one function; a two-function plan or a test that assigns to t is retried, not accepted |
 | plan prompt | `go test ./internal/agent -run TestLLMFeatureModel_PlanPromptForbidsTableShadowing -v` | prompt asks for direct assertions, forbids a table and assigning to t |
 | package repair | `go test ./internal/agent -run 'TestRepairMissingPackage\|TestLLMFeatureModel_PlanRepairsMissingPackage\|TestPackageNameForTestPath' -v` | a body that starts with an import gets `package calc` and a risk; a clause behind a comment is left alone |
+| plan example | `go test ./internal/agent -run TestLLMFeatureModel_PlanPromptExampleIsValid -v` | the prompt's example JSON passes `Validate` and the draft bounds |
 | test path rename | `go test ./internal/agent -run TestAdjustConflictingTestPathsUpdatesFiles -v` | Files follows the renamed test, then the visible test is dropped |
 | truncation retry | `go test ./internal/agent -run TestLLMFeatureModel_TruncatedPlanAsksForSmallerPlan -v` | plan retry stays at 600 and asks for a smaller plan; next keeps the doubling |
 | smoke warmup | `python3 -m unittest scripts/test_feature_smoke.py -v` | load/eval/total seconds parsed; the nightly keeps run 1 cold |
@@ -2984,9 +2985,21 @@ Three defects only the real CI path exposed, all fixed:
    `TestLLMFeatureModel_PlanRepairsMissingPackage` is the red-before: without the
    repair the same reply fails after 2 attempts with the exact CI error.
 
-   That is three consecutive cold-run defects of the same class: the model
-   writes Go source inline and the harness rejects or repairs each way it can be
-   invalid (too long, shadowed `t`, missing package). The plan bound is working
+   The single smoke on `9666ab1` (49522556200) was red for the fourth
+   distinct inline-Go defect: both plan attempts carried a package clause but a
+   syntax error at line 22 (`missing ',' before newline in argument list`)
+   and failed the same way, so the package repair did not apply and the two
+   attempts were not enough. The plan prompt was rules only; it now carries a
+   neutral JSON example (`greet`/`Hello`) showing the exact accepted shape —
+   package clause, `import "testing"`, one `func Test...`, one direct
+   assertion. `TestLLMFeatureModel_PlanPromptExampleIsValid` decodes the example
+   out of the prompt and requires it to pass `Validate` and
+   `validateDraftedPlanBounds`, so the example cannot teach a rejected shape.
+
+   Three consecutive cold-run defects were the same class: the model writes Go
+   source inline and the harness rejects or repairs each way it can be
+   invalid (too long, shadowed `t`, missing package, malformed call). The plan
+   bound is working
    (one call, one small test, no truncation or timeout); the remaining risk is
    the inline test body itself. If the next smoke finds another compile defect,
    the durable fix is to have the model supply structured test cases (args and

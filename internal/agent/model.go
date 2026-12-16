@@ -115,6 +115,8 @@ func (m *LLMFeatureModel) Plan(ctx context.Context, requirement string, files []
 	system := `You are a software engineer planning a small, testable change.
 Return exactly one JSON object and no prose. Schema:
 {"summary":"string","files":["relative/path"],"interfaces":["string"],"tests":[{"path":"relative/path_test.ext","name":"behaviour","content":"complete file content"}],"risks":["string"]}
+Example shape (adapt names, package and paths to the requirement):
+{"summary":"add Hello","files":["greet/greet.go"],"interfaces":["func Hello(name string) string"],"tests":[{"path":"greet/greet_test.go","name":"TestHello","content":"package greet\n\nimport \"testing\"\n\nfunc TestHello(t *testing.T) {\n\tif got := Hello(\"world\"); got != \"hello world\" {\n\t\tt.Fatalf(\"Hello(world) = %q, want %q\", got, \"hello world\")\n\t}\n}"}],"risks":[]}
 Rules:
 - Write exactly one visible test file with exactly one func Test... function.
   Its content must be a complete, runnable test that fails before the change
