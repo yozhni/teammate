@@ -2148,7 +2148,7 @@ fixes below the same tests were 0/5.
 | O7 | CI feature smoke and weekly eval not built | No daily signal on real model work | Done 2026-12-13: nightly two-run smoke is observational; weekly eval added but disabled until O10 |
 | O8 | Refusals consume the step budget | A refusal loop (observed 11x) exhausts the budget without progress | Done 2026-12-09: refusals spend no step; 3 identical refusals abort with `ErrRefusalLoop`; 9 total refusals bound the rest |
 | O9 | Model selection and credentials must be fully config-driven | Local/online switch, model name, base URL and key must be set per user without editing code | See "Model configuration" below |
-| O10 | Measurement protocol | A single batch is not a delivery claim | Two 30-run batches, see "Batch size" below |
+| O10 | Measurement protocol | A single batch is not a delivery claim | Done 2026-12-16: two 30-run cold batches on `bafdaac` (49780598679, 49786380453) are 30/30 and 30/30, pooled 60/60 (Wilson lower 0.940), 0 slow calls; `docs/C21_change_result.md` published |
 
 **Implemented 2026-12-09 (second checkpoint).** O1 duplicate-symbol guard, O2
 unread-file test, O3 (per-call timing events, no retry after a client timeout,
@@ -2603,7 +2603,7 @@ Run these to verify each fix yourself; they are the same tests cited above.
 | size/root | `go test ./internal/agent -run 'TestReadLimited\|TestSnapshotStore_RestoreRefusesOtherRoot' -v` | `ErrFileTooLarge`; cross-worktree restore refused |
 | symbols | `go test ./internal/agent -run TestValidateDraftedTestSymbols -v` | const, var, type and grouped var rejected; method allowed |
 | dead code | `go test ./internal/agent -run 'TestRunFeature_ReportsUnknownAction\|TestWritePlanTestsRefusesExistingPath' -v` | action named in one refusal; existing test file untouched |
-| plan parse | `go test ./internal/agent -run 'TestFeaturePlan_Validate\|TestLLMFeatureModel_PlanRetriesInvalidTestContent' -v` | a Go test without a package clause is rejected; one retry names the parse error |
+| plan parse | `go test ./internal/agent -run 'TestFeaturePlan_Validate\|TestLLMFeatureModel_PlanRetriesInvalidTestContent' -v` | a Go test with no package clause and no testing import is rejected; one retry names the parse error |
 | smoke parser | `python3 -m unittest scripts/test_feature_smoke.py -v` | last report wins, stalls counted, a missing report exits 2 |
 | docker CI guard | `PATH=/usr/bin TEAMMATE_DOCKER_TEST=1 TEAMMATE_REQUIRE_DOCKER=1 <test-binary> -test.run TestDockerSandbox_Isolation` | fails with `docker is not installed` instead of skipping |
 | mount probe | `go test ./internal/agent -run TestTestRunner_DockerMountProbe -v` | docker pull noise on stdout and stderr still matches the token; a missing token names the worktree |
@@ -2697,7 +2697,7 @@ path. Effort is focused work, not calendar promises.
 | ~~Wed 2026-12-16~~ | **O6a** CLI approval channel | done 2026-12-14 | `teammate feature` can ask approve/reject over stdin when `agent.plan: manual`; NDJSON request/response documented and tested |
 | ~~Wed 2026-12-16~~ | **O6b** extension runner | done 2026-12-14 | VS Code spawns the feature run, streams events, sends approval, shows progress; tests |
 | ~~Thu 2026-12-17~~ | **O6c** plan/diff/report webview + trust settings | done 2026-12-14 | Plan, diff stat and report render in the webview; workspace trust and `agent.edits` surfaced; `make extension-test` green |
-| Fri 2026-12-18 | **O10** formal measurement | 2-2.5 h | Two 30-run batches, stall count reported separately, `docs/C21_change_result.md` published, gate ≥26/30 |
+| ~~Fri 2026-12-18~~ | **O10** formal measurement | done 2026-12-16 | Two 30-run cold batches 30/30 and 30/30 (pooled 60/60, Wilson lower 0.940), 0 stalls, `docs/C21_change_result.md` published, gate ≥26/30 |
 | Fri 2026-12-18 | **O7** CI smoke | done 2026-12-13 | Nightly two-run smoke is observational; weekly `feature-eval.yml` added but gated on `FEATURE_EVAL_ENABLED` until O10; monthly minutes stay under 2,000 |
 | Sun 2026-12-13 | **O4** Docker sandbox | done | Verified on Docker Desktop 29.7.2: full feature run in the container, read-only root, worktree writable, network disabled, offline module cache. Two sandbox bugs found and fixed: `--tmpfs /tmp` was noexec, and the container needed a module cache mount |
 
@@ -2995,21 +2995,40 @@ Three defects only the real CI path exposed, all fixed:
    assertion. `TestLLMFeatureModel_PlanPromptExampleIsValid` decodes the example
    out of the prompt and requires it to pass `Validate` and
    `validateDraftedPlanBounds`, so the example cannot teach a rejected shape.
+   The single smoke on `bafdaac` (49779817298) was green on the first attempt:
+   one 268-byte test with a package clause, `import "testing"`, one `TestSub`
+   using direct assertions, no table, committed in 143.2 s, zero slow calls.
 
-   Three consecutive cold-run defects were the same class: the model writes Go
-   source inline and the harness rejects or repairs each way it can be
-   invalid (too long, shadowed `t`, missing package, malformed call). The plan
-   bound is working
-   (one call, one small test, no truncation or timeout); the remaining risk is
-   the inline test body itself. If the next smoke finds another compile defect,
-   the durable fix is to have the model supply structured test cases (args and
-   want values) and let the harness render the Go file, so the package clause,
-   imports and `testing.T` use are harness-owned and cannot be malformed, not
-   another prompt rule.
+   Batch 6 (49780598679, commit `bafdaac`) was **30/30 green**, every run
+   committed, zero slow calls, wall time 31m36s. Run 1 was cold at 96.2 s
+   (plan 48.3 s, two next calls 21.7 + 22.9 s); the 29 warm runs were 56.5-59.8 s
+   (median 58.5 s). Every plan was one model call with one 228-byte test file
+   and one `func Test` — no retry, no truncation, no timeout. The example fixed
+   the last inline-Go defect and the batch is the first clean cold-run result.
 
-   Batch shape worth knowing for O10: run 1 pays the model load (~100 s) and
-   every later run reuses it (16-21 s: plan 10-38 s, next 5-49 s, two test
-   passes). A 30-run batch is therefore about 13 minutes, not 55.
+   Batch 7 (49786380453, same commit) was **30/30 green** again: 30/30
+   committed, zero slow calls, wall time 10m26s, run 1 cold at 44.1 s (plan
+   26.3 s) and warm runs 16.6-16.8 s. Every plan was one call, one 228-byte
+   test, one `func Test`; every run needed one next call and one edit (batch 6
+   needed two). Pooled **60/60**, Wilson 95% lower bound 0.940, gate >=26/30
+   cleared. `docs/C21_change_result.md` is published. Two limits stay open:
+   the C19/C20 Q&A read-only regression batch was not re-measured on this
+   candidate, and the model still authors the drafted test text.
+
+   History of the class: three consecutive cold-run defects were the same
+   class: the model writes Go source inline and the harness rejects or repairs
+   each way it can be invalid (too long, shadowed `t`, missing package,
+   malformed call). The bound plus the prompt example closed the measured
+   cases. The remaining structural risk is that the model still emits Go text;
+   if a future smoke finds another malformed body, the durable fix is to have
+   the model supply structured test cases (args and want values) and let the
+   harness render the Go file, so the package clause, imports and `testing.T`
+   use are harness-owned, not another prompt rule.
+
+   Batch shape worth knowing for O10: run 1 pays the model load (44-96 s); the
+   warm plan is ~10-38 s and each next call 5-23 s. Batch 6 took 31m36s for
+   30 runs and batch 7 took 10m26s on the same commit; runner load moves the
+   total more than the model does. Count the batch in runs, not minutes.
 
 Head commit `f3fcdcf` on `c21-live-evidence` is green on every job (run
 49079570297): `test` 56 s, `test (ollama_sdk)` 1 m 36 s, `python` 5 s,
@@ -3939,7 +3958,7 @@ github.com/yozhni/teammate/
 12d. **Agent reliability (C1–C17):** ✅ delivered through `3596c9f` — see [Agent Hardening Track](#agent-hardening-track-c1c17)
 13. **Agent track close-out:** ✅ re-measured `3596c9f` twice (56/60) plus a q4-only 30-run batch (18/30; 21/36 cumulative). C14 was tried and **rejected** (the agent's `"Command"` query never triggers the boost). Agent track closed at 56/60.
 14. **Now — Week 12:** ✅ VS Code Extension core, diagnostics, one-command install and real-repository E2E delivered; C19 (agent session history) measured, merged (`be34ae6`) and pushed; E2E is nightly-only and always cold, with cache reuse tested separately (`d55bd5c`).
-15. **Week 13 (current):** C20 delivered in `7cd77ba`. The blocking E2E gates remain C23 (Python negative definitions) and C22 (JS/TS reference coverage). C21 implementation started 2026-12-08: deterministic guards, runner, worktree/git policy, pipeline, single-model adapter and CLI are in place. Two checkpoints landed on `c21-live-evidence`: `061c8ab` (pipeline fixes, O1/O2, Git-env hardening) and `711a63d` (O3 stall observability, O9 model/credential config). O4 Docker and O7 CI smoke are verified (2026-12-13); O5 MCP write gating and O6 extension UI are delivered (2026-12-14); O10 formal batches remain scheduled in the Week 13 section above; no separate plan doc.
+15. **Week 13 (current):** C20 delivered in `7cd77ba`. The blocking E2E gates remain C23 (Python negative definitions) and C22 (JS/TS reference coverage). C21 implementation started 2026-12-08: deterministic guards, runner, worktree/git policy, pipeline, single-model adapter and CLI are in place. Two checkpoints landed on `c21-live-evidence`: `061c8ab` (pipeline fixes, O1/O2, Git-env hardening) and `711a63d` (O3 stall observability, O9 model/credential config). O4 Docker and O7 CI smoke are verified (2026-12-13); O5 MCP write gating and O6 extension UI are delivered (2026-12-14); O10 formal measurement is delivered 2026-12-16: two 30-run cold batches on `bafdaac` (49780598679, 49786380453) are 30/30 and 30/30, pooled 60/60, 0 stalls, report `docs/C21_change_result.md`; no separate plan doc.
 16. **Week 14:** Multi-Project Ecosystem + Release (incl. multi-repository workspace — Phase 7.1)
 17. **Week 15:** Phase 8 MCP Server Polish (error handling, auth layer)
 18. **Week 16:** Phase 9 Test Coverage (`docs` 40.8% → 60%+, `graph` 54.4% → 70%+)
