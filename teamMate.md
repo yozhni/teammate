@@ -2541,15 +2541,18 @@ Judgment: accurate; every gap maps to an issue above (8 and 10, 3 and push,
 Fix: attach each test to the fix that owns it instead of a separate coverage
 project.
 
-Status: **closed 2026-12-12.** Each gap now has a test attached to its issue:
+Status: **closed 2026-12-17.** Each gap now has a test attached to its issue:
 observers and report printing (`TestTextObserverShowsRefusalsAndStalls`,
 `TestJSONStreamWritesEventsAndReport`), deliver push
 (`TestRunFeature_PushFailureKeepsDelivery`, `TestRunFeature_NoPushWithoutCommit`),
 retention (`TestRunFeature_BudgetFailureCleansUp`, `TestRunFeature_StaysRed`),
 config never in a prompt (`TestListProjectFilesOmitsConfig`,
 `TestLLMFeatureModel_RedactsSecrets`), keychain
-(`TestKeychainSetCommand`). `runFeatureCmd` itself still has no end-to-end test;
-its observers, report encoder and approval gate are covered directly.
+(`TestKeychainSetCommand`), and the command body itself
+(`TestRunFeatureCmdWith_DeliversAndReports`) drives `runFeatureCmdWith` in text
+and NDJSON modes with injected workdir, config and scripted chat client; it
+asserts the green report, progress lines, NDJSON report record, commit and
+worktree file. The approval gate and error cases remain covered directly.
 
 **Open item — unnumbered in the review**
 
@@ -2581,6 +2584,16 @@ before: the first full `make commit-check` of this session failed on this
 test. Full log kept at `/private/var/folders/.../opencode/commit-check.log`;
 green at `commit-check2.log`. The earlier occurrence is the same defect, not
 an unexplained flake.
+
+2026-12-17 follow-up after adding the command-body test: `make commit-check`
+exited 0, all Go packages ok and extension 102/102. That run hid the local
+Ollama binary from `PATH`, matching the CI test job, where no Ollama server is
+present for `go test`. With this machine's Ollama app running and
+`qwen2.5-coder:7b` resident, the live `tests/integration/TestWarmQueryLatency`
+stalls in the second stream (45 s idle error or the 10 m package timeout). The
+failure is in unchanged `tests/integration` and `internal/llm` code, not in the
+feature change; log:
+`/private/var/folders/8c/bhrcj62s08d21ytjs7ztl73w0000gn/T/opencode/commit-check-noollama-parallel.log`.
 
 **Manual review — fixed so far (2026-12-11/12)**
 

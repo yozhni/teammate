@@ -79,10 +79,32 @@ func registerProviderKey(model *agent.LLMFeatureModel, cfg *config.Config) {
 	}
 }
 
+// featureDependencies are the process boundaries runFeatureCmd needs. The
+// production command uses loadConfig and the real chat client; tests inject
+// a fixed config and a scripted client to exercise the whole command body
+// without a model or a network.
+type featureDependencies struct {
+	getwd         func() (string, error)
+	loadConfig    func() (*config.Config, error)
+	newChatClient func(*config.Config, int) (llm.LLMClient, error)
+}
+
+// defaultFeatureDependencies is the production wiring for runFeatureCmd.
+var defaultFeatureDependencies = featureDependencies{
+	getwd:         os.Getwd,
+	loadConfig:    loadConfig,
+	newChatClient: llm.CreateChatClient,
+}
+
 // runFeatureCmd loads config, builds the single-model adapter and runs the
 // feature pipeline.
 func runFeatureCmd(cmd *cobra.Command, opts featureCLIOptions) error {
-	root, err := os.Getwd()
+	return runFeatureCmdWith(cmd, opts, defaultFeatureDependencies)
+}
+
+// runFeatureCmdWith is runFeatureCmd with injectable process boundaries.
+func runFeatureCmdWith(cmd *cobra.Command, opts featureCLIOptions, deps featureDependencies) error {
+	root, err := deps.getwd()
 	if err != nil {
 		return fmt.Errorf("get working directory: %w", err)
 	}
@@ -90,20 +112,20 @@ func runFeatureCmd(cmd *cobra.Command, opts featureCLIOptions) error {
 	if err != nil {
 		return fmt.Errorf("resolve project root: %w", err)
 	}
-	cfg, err := loadConfig()
+	cfg, err := deps.loadConfig()
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
 
 	if _, source := llm.ResolveKey(cfg.LLM.Provider, cfg.LLM.APIKey); source == llm.KeySourceConfig {
-		fmt.Fprintln(os.Stderr, "warning: llm.api_key is plaintext in config; move it with `teammate auth set-key`")
+		writeProgress(cmd.ErrOrStderr(), "warning: llm.api_key is plaintext in config; move it with `teammate auth set-key`\n")
 	}
 	agentCfg := *cfg
 	agentCfg.LLM.ChatModel = cfg.LLM.EffectiveAgentModel()
 	if modelTimeout, err := cfg.Agent.ModelTimeoutDuration(); err == nil {
 		agentCfg.LLM.ChatTimeout = modelTimeout.String()
 	}
-	client, err := llm.CreateChatClient(&agentCfg, memory.NumCtxForConfig(&agentCfg))
+	client, err := deps.newChatClient(&agentCfg, memory.NumCtxForConfig(&agentCfg))
 	if err != nil {
 		return fmt.Errorf("create chat client: %w", err)
 	}
@@ -121,7 +143,7 @@ func runFeatureCmd(cmd *cobra.Command, opts featureCLIOptions) error {
 
 	var stream *ndjsonWriter
 	if opts.jsonOut {
-		stream = newNDJSONWriter(os.Stdout)
+		stream = newNDJSONWriter(cmd.OutOrStdout())
 	}
 
 	runOpts := agent.FeatureOptions{
@@ -142,7 +164,7 @@ func runFeatureCmd(cmd *cobra.Command, opts featureCLIOptions) error {
 		emitReportEvent(stream, report, runErr)
 		return runErr
 	}
-	printErr := printFeatureReport(report, runErr)
+	printErr := printFeatureReport(cmd.OutOrStdout(), cmd.ErrOrStderr(), report, runErr)
 	return errors.Join(runErr, printErr)
 }
 
@@ -406,21 +428,22 @@ func writeProgress(w progressWriter, format string, args ...any) {
 	}
 }
 
-// printFeatureReport writes the measured report and the failure output.
-func printFeatureReport(report *agent.FeatureReport, runErr error) error {
+// printFeatureReport writes the measured report to out and failure output to
+// errOut.
+func printFeatureReport(out, errOut io.Writer, report *agent.FeatureReport, runErr error) error {
 	if report == nil {
 		return nil
 	}
 	var problems []error
-	if _, err := fmt.Fprint(os.Stdout, report.Summary()); err != nil {
+	if _, err := fmt.Fprint(out, report.Summary()); err != nil {
 		problems = append(problems, err)
 	}
 	if runErr != nil {
-		if _, err := fmt.Fprintf(os.Stderr, "\nError: %v\n", runErr); err != nil {
+		if _, err := fmt.Fprintf(errOut, "\nError: %v\n", runErr); err != nil {
 			problems = append(problems, err)
 		}
 		if report.TestOutput != "" {
-			if _, err := fmt.Fprintf(os.Stderr, "\nTest output:\n%s\n", report.TestOutput); err != nil {
+			if _, err := fmt.Fprintf(errOut, "\nTest output:\n%s\n", report.TestOutput); err != nil {
 				problems = append(problems, err)
 			}
 		}
