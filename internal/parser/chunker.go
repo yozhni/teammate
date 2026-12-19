@@ -123,8 +123,39 @@ func ExtractChunks(tree *gts.Tree, src []byte, lang *gts.Language) []Chunk {
 				EndByte:   child.EndByte(),
 			})
 		}
+		if strings.Contains(nodeType, "class") {
+			chunks = appendClassMethods(chunks, child, src, lang)
+		}
 	}
 
+	return chunks
+}
+
+// appendClassMethods adds class methods (nested declarations) as function
+// chunks. Tree-sitter wraps class methods in a class body, so the root-level
+// walk above never sees them.
+func appendClassMethods(chunks []Chunk, node *gts.Node, src []byte, lang *gts.Language) []Chunk {
+	for i := 0; i < node.ChildCount(); i++ {
+		child := node.Child(i)
+		if child == nil {
+			continue
+		}
+		childType := child.Type(lang)
+		if classifyNodeType(childType) == ChunkFunction && strings.Contains(childType, "method") {
+			chunks = append(chunks, Chunk{
+				Type:      ChunkFunction,
+				Name:      extractName(child, src, lang),
+				StartRow:  int(child.StartPoint().Row),
+				EndRow:    int(child.EndPoint().Row),
+				StartByte: child.StartByte(),
+				EndByte:   child.EndByte(),
+			})
+			continue
+		}
+		if strings.Contains(childType, "body") {
+			chunks = appendClassMethods(chunks, child, src, lang)
+		}
+	}
 	return chunks
 }
 

@@ -48,7 +48,7 @@ func TestToolArgs_RejectsUnknownArgument(t *testing.T) {
 			tool:       &GraphQueryTool{searcher: searcher},
 			args:       `{"action": "callers", "name": "Execute", "depth": 2}`,
 			wantArg:    `unknown argument "depth"`,
-			wantAccept: "accepted: action, name",
+			wantAccept: "accepted: action, name, file",
 		},
 	}
 

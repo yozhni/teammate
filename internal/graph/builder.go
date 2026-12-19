@@ -67,8 +67,9 @@ func (b *Builder) BuildFromReferences(refs []parser.Reference, filePath string, 
 func (b *Builder) resolveSourceNode(ref parser.Reference, filePath string, chunks []parser.Chunk) (int64, error) {
 	chunk, found := b.findEnclosingChunk(ref, chunks)
 	if !found {
-		// Package-level reference with no enclosing function — skip edge creation.
-		return 0, nil
+		// A call outside any declaration (for example a top-level JS callback)
+		// still has a source: the file/module containing it.
+		return b.ensureModuleNode(filePath)
 	}
 
 	existingNodes, err := b.store.FindNodesByName(chunk.Name)
@@ -96,6 +97,33 @@ func (b *Builder) resolveSourceNode(ref parser.Reference, filePath string, chunk
 		return 0, fmt.Errorf("upsert source node: %w", err)
 	}
 	return sourceID, nil
+}
+
+// ensureModuleNode returns the module node that represents filePath as the
+// source of call sites without an enclosing declaration.
+func (b *Builder) ensureModuleNode(filePath string) (int64, error) {
+	name := filepath.Base(filePath)
+	existing, err := b.store.FindNodesByName(name)
+	if err != nil {
+		return 0, fmt.Errorf("find module node: %w", err)
+	}
+	for _, n := range existing {
+		if n.Kind == NodeModule && n.FilePath == filePath {
+			return n.ID, nil
+		}
+	}
+	id, err := b.store.UpsertNode(&Node{
+		Name:      name,
+		Kind:      NodeModule,
+		FilePath:  filePath,
+		StartLine: 1,
+		EndLine:   1,
+		Package:   extractPackageFromPath(filePath),
+	})
+	if err != nil {
+		return 0, fmt.Errorf("upsert module node: %w", err)
+	}
+	return id, nil
 }
 
 // findEnclosingChunk returns the chunk that contains the reference's line, or nil if none.

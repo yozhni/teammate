@@ -161,10 +161,11 @@ func TestFormatDefinitionResult(t *testing.T) {
 			absent:   []string{"NO EXACT DEFINITION"},
 		},
 		{
-			name:     "near name is labelled a candidate",
+			name:     "near name is not offered as a definition",
 			symbol:   "MinimumNArgz",
 			results:  []Result{{FilePath: "args.go", ChunkType: "function", ChunkName: "MinimumNArgs", LineStart: 86}},
-			contains: []string{`NO EXACT DEFINITION for "MinimumNArgz"`, "search candidates", "MinimumNArgs", `No row above declares "MinimumNArgz".`},
+			contains: []string{`NO EXACT DEFINITION for "MinimumNArgz"`, "No exact declaration is in the index."},
+			absent:   []string{"MinimumNArgs", "args.go", "search candidates", "No row above declares"},
 		},
 		{
 			name:     "true miss",

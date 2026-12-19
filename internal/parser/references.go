@@ -35,7 +35,7 @@ func extractCallName(node *gts.Node, src []byte, lang *gts.Language) string {
 			continue
 		}
 		childType := child.Type(lang)
-		if strings.Contains(childType, "call") || strings.Contains(childType, "selector") {
+		if strings.Contains(childType, "call") || strings.Contains(childType, "selector") || strings.Contains(childType, "member_expression") {
 			return child.Text(src)
 		}
 		if strings.Contains(childType, "identifier") {

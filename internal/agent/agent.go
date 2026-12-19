@@ -230,8 +230,8 @@ file or a line.
 
 If find_definition begins with NO EXACT DEFINITION, the symbol is not defined in
 the index. Begin your answer with "<name> is not defined in the index." Do not
-name a file as its definition; the rows below the header are candidates for a
-different symbol.
+name a file as its definition; search results for a similar name are not the
+requested symbol.
 
 When you need to use a tool, respond with:
 <tool name="tool_name" args>{"arg1": "value1"}</tool>

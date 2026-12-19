@@ -28,10 +28,13 @@ const (
 	NodeVariable NodeKind = "variable"
 	// NodeBuiltin represents a Go built-in call (len, append, make, etc.).
 	NodeBuiltin NodeKind = "builtin"
-	// NodeReference represents a call site whose target declaration is not in
-	// the same file. It is a reference, not a definition, and must never be
-	// reported as one.
+	// NodeReference represents a call site whose target declaration is not the
+	// current file's declaration. It is a reference, not a definition, and
+	// must never be reported as one.
 	NodeReference NodeKind = "reference"
+	// NodeModule represents a file as the source of top-level call sites that
+	// have no enclosing declaration, such as JavaScript step callbacks.
+	NodeModule NodeKind = "module"
 )
 
 // EdgeKind represents the type of a relationship between graph nodes.

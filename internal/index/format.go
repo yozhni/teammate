@@ -145,9 +145,7 @@ func FormatDefinitionResult(name string, exact []*graph.Node, results []Result) 
 		sb.WriteString("No matching symbols in the index.")
 		return sb.String()
 	}
-	sb.WriteString("The symbol is not declared in the index. The results below are search candidates, not declarations of this name.\n")
-	sb.WriteString(FormatSearchResults(results))
-	fmt.Fprintf(&sb, "No row above declares %q.\n", name)
+	sb.WriteString("No exact declaration is in the index.")
 	return sb.String()
 }
 

@@ -267,7 +267,7 @@ func (t *GraphQueryTool) Name() string { return "graph_query" }
 
 // Description returns the tool description.
 func (t *GraphQueryTool) Description() string {
-	return "Query the code dependency graph. Args: {\"action\": \"callers|callees|implementors|dependencies\", \"name\": \"...\"}"
+	return "Query the code dependency graph. Args: {\"action\": \"callers|callees|implementors|dependencies\", \"name\": \"...\", \"file\": \"...\"}. The optional file qualifier restricts callees or implementors to one file when a name is declared in more than one."
 }
 
 // Execute runs the graph query and returns formatted results.
@@ -275,8 +275,9 @@ func (t *GraphQueryTool) Execute(ctx context.Context, args json.RawMessage) (str
 	var params struct {
 		Action string `json:"action"`
 		Name   string `json:"name"`
+		File   string `json:"file"`
 	}
-	if err := decodeArgs(args, &params, []string{"action", "name"}, []string{"action"}); err != nil {
+	if err := decodeArgs(args, &params, []string{"action", "name", "file"}, []string{"action"}); err != nil {
 		return "", err
 	}
 
@@ -285,70 +286,161 @@ func (t *GraphQueryTool) Execute(ctx context.Context, args json.RawMessage) (str
 		return "", fmt.Errorf("the code graph is not available for this index")
 	}
 
-	// Callers use the shared reference query: it resolves exact and qualified
-	// targets, aggregates their edges and deduplicates call sites. Going
-	// through SearchNodes and nodes[0] would answer with one substring match.
-	if params.Action == "callers" {
-		results, err := gq.FindReferenceCallers(params.Name)
-		if err != nil {
-			return "", fmt.Errorf("find callers: %w", err)
-		}
-		return index.FormatReferences(params.Name, results), nil
-	}
-
-	nodes, err := gq.SearchNodes(params.Name)
-	if err != nil {
-		return "", fmt.Errorf("search nodes: %w", err)
-	}
-	if len(nodes) == 0 {
-		return fmt.Sprintf("No nodes found matching %q.", params.Name), nil
-	}
-
-	node := nodes[0]
 	switch params.Action {
+	case "callers":
+		return executeCallers(gq, params.Name, params.File)
 	case "callees":
-		results, err := gq.FindCallees(node.ID)
-		if err != nil {
-			return "", fmt.Errorf("find callees: %w", err)
-		}
-		return formatCalleeResults(results), nil
+		return executeCallees(gq, params.Name, params.File)
 	case "implementors":
-		results, err := gq.FindImplementors(node.ID)
-		if err != nil {
-			return "", fmt.Errorf("find implementors: %w", err)
-		}
-		return formatImplementorResults(results), nil
+		return executeImplementors(gq, params.Name, params.File)
 	case "dependencies":
-		results, err := gq.FindPackageDependencies(node.Name)
-		if err != nil {
-			return "", fmt.Errorf("find dependencies: %w", err)
-		}
-		return formatDependencyResults(results), nil
+		return executeDependencies(gq, params.Name, params.File)
 	default:
 		return "", fmt.Errorf("unknown action: %s (use callers, callees, implementors, or dependencies)", params.Action)
 	}
 }
 
-func formatCalleeResults(results []*graph.CalleeResult) string {
-	if len(results) == 0 {
-		return "No callees found."
+func executeCallers(gq *graph.Query, name, file string) (string, error) {
+	if file != "" {
+		return "", fmt.Errorf("argument \"file\" is not supported for action %q", "callers")
 	}
-	var sb strings.Builder
-	for _, r := range results {
-		fmt.Fprintf(&sb, "- %s at %s\n", r.Callee.Name, r.CallSite)
+	// Callers use the shared reference query: it resolves exact and qualified
+	// targets, aggregates their edges and deduplicates call sites.
+	results, err := gq.FindReferenceCallers(name)
+	if err != nil {
+		return "", fmt.Errorf("find callers: %w", err)
 	}
-	return sb.String()
+	return index.FormatReferences(name, results), nil
 }
 
-func formatImplementorResults(results []*graph.ImplementorResult) string {
-	if len(results) == 0 {
-		return "No implementors found."
+func executeCallees(gq *graph.Query, name, file string) (string, error) {
+	nodes, err := resolveGraphNodes(gq, name, file)
+	if err != nil {
+		return "", fmt.Errorf("search nodes: %w", err)
 	}
+	if len(nodes) == 0 {
+		return noNodesMessage(name, file), nil
+	}
+	return formatCalleeNodes(gq, nodes)
+}
+
+func executeImplementors(gq *graph.Query, name, file string) (string, error) {
+	nodes, err := resolveGraphNodes(gq, name, file)
+	if err != nil {
+		return "", fmt.Errorf("search nodes: %w", err)
+	}
+	if len(nodes) == 0 {
+		return noNodesMessage(name, file), nil
+	}
+	return formatImplementorNodes(gq, nodes)
+}
+
+func executeDependencies(gq *graph.Query, name, file string) (string, error) {
+	if file != "" {
+		return "", fmt.Errorf("argument \"file\" is not supported for action %q", "dependencies")
+	}
+	nodes, err := resolveGraphNodes(gq, name, "")
+	if err != nil {
+		return "", fmt.Errorf("search nodes: %w", err)
+	}
+	if len(nodes) == 0 {
+		return noNodesMessage(name, ""), nil
+	}
+	results, err := gq.FindPackageDependencies(nodes[0].Name)
+	if err != nil {
+		return "", fmt.Errorf("find dependencies: %w", err)
+	}
+	return formatDependencyResults(results), nil
+}
+
+// resolveGraphNodes returns nodes matching name, preferring exact-name matches
+// over substring hits, and optionally restricts them to one file. Returning
+// every match prevents a duplicate name from silently answering as its first
+// substring hit.
+func resolveGraphNodes(gq *graph.Query, name, file string) ([]*graph.Node, error) {
+	nodes, err := gq.SearchNodes(name)
+	if err != nil {
+		return nil, err
+	}
+	if exact := index.FilterExactNodes(nodes, name); len(exact) > 0 {
+		nodes = exact
+	}
+	if file == "" {
+		return nodes, nil
+	}
+	var matched []*graph.Node
+	for _, node := range nodes {
+		if nodeMatchesFile(node, file) {
+			matched = append(matched, node)
+		}
+	}
+	return matched, nil
+}
+
+func nodeMatchesFile(node *graph.Node, file string) bool {
+	want := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(file)), "./")
+	got := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(node.FilePath)), "./")
+	if got == want {
+		return true
+	}
+	return strings.HasSuffix(got, "/"+want) || strings.HasSuffix(want, "/"+got)
+}
+
+func noNodesMessage(name, file string) string {
+	if file != "" {
+		return fmt.Sprintf("No nodes found matching %q in file %q.", name, file)
+	}
+	return fmt.Sprintf("No nodes found matching %q.", name)
+}
+
+func formatCalleeNodes(gq *graph.Query, nodes []*graph.Node) (string, error) {
 	var sb strings.Builder
-	for _, r := range results {
-		fmt.Fprintf(&sb, "- %s implements target %d\n", r.Implementor.Name, r.Edge.TargetID)
+	for _, node := range nodes {
+		results, err := gq.FindCallees(node.ID)
+		if err != nil {
+			return "", fmt.Errorf("find callees: %w", err)
+		}
+		if len(nodes) > 1 {
+			fmt.Fprintf(&sb, "%s in %s:%d:\n", node.Name, node.FilePath, node.StartLine)
+		}
+		if len(results) == 0 {
+			if len(nodes) > 1 {
+				sb.WriteString("- (none)\n")
+			} else {
+				sb.WriteString("No callees found.\n")
+			}
+			continue
+		}
+		for _, r := range results {
+			fmt.Fprintf(&sb, "- %s at %s\n", r.Callee.Name, r.CallSite)
+		}
 	}
-	return sb.String()
+	return sb.String(), nil
+}
+
+func formatImplementorNodes(gq *graph.Query, nodes []*graph.Node) (string, error) {
+	var sb strings.Builder
+	for _, node := range nodes {
+		results, err := gq.FindImplementors(node.ID)
+		if err != nil {
+			return "", fmt.Errorf("find implementors: %w", err)
+		}
+		if len(nodes) > 1 {
+			fmt.Fprintf(&sb, "%s in %s:%d:\n", node.Name, node.FilePath, node.StartLine)
+		}
+		if len(results) == 0 {
+			if len(nodes) > 1 {
+				sb.WriteString("- (none)\n")
+			} else {
+				sb.WriteString("No implementors found.\n")
+			}
+			continue
+		}
+		for _, r := range results {
+			fmt.Fprintf(&sb, "- %s implements target %d\n", r.Implementor.Name, r.Edge.TargetID)
+		}
+	}
+	return sb.String(), nil
 }
 
 func formatDependencyResults(results []*graph.DependencyResult) string {

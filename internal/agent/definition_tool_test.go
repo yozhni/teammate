@@ -46,6 +46,10 @@ func TestDefinitionTool_Execute(t *testing.T) {
 		FilePath: "command.go", ChunkType: "code_function", ChunkName: "Execute",
 		LineStart: 900, LineEnd: 950, Score: 0.5,
 	}
+	searchDeclaration := index.Result{
+		FilePath: "command.go", ChunkType: "function", ChunkName: "Command",
+		LineStart: 900, LineEnd: 950, Score: 0.5,
+	}
 
 	tests := []struct {
 		name         string
@@ -122,9 +126,16 @@ func TestDefinitionTool_Execute(t *testing.T) {
 		{
 			name:         "search fallback when the graph has no node",
 			args:         `{"name": "Command"}`,
+			results:      []index.Result{searchDeclaration},
+			wantContains: []string{"Search definitions:", "command.go:900-950"},
+			wantAbsent:   []string{"Graph definitions:", "NO EXACT DEFINITION"},
+		},
+		{
+			name:         "near-name search hit on a miss is not offered as the definition",
+			args:         `{"name": "NoSuchSymbol"}`,
 			results:      []index.Result{searchHit},
-			wantContains: []string{"command.go:900-950"},
-			wantAbsent:   []string{"Graph definitions:"},
+			wantContains: []string{"NO EXACT DEFINITION for \"NoSuchSymbol\"", "No exact declaration is in the index."},
+			wantAbsent:   []string{"command.go:900-950", "Execute"},
 		},
 		{
 			name:         "no match reports no exact definition",
