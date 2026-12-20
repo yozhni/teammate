@@ -28,7 +28,8 @@ jobs:
 
       - uses: actions/setup-go@v6
         with:
-          go-version: '1.26'
+          go-version: 'stable'
+          check-latest: true
 
       - name: Enable SDK adapter
         if: matrix.build-tag == 'ollama_sdk'
@@ -47,7 +48,8 @@ jobs:
 
       - uses: actions/setup-go@v6
         with:
-          go-version: '1.26'
+          go-version: 'stable'
+          check-latest: true
           cache: true
 
       - name: Docker sandbox
@@ -112,7 +114,8 @@ jobs:
 
       - uses: actions/setup-go@v6
         with:
-          go-version: '1.26'
+          go-version: 'stable'
+          check-latest: true
           cache: true
 
       - name: Cache Ollama models

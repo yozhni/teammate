@@ -698,6 +698,73 @@ func TestQuery_FindReferenceTargets_Cap(t *testing.T) {
 	}
 }
 
+// TestQuery_FindReferenceTargets_QualifiedInput verifies that qualified call
+// syntax from a question resolves to the same defined symbol and reference
+// nodes as its bare identifier. Exact failing input from CI E2E run 50488207261,
+// question login-step-definition: "Which step definition file calls
+// `loginPage.clickLogin()`? Answer with the file path."
+func TestQuery_FindReferenceTargets_QualifiedInput(t *testing.T) {
+	store := createTestStore(t)
+	query := CreateQuery(store)
+
+	if _, err := store.UpsertNode(&Node{
+		Name: "clickLogin", Kind: NodeFunction, FilePath: "cypress/pages/LoginPage.js", StartLine: 16,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	callerID, err := store.UpsertNode(&Node{
+		Name: "stepDefinition", Kind: NodeFunction, FilePath: "cypress/e2e/step_definitions/login.js", StartLine: 26,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	refID, err := store.UpsertNode(&Node{
+		Name: "loginPage.clickLogin", Kind: NodeReference, FilePath: "cypress/e2e/step_definitions/login.js", StartLine: 27,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.UpsertEdge(&Edge{
+		SourceID: callerID, TargetID: refID, Kind: EdgeCalls,
+		FilePath: "cypress/e2e/step_definitions/login.js", LineNumber: 27,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name  string
+		input string
+	}{
+		{name: "bare", input: "clickLogin"},
+		{name: "property access", input: "loginPage.clickLogin"},
+		{name: "parenthesized call", input: "loginPage.clickLogin()"},
+		{name: "call with arguments", input: "loginPage.clickLogin({x: 1})"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			targets, err := query.FindReferenceTargets(tt.input)
+			if err != nil {
+				t.Fatalf("FindReferenceTargets(%q) failed: %v", tt.input, err)
+			}
+			if len(targets) != 2 {
+				t.Fatalf("FindReferenceTargets(%q) returned %d targets, want 2", tt.input, len(targets))
+			}
+
+			callers, err := query.FindReferenceCallers(tt.input)
+			if err != nil {
+				t.Fatalf("FindReferenceCallers(%q) failed: %v", tt.input, err)
+			}
+			if len(callers) != 1 {
+				t.Fatalf("FindReferenceCallers(%q) returned %d callers, want 1", tt.input, len(callers))
+			}
+			if callers[0].Caller.FilePath != "cypress/e2e/step_definitions/login.js" {
+				t.Fatalf("FindReferenceCallers(%q) caller = %q, want cypress/e2e/step_definitions/login.js", tt.input, callers[0].Caller.FilePath)
+			}
+		})
+	}
+}
+
 func TestLastIdentifierSegment(t *testing.T) {
 	tests := []struct {
 		name string

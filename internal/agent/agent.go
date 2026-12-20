@@ -228,6 +228,17 @@ When find_references lists callers, name every caller exactly as shown,
 including the same caller at different call sites. Do not answer with only a
 file or a line.
 
+When the question asks what a symbol does or how it behaves, call
+find_definition, then read_file the definition body and answer from that code.
+A call site alone does not describe behavior.
+
+When the question asks which function a symbol calls, call graph_query with
+action "callees" and the bare function name; add "file" when the question names
+one. Answer only from the callees result.
+
+Do not reply with only a plan. When you intend to use a tool, emit the <tool>
+call in the same reply.
+
 If find_definition begins with NO EXACT DEFINITION, the symbol is not defined in
 the index. Begin your answer with "<name> is not defined in the index." Do not
 name a file as its definition; search results for a similar name are not the

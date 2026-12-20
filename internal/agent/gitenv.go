@@ -36,9 +36,16 @@ func sanitizedGitEnv() []string {
 	return kept
 }
 
-// newGitCommand builds a git command whose repository comes only from -C.
-func newGitCommand(args ...string) *exec.Cmd {
+// NewGitCommand builds a git command whose repository comes only from -C.
+// Callers outside this package use it so hook-exported Git variables cannot
+// redirect a nested repository to the parent worktree.
+func NewGitCommand(args ...string) *exec.Cmd {
 	cmd := exec.Command("git", args...)
 	cmd.Env = sanitizedGitEnv()
 	return cmd
+}
+
+// newGitCommand builds a git command whose repository comes only from -C.
+func newGitCommand(args ...string) *exec.Cmd {
+	return NewGitCommand(args...)
 }

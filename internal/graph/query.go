@@ -128,6 +128,13 @@ func (q *Query) qualifiedReferenceEdges(name string) ([]*Edge, error) {
 // exact-name nodes plus reference nodes whose final identifier is name.
 // Matching is case-sensitive so Execute and execute stay distinct.
 func (q *Query) FindReferenceTargets(name string) ([]*Node, error) {
+	// A question often quotes a call site verbatim (obj.method()).
+	// Drop any bracketed tail before taking the final identifier so arguments,
+	// generic parameters and index expressions cannot become the looked-up name.
+	if tail := strings.IndexAny(name, "([{"); tail >= 0 {
+		name = name[:tail]
+	}
+	name = lastIdentifierSegment(name)
 	if name == "" {
 		return nil, nil
 	}

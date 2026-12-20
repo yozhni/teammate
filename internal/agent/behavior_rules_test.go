@@ -1,0 +1,26 @@
+package agent
+
+import (
+	"strings"
+	"testing"
+)
+
+// TestSystemPrompt_BehaviorCalleeAndPlanRules covers the prompt rules added
+// for the CI E2E run 50488207261 failures: click-login-behavior (read the
+// definition body and give an answer rather than a plan) and
+// search-products-call (use graph_query callees with the bare name).
+func TestSystemPrompt_BehaviorCalleeAndPlanRules(t *testing.T) {
+	a := &Agent{tools: CreateDefaultTools(nil, 1<<20)}
+	prompt := a.buildSystemPrompt()
+
+	rules := []string{
+		"When the question asks what a symbol does or how it behaves, call\nfind_definition, then read_file the definition body and answer from that code.\nA call site alone does not describe behavior.",
+		"When the question asks which function a symbol calls, call graph_query with\naction \"callees\" and the bare function name; add \"file\" when the question names\none. Answer only from the callees result.",
+		"Do not reply with only a plan. When you intend to use a tool, emit the <tool>\ncall in the same reply.",
+	}
+	for _, rule := range rules {
+		if strings.Count(prompt, rule) != 1 {
+			t.Fatalf("system prompt contains rule %d times, want 1:\n%s", strings.Count(prompt, rule), rule)
+		}
+	}
+}
