@@ -1,6 +1,6 @@
 # C22 change result
 
-Status: **PARTIAL — issues 1–8 committed (`4f5c6f3`, `ace6074`, `3289f84`, `b5a058e`); Test runs green (`50723099657`, `50726879041`, `50729920520`). Issue 9 (opening plan-only reply in E2E `50729920933` cypress `click-login-behavior`) is fixed in the working tree with local old/new probes; final CI E2E run pending.** Live 30-run batches were not run on the local macOS workstation (the workflow runs them in CI).
+Status: **PARTIAL — issues 1–9 committed (`4f5c6f3`, `ace6074`, `3289f84`, `b5a058e`, `e881245`); Test runs green (`50723099657`, `50726879041`, `50729920520`, `50739101239`). Issue 10 (file-scoped caller filtering in E2E `50739102156` aifinder `sync-calls-connection`) is fixed in the working tree with local old/new probes; final CI E2E run pending.** Live 30-run batches were not run on the local macOS workstation (the workflow runs them in CI).
 
 ## 0. Setup
 
@@ -31,13 +31,15 @@ Status: **PARTIAL — issues 1–8 committed (`4f5c6f3`, `ace6074`, `3289f84`, `
 | 7 | E2E `50574725753` aifinder extension step | Earlier rerun failed downloading VS Code (`ETIMEDOUT` to `update.code.visualstudio.com`); rerun `50574725753` then passed both jobs. E2E on `ace6074` (`50723602679`): all steps, six question reports and extension report PASS, but the job failed with a runner `No space left on device` exception. `actions/cache` post step tried to save the 1.8 GB Ollama model cache after restoring it via `restore-keys`. | Changed E2E cache step to `actions/cache/restore@v5` (restore only); runs `50726880497` and `50729920933` had no disk error. |
 | 8 | E2E `50726880497` `search-products-call` | Run `50726880497` on `3289f84`: aifinder failed on `search-products-call` (2 attempts). Attempt 1 said `search_products` calls itself; attempt 2 used `find_references` (callers: `hybrid_search`, `execute_tool`, ...) and answered a caller `hybrid_search`. Local graph on the exact AIFinder `core/search.py`/`core/database.py` returns callee `pg_search at core/search.py:34`; the tool data was correct, the 3B model conflated callers and callees. | Strengthened generic wording: `find_references` description says callers only (incoming) and points to `graph_query` callees (outgoing); `graph_query` description explains both directions; system prompt explicitly forbids answering a "what does X call" question from `find_references`; `formatCalleeNodes` labels output `Callees of <name>`; CI E2E `50729920933` aifinder passed all six questions including `search-products-call`. |
 | 9 | E2E `50729920933` cypress `click-login-behavior` | Run `50729920933` on `b5a058e`: aifinder was **success** (all six questions and extension steps PASS); cypress passed 5/6 questions and failed `click-login-behavior`. Both attempts (7.3s, 6.8s) returned only a plan with no tool call: attempt 1 `To determine what \`clickLogin\` does, I will first find its definition to read its code and understand its functionality.`; attempt 2 `... and then read the definition body ...`. Local reproduction against Ollama `qwen2.5:3b` and the cypress clone: old binary `teammate-current` (sha `963ad566...`, `b5a058e`) returned plan-only prose 5/10 runs (fresh index run earlier 8/10); the run loop accepted call-less replies as final answers. | Added a generic structured-reply retry for opening replies (before any tool call) with neither a tool call nor `<answer>`: one reminder showing both `<tool>` and `<answer>` forms, then prose fallback. Local new binary `teammate-final` (sha `becf8024...`): 0/10 plan-only, 9/10 answered (1 failure was pre-existing malformed-path read retries hitting `maxFailedReads`, not plan-only). Final CI E2E run pending commit. |
+| 10 | E2E `50739102156` aifinder `sync-calls-connection` | Run `50739102156` on `e881245`: cypress passed and aifinder passed 5/6 questions; `sync-calls-connection` failed both attempts with `get_connection` and `register_vector` instead of `sync_products` (expected function in `core/sync.py` calling `get_connection`). Local old-binary probe (`teammate-final`, 5 runs) gave wrong/ambiguous answers and only 2/5 even contained `sync_products`; traces showed the model passing `{"name": "get_connection", "file": "core/sync.py"}` to `find_references` and receiving `unknown argument "file"`, then listing all cross-file callers and misreading them. | Added optional `file` qualifier to `find_references` and `graph_query` `callers` (shared `filterCallersByFile`), updated tool descriptions and added a generic prompt rule for file-scoped caller questions. Local new binary `teammate-r3` (sha `cdf0119b...`): 10/10 answered `sync_products` and the trace shows the file-filtered `find_references` call succeeded. Final CI E2E run pending. |
 
 Not fixed: the guard only covers opening replies before the first tool call;
 a post-tool call-less plan could still be returned (not observed in the saved
 traces after the guard was scoped). If the model repeats a plan after one
 opening reminder, prose fallback still accepts the repeated reply. E2E on
-`b5a058e` still had a cypress plan-only failure (#9); the fix awaits its CI
-E2E run.
+`e881245` (`50739102156`) confirmed the #9 fix on cypress; that run's aifinder
+failure was the file-scoped caller-filtering gap (#10), whose fix awaits its
+CI E2E run.
 
 ## 2. What changed (file by file)
 
@@ -50,10 +52,12 @@ E2E run.
 | `.github/workflows/test.yml` | Replaced `go-version: '1.26'` with `'stable'` + `check-latest: true` in 3 jobs. |
 | `.github/workflows/feature-smoke.yml` | Same in feature-smoke job. |
 | `.github/workflows/e2e.yml` | Ollama model cache restored with `actions/cache/restore@v5` only; no post-step save of the 1.8 GB cache on the runner. Restore-only run `50726880497` had no disk error (the failure moved to the model question below). |
-| `internal/agent/tools.go` | Clarified caller/callee direction in `ReferenceTool` and `GraphQueryTool` descriptions; `formatCalleeNodes` now labels output `Callees of <name>`. |
-| `internal/agent/agent.go` | Added generic prompt rule: `find_references` lists callers, never callees; use `graph_query` callees for outgoing calls. Added `maxUnstructuredRetries`/`unstructuredReplyReminder` and `retryUnstructuredReply`: an opening call-less, answer-less reply gets one structured-reply reminder before prose fallback; extracted `retryMalformedCall` to keep `Run` within lint bounds. |
+| `internal/agent/tools.go` | Clarified caller/callee direction in `ReferenceTool` and `GraphQueryTool` descriptions; `formatCalleeNodes` now labels output `Callees of <name>`. Added optional `file` filtering to `find_references` and `graph_query` callers via `filterCallersByFile`/`nodeMatchesFile`. |
+| `internal/agent/agent.go` | Added generic prompt rule: `find_references` lists callers, never callees; use `graph_query` callees for outgoing calls. Added `maxUnstructuredRetries`/`unstructuredReplyReminder` and `retryUnstructuredReply`: an opening call-less, answer-less reply gets one structured-reply reminder before prose fallback; extracted `retryMalformedCall` to keep `Run` within lint bounds. Added prompt rule: file-scoped caller questions pass `file` to `find_references` and answer only from the filtered result. |
 | `internal/agent/trace_test.go` | Updated the prose-acceptance fixture to replay call-less prose twice, preserving the prose fallback trace assertion while exercising the new retry. |
 | `internal/agent/unstructured_reply_test.go` | Added regression tests for the exact two E2E `50729920933` plan replies, the prose fallback bound, and post-tool prose acceptance without a reminder. |
+| `internal/agent/tools_dupname_test.go` | Added `TestGraphQueryTool_CallersFileQualifier` and `TestReferenceTool_FileQualifier` for unqualified vs file-scoped caller filtering. |
+| `internal/agent/behavior_rules_test.go` | Added the file-scoped callers prompt rule to the prompt regression assertions. |
 | `internal/agent/behavior_rules_test.go` | Added the new caller/callee direction rule to the prompt regression assertions. |
 | `internal/watcher/watcher.go` | Replaced per-event `time.AfterFunc` callbacks with a single `watchLoop` goroutine owning a `debounceTimer`, pending deadlines and a `debounceSettle` window. `Watch` delegates to `newWatchLoop(...).run(ctx)`; handlers run synchronously and in sorted path order. |
 
@@ -72,6 +76,9 @@ model-dependent and are checked by the CI E2E regression run.
 | `TestAgent_UnstructuredReplyIsRetriedWithReminder` | Replays both exact plan replies from E2E `50729920933`; asserts the next request carries the plan as assistant and the structured-reply reminder, the tool call executes and the final answer returns (3 LLM calls). Fails on base `b5a058e` (`answer = <plan>`, `LLM calls = 1`). |
 | `TestAgent_UnstructuredReplyFallsBackToProse` | Asserts one reminder is the bound and repeated call-less prose is still returned after 2 calls. Fails on base (`LLM calls = 1`, want 2). |
 | `TestAgent_ProseAfterToolAcceptedWithoutReminder` | Asserts call-less prose after a tool result is accepted directly without a reminder (2 LLM calls). |
+| `TestGraphQueryTool_CallersFileQualifier` | Table-driven: unqualified callers list both files; `file` filters `callers` to that file; `./` leading path matches. Fails on base `e881245` for the two file rows. |
+| `TestReferenceTool_FileQualifier` | `find_references` accepts `file` and returns only `sync_products` in `core/sync.py`, not `execute_query` in `core/database.py`. Fails on base `e881245`: `unknown argument "file"`. |
+| `TestSystemPrompt_BehaviorCalleeAndPlanRules` (updated) | Includes the file-scoped callers rule; fails on base `e881245` with 0 occurrences. |
 
 ## 4. Old and new tests / checks
 
@@ -100,7 +107,10 @@ New worktree:
 | forced pause | `SIGSTOP` 0.4s during debounce burst | old `1/20` fail (`got 2`), new `0/20` fail |
 | new issue 9 tests on base | `git archive b5a058e` + new test file, `go test ./internal/agent -run TestAgent_UnstructuredReply` | fails: both exact plan attempts returned as answer, `LLM calls = 1, want 3` |
 | new issue 9 tests on candidate | same command in worktree | pass |
+| new issue 10 tests on base | `git archive e881245` + new tests, `go test ./internal/agent -run 'TestGraphQueryTool_CallersFileQualifier|TestReferenceTool_FileQualifier|TestSystemPrompt_BehaviorCalleeAndPlanRules'` | fails: prompt rule 0 times; `argument "file" is not supported for action "callers"`; `find_references` `unknown argument "file"` |
+| new issue 10 tests on candidate | same command in worktree | pass |
 | final issue 9 full gate | `go test -count=1 ./internal/... ./tests/unit/`; `go test -race -count=1 ./internal/agent`; `golangci-lint run` | 15/15 packages ok; race ok; 0 issues |
+| final issue 10 full gate | `gofmt -l .`; `go build ./...`; `go vet ./...`; `golangci-lint run`; `go test -count=1 ./internal/... ./tests/unit/`; `go test -race -count=1 ./internal/agent` | clean; 15/15 packages ok; race ok (315s); 0 issues |
 
 ### 3a. Static review — no hardcoding
 
@@ -110,7 +120,7 @@ New worktree:
 | Path | No absolute/home/temp paths in changed product code or tests. |
 | Platform | No `runtime.GOOS`/separator branches added. |
 | Environment | No Go version literal in workflows; uses `stable` + `check-latest`. No model/port/timeouts added. |
-| Data | Product code has no project symbols; query comment uses `obj.method()`. Tests use exact failing traces (`clickLogin`, `loginPage.clickLogin`, runs `50488207261`, `50729920933`) with run ids in comments and synthetic rows. |
+| Data | Product code has no project symbols; query comment uses `obj.method()`. Tests use exact failing traces (`clickLogin`, `loginPage.clickLogin`, `get_connection`, runs `50488207261`, `50729920933`, `50739102156`) with run ids in comments and synthetic rows. |
 
 ### 3b. Static review — SOLID
 
@@ -147,6 +157,14 @@ loop; prompt text lives inline in `buildSystemPrompt`.
   ./internal/... ./tests/unit/`) all packages ok; `internal/watcher`
   `-count=20` and `-race -count=5` ok; forced-pause old `1/20` failure vs new
   `0/20`.
+- **Local issue 10 probe (aifinder `sync-calls-connection`):** old binary
+  `teammate-final` (sha `becf8024...`, `e881245`): 5 runs; 3/5 did not even
+  contain `sync_products`, and all 5 gave wrong/ambiguous answers. New binary
+  `teammate-r3` (sha `cdf0119b...`): 10/10 answered `sync_products`; traces
+  show `find_references {"name":"get_connection","file":"core/sync.py"}`
+  succeeded. Artifacts:
+  `/private/var/folders/8c/bhrcj62s08d21ytjs7ztl73w0000gn/T/opencode/c23-r3-probe`
+  (`old/` and top-level runs).
 - **Local issue 9 probe (cypress `click-login-behavior`):** old binary
   `teammate-current` (sha `963ad566...`, `b5a058e`) on freshly indexed clone:
   5/10 runs returned plan-only prose; new binary `teammate-final` (sha
@@ -179,22 +197,27 @@ loop; prompt text lives inline in `buildSystemPrompt`.
   (fixed in `b5a058e`).
 - E2E on `b5a058e` `50729920933`: aifinder passed all six questions and all
   extension steps; cypress passed 5/6 and failed `click-login-behavior` on
-  plan-only replies (fix #9 in working tree). Final E2E rerun pending; no
-  Fisher/30-run comparison exists, so final sign-off is still pending.
+  plan-only replies (fix #9 in `e881245`).
+- E2E on `e881245` `50739102156`: cypress **success**; aifinder 5/6, failing
+  `sync-calls-connection` on cross-file caller selection (fix #10 in working
+  tree). Final E2E rerun pending; no Fisher/30-run comparison exists, so final
+  sign-off is still pending.
 
 ## 7. Decision and artifacts
 
-- Decision: **partial delivery**; issues 1–8 committed in `4f5c6f3`/
-  `ace6074`/`3289f84`/`b5a058e`, Test green (`50729920520`); issue 9
-  structured-reply guard ready to commit through the normal pre-commit hook.
-  Final E2E run pending.
+- Decision: **partial delivery**; issues 1–9 committed in `4f5c6f3`/
+  `ace6074`/`3289f84`/`b5a058e`/`e881245`, Test green (`50739101239`); issue
+  10 file-scoped caller filtering ready to commit through the normal
+  pre-commit hook. Final E2E run pending.
 - Artifacts: worktree `/private/var/folders/8c/bhrcj62s08d21ytjs7ztl73w0000gn/T/opencode/teammate-c22`,
   binary `/private/var/folders/8c/bhrcj62s08d21ytjs7ztl73w0000gn/T/opencode/teammate-c22-bin`,
   forced-pause binaries `/private/var/folders/8c/bhrcj62s08d21ytjs7ztl73w0000gn/T/opencode/watcher-old.test`
   and `watcher-new.test`; issue 9 probe binaries
   `/private/var/folders/8c/bhrcj62s08d21ytjs7ztl73w0000gn/T/opencode/teammate-final`
   and `.../cypress-local/teammate-current`, probe outputs in `.../c23-probe/`,
-  full/race logs in `.../c23-full-test.log` and `.../c23-race-test.log`.
+  full/race logs in `.../c23-full-test.log` and `.../c23-race-test.log`;
+  issue 10 probe binary `teammate-r3`, outputs in `.../c23-r3-probe/`,
+  full/race logs in `.../c23-full-test-r2.log` and `.../c23-race-test-r2.log`.
 - Main checkout still holds the earlier uncommitted prototype edits (including
   watcher/plan-guard changes); it was left untouched per git safety rules.
 - `origin/main` remains `08d5c4f`; `c22` is not merged, so `origin/c22` remains.

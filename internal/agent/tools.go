@@ -169,15 +169,16 @@ func (t *ReferenceTool) Name() string { return "find_references" }
 
 // Description returns the tool description.
 func (t *ReferenceTool) Description() string {
-	return `Find the callers of a symbol: call sites that invoke it (incoming calls). Args: {"name": "..."}. This does not list what the symbol calls; use graph_query action "callees" for outgoing calls. Pass the bare symbol name; the query also matches qualified calls such as cmd.execute or self.get_connection.`
+	return `Find the callers of a symbol: call sites that invoke it (incoming calls). Args: {"name": "...", "file": "..."}. The optional file qualifier limits callers to that file. This does not list what the symbol calls; use graph_query action "callees" for outgoing calls. Pass the bare symbol name; the query also matches qualified calls such as cmd.execute or self.get_connection.`
 }
 
 // Execute runs the shared reference query and formats its call sites.
 func (t *ReferenceTool) Execute(ctx context.Context, args json.RawMessage) (string, error) {
 	var params struct {
 		Name string `json:"name"`
+		File string `json:"file"`
 	}
-	if err := decodeArgs(args, &params, []string{"name"}, []string{"name"}); err != nil {
+	if err := decodeArgs(args, &params, []string{"name", "file"}, []string{"name"}); err != nil {
 		return "", err
 	}
 
@@ -194,6 +195,9 @@ func (t *ReferenceTool) Execute(ctx context.Context, args json.RawMessage) (stri
 	callers, err := gq.FindReferenceCallers(name)
 	if err != nil {
 		return "", fmt.Errorf("find references: %w", err)
+	}
+	if params.File != "" {
+		callers = filterCallersByFile(callers, params.File)
 	}
 	return index.FormatReferences(name, callers), nil
 }
@@ -267,7 +271,7 @@ func (t *GraphQueryTool) Name() string { return "graph_query" }
 
 // Description returns the tool description.
 func (t *GraphQueryTool) Description() string {
-	return "Query the code dependency graph. Args: {\"action\": \"callers|callees|implementors|dependencies\", \"name\": \"...\", \"file\": \"...\"}. action \"callers\" lists functions that call the symbol (incoming); action \"callees\" lists functions the symbol calls (outgoing). The optional file qualifier restricts callees or implementors to one file when a name is declared in more than one."
+	return "Query the code dependency graph. Args: {\"action\": \"callers|callees|implementors|dependencies\", \"name\": \"...\", \"file\": \"...\"}. action \"callers\" lists functions that call the symbol (incoming); action \"callees\" lists functions the symbol calls (outgoing). For callers, the optional file qualifier limits results to callers in that file; for callees and implementors it selects a definition declared in that file."
 }
 
 // Execute runs the graph query and returns formatted results.
@@ -301,16 +305,29 @@ func (t *GraphQueryTool) Execute(ctx context.Context, args json.RawMessage) (str
 }
 
 func executeCallers(gq *graph.Query, name, file string) (string, error) {
-	if file != "" {
-		return "", fmt.Errorf("argument \"file\" is not supported for action %q", "callers")
-	}
 	// Callers use the shared reference query: it resolves exact and qualified
 	// targets, aggregates their edges and deduplicates call sites.
 	results, err := gq.FindReferenceCallers(name)
 	if err != nil {
 		return "", fmt.Errorf("find callers: %w", err)
 	}
+	if file != "" {
+		results = filterCallersByFile(results, file)
+	}
 	return index.FormatReferences(name, results), nil
+}
+
+// filterCallersByFile keeps the callers whose declaring file matches file.
+// The file qualifier scopes a callers question such as "which function in
+// core/sync.py calls get_connection" without changing the target lookup.
+func filterCallersByFile(results []*graph.CallerResult, file string) []*graph.CallerResult {
+	filtered := make([]*graph.CallerResult, 0, len(results))
+	for _, result := range results {
+		if result.Caller != nil && nodeMatchesFile(result.Caller, file) {
+			filtered = append(filtered, result)
+		}
+	}
+	return filtered
 }
 
 func executeCallees(gq *graph.Query, name, file string) (string, error) {

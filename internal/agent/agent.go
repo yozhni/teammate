@@ -252,6 +252,10 @@ When find_references lists callers, name every caller exactly as shown,
 including the same caller at different call sites. Do not answer with only a
 file or a line.
 
+When the question names a file and asks which function in that file calls a
+symbol, call find_references with the bare symbol name and "file" set to that
+file. Answer only from that file-filtered callers result.
+
 When the question asks what a symbol does or how it behaves, call
 find_definition, then read_file the definition body and answer from that code.
 A call site alone does not describe behavior.
