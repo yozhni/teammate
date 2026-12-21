@@ -16,6 +16,7 @@ func TestSystemPrompt_BehaviorCalleeAndPlanRules(t *testing.T) {
 	rules := []string{
 		"When the question asks what a symbol does or how it behaves, call\nfind_definition, then read_file the definition body and answer from that code.\nA call site alone does not describe behavior.",
 		"When the question asks which function a symbol calls, call graph_query with\naction \"callees\" and the bare function name; add \"file\" when the question names\none. Answer only from the callees result.",
+		"find_references returns callers: functions that call the named symbol, not the\nfunctions the symbol calls. Never answer a \"what does X call\" question from\nfind_references; use graph_query action \"callees\" for outgoing calls.",
 		"Do not reply with only a plan. When you intend to use a tool, emit the <tool>\ncall in the same reply.",
 	}
 	for _, rule := range rules {

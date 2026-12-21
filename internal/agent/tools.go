@@ -169,7 +169,7 @@ func (t *ReferenceTool) Name() string { return "find_references" }
 
 // Description returns the tool description.
 func (t *ReferenceTool) Description() string {
-	return `Find the call sites of a symbol. Args: {"name": "..."}. Pass the bare symbol name; the query also matches qualified calls such as cmd.execute or self.get_connection.`
+	return `Find the callers of a symbol: call sites that invoke it (incoming calls). Args: {"name": "..."}. This does not list what the symbol calls; use graph_query action "callees" for outgoing calls. Pass the bare symbol name; the query also matches qualified calls such as cmd.execute or self.get_connection.`
 }
 
 // Execute runs the shared reference query and formats its call sites.
@@ -267,7 +267,7 @@ func (t *GraphQueryTool) Name() string { return "graph_query" }
 
 // Description returns the tool description.
 func (t *GraphQueryTool) Description() string {
-	return "Query the code dependency graph. Args: {\"action\": \"callers|callees|implementors|dependencies\", \"name\": \"...\", \"file\": \"...\"}. The optional file qualifier restricts callees or implementors to one file when a name is declared in more than one."
+	return "Query the code dependency graph. Args: {\"action\": \"callers|callees|implementors|dependencies\", \"name\": \"...\", \"file\": \"...\"}. action \"callers\" lists functions that call the symbol (incoming); action \"callees\" lists functions the symbol calls (outgoing). The optional file qualifier restricts callees or implementors to one file when a name is declared in more than one."
 }
 
 // Execute runs the graph query and returns formatted results.
@@ -401,7 +401,9 @@ func formatCalleeNodes(gq *graph.Query, nodes []*graph.Node) (string, error) {
 			return "", fmt.Errorf("find callees: %w", err)
 		}
 		if len(nodes) > 1 {
-			fmt.Fprintf(&sb, "%s in %s:%d:\n", node.Name, node.FilePath, node.StartLine)
+			fmt.Fprintf(&sb, "Callees of %s in %s:%d:\n", node.Name, node.FilePath, node.StartLine)
+		} else {
+			fmt.Fprintf(&sb, "Callees of %s:\n", node.Name)
 		}
 		if len(results) == 0 {
 			if len(nodes) > 1 {
@@ -426,7 +428,9 @@ func formatImplementorNodes(gq *graph.Query, nodes []*graph.Node) (string, error
 			return "", fmt.Errorf("find implementors: %w", err)
 		}
 		if len(nodes) > 1 {
-			fmt.Fprintf(&sb, "%s in %s:%d:\n", node.Name, node.FilePath, node.StartLine)
+			fmt.Fprintf(&sb, "Callees of %s in %s:%d:\n", node.Name, node.FilePath, node.StartLine)
+		} else {
+			fmt.Fprintf(&sb, "Callees of %s:\n", node.Name)
 		}
 		if len(results) == 0 {
 			if len(nodes) > 1 {

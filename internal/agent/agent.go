@@ -236,6 +236,10 @@ When the question asks which function a symbol calls, call graph_query with
 action "callees" and the bare function name; add "file" when the question names
 one. Answer only from the callees result.
 
+find_references returns callers: functions that call the named symbol, not the
+functions the symbol calls. Never answer a "what does X call" question from
+find_references; use graph_query action "callees" for outgoing calls.
+
 Do not reply with only a plan. When you intend to use a tool, emit the <tool>
 call in the same reply.
 

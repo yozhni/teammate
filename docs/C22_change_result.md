@@ -1,6 +1,6 @@
 # C22 change result
 
-Status: **PARTIAL — issues 1–5 committed in `4f5c6f3`, watcher issue 6 committed in `ace6074`; Test run `50723099657` is green. E2E workflow disk fix is in the working tree, final E2E run pending.** Live 30-run batches were not run on the local macOS workstation (the workflow runs them in CI).
+Status: **PARTIAL — issues 1–6 committed (`4f5c6f3`, `ace6074`); E2E cache disk fix committed in `3289f84`; Test runs green (`50723099657`, `50726879041`). Issue 8 (caller/callee direction confusion in E2E `50726880497`) is fixed in the working tree; final E2E run pending.** Live 30-run batches were not run on the local macOS workstation (the workflow runs them in CI).
 
 ## 0. Setup
 
@@ -27,6 +27,7 @@ Status: **PARTIAL — issues 1–5 committed in `4f5c6f3`, watcher issue 6 commi
 | 5 | Test job `test` cancelled after #4 | Matrix fail-fast | Resolved by #4 once CI reruns; no code change. |
 | 6 | `TestDebounceGroupsEvents` (`49982488822`; rerun `50574725494` at `03:01:15Z`) | Failed with `expected 1 handler call, got 2` (1.31s). Reproduced locally by pausing the test process for 0.4s past the 250ms debounce deadline: old watcher failed `1/20` with `expected 1 handler call, got 2`. | Fixed: one `watchLoop` goroutine owns pending deadlines and timers; a 10ms settle window lets already-written fsnotify events arrive before the handler runs. Same forced-pause harness: `0/20` failures. New CI run pending commit. |
 | 7 | E2E `50574725753` aifinder extension step | Earlier rerun failed downloading VS Code (`ETIMEDOUT` to `update.code.visualstudio.com`); rerun `50574725753` then passed both jobs. E2E on `ace6074` (`50723602679`): all steps, six question reports and extension report PASS, but the job failed with a runner `No space left on device` exception. `actions/cache` post step tried to save the 1.8 GB Ollama model cache after restoring it via `restore-keys`. | Changed E2E cache step to `actions/cache/restore@v5` (restore only). New E2E run pending commit. |
+| 8 | E2E `50726880497` `search-products-call` | Run `50726880497` on `3289f84`: aifinder failed on `search-products-call` (2 attempts). Attempt 1 said `search_products` calls itself; attempt 2 used `find_references` (callers: `hybrid_search`, `execute_tool`, ...) and answered a caller `hybrid_search`. Local graph on the exact AIFinder `core/search.py`/`core/database.py` returns callee `pg_search at core/search.py:34`; the tool data was correct, the 3B model conflated callers and callees. | Strengthened generic wording: `find_references` description says callers only (incoming) and points to `graph_query` callees (outgoing); `graph_query` description explains both directions; system prompt explicitly forbids answering a "what does X call" question from `find_references`; `formatCalleeNodes` labels output `Callees of <name>`. New E2E run pending commit. |
 
 Not fixed: plan-only model replies can still occur if the model ignores the
 prompt. Issue #6 is fixed in the working tree and awaits a new CI Test run.
@@ -42,7 +43,10 @@ CI E2E is green on rerun `50574725753`.
 | `internal/agent/behavior_rules_test.go` | Added prompt regression test for the behavior, callee and plan rules. |
 | `.github/workflows/test.yml` | Replaced `go-version: '1.26'` with `'stable'` + `check-latest: true` in 3 jobs. |
 | `.github/workflows/feature-smoke.yml` | Same in feature-smoke job. |
-| `.github/workflows/e2e.yml` | Ollama model cache restored with `actions/cache/restore@v5` only; no post-step save of the 1.8 GB cache on the runner. |
+| `.github/workflows/e2e.yml` | Ollama model cache restored with `actions/cache/restore@v5` only; no post-step save of the 1.8 GB cache on the runner. Restore-only run `50726880497` had no disk error (the failure moved to the model question below). |
+| `internal/agent/tools.go` | Clarified caller/callee direction in `ReferenceTool` and `GraphQueryTool` descriptions; `formatCalleeNodes` now labels output `Callees of <name>`. |
+| `internal/agent/agent.go` | Added generic prompt rule: `find_references` lists callers, never callees; use `graph_query` callees for outgoing calls. |
+| `internal/agent/behavior_rules_test.go` | Added the new caller/callee direction rule to the prompt regression assertions. |
 | `internal/watcher/watcher.go` | Replaced per-event `time.AfterFunc` callbacks with a single `watchLoop` goroutine owning a `debounceTimer`, pending deadlines and a `debounceSettle` window. `Watch` delegates to `newWatchLoop(...).run(ctx)`; handlers run synchronously and in sorted path order. |
 
 Risk: prompt-only attempt-2 handling is model-dependent; no deterministic
@@ -117,7 +121,11 @@ loop; prompt text lives inline in `buildSystemPrompt`.
   install/host/uninstall) but the job failed because the runner ran out of disk
   in the `actions/cache` post-save step (`No space left on device`, annotation
   on check-run `156521243198`). The workflow now restores the cache without
-  saving. A rerun on the workflow commit is pending.
+  saving (`3289f84`). Run `50726880497` on `3289f84`: cypress and all aifinder
+  steps passed except `search-products-call`, where the 2 attempts answered
+  `search_products` itself and a caller `hybrid_search` instead of callee
+  `pg_search`; local graph query returns `pg_search` correctly. Generic
+  caller/callee wording fix is in the working tree; new E2E run pending.
 - **Local watcher evidence:** full unit/integration (`go test -count=1
   ./internal/... ./tests/unit/`) all packages ok; `internal/watcher`
   `-count=20` and `-race -count=5` ok; forced-pause old `1/20` failure vs new
@@ -134,19 +142,22 @@ loop; prompt text lives inline in `buildSystemPrompt`.
   `1/20`, new candidate failed `0/20`. CI E2E moved from failure (`50572517309`
   question failures; `50574725753` first run aifinder extension download
   timeout) to both jobs success on rerun `50574725753`.
-- CI Test `50723099657` on `ace6074`: all jobs success (includes
-  `test (ollama_sdk)` where the watcher flake had failed twice).
-- E2E on `ace6074` `50723602679` moved from product-question failures to
-  all reports PASS; the remaining failure is the runner disk exhaustion from
-  `actions/cache` post-save, addressed by restore-only cache step. Final E2E
-  rerun pending; no Fisher/30-run comparison exists, so final sign-off is
-  still pending.
+- CI Test `50723099657` on `ace6074` and `50726879041` on `3289f84`: all jobs
+  success (includes `test (ollama_sdk)` where the watcher flake had failed
+  twice).
+- E2E on `ace6074` `50723602679`: all reports PASS but runner disk failure
+  in `actions/cache` post-save, addressed by restore-only cache step.
+- E2E on `3289f84` `50726880497`: disk failure gone; cypress and 5/6 aifinder
+  questions pass; `search-products-call` exposed model caller/callee confusion
+  (generic prompt/tool wording fix ready in working tree). Final E2E rerun
+  pending; no Fisher/30-run comparison exists, so final sign-off is still
+  pending.
 
 ## 7. Decision and artifacts
 
-- Decision: **partial delivery**; issues 1–5 committed in `4f5c6f3`, watcher fix
-  committed in `ace6074` and Test green; E2E restore-only cache fix ready to
-  commit through the normal pre-commit hook.
+- Decision: **partial delivery**; issues 1–6 committed in `4f5c6f3`/
+  `ace6074`, E2E cache fix committed in `3289f84`, Test green; caller/callee
+  wording fix ready to commit through the normal pre-commit hook.
 - Artifacts: worktree `/private/var/folders/8c/bhrcj62s08d21ytjs7ztl73w0000gn/T/opencode/teammate-c22`,
   binary `/private/var/folders/8c/bhrcj62s08d21ytjs7ztl73w0000gn/T/opencode/teammate-c22-bin`,
   forced-pause binaries `/private/var/folders/8c/bhrcj62s08d21ytjs7ztl73w0000gn/T/opencode/watcher-old.test`
