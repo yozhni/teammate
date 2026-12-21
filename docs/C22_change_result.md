@@ -1,6 +1,6 @@
 # C22 change result
 
-Status: **NOT DELIVERED — working tree only; live batches not yet run** (they run in CI, not on the local macOS workstation; no commit/push requested yet).
+Status: **PARTIAL — fixes for issues 1–5 committed in `4f5c6f3`; watcher issue 6 fixed in the working tree, final CI run pending commit/push.** Live 30-run batches were not run on the local macOS workstation (the workflow runs them in CI).
 
 ## 0. Setup
 
@@ -12,7 +12,7 @@ Status: **NOT DELIVERED — working tree only; live batches not yet run** (they 
   `scripts/e2e/questions/aifinder.json` (5); model from earlier config
   `qwen2.5:3b` (`agent_model`), config example
   `/private/var/folders/8c/bhrcj62s08d21ytjs7ztl73w0000gn/T/opencode/cypress-local/e2e-config.yaml`.
-- Corpus smoke/live runs: **not run yet** — they are executed in CI
+- Corpus smoke/live runs: not run on the local host — they are executed in CI
   (`ubuntu-24.04` runner/container where the workflow installs Ollama and pulls
   the models), not on the local host. Requires commit/push and workflow dispatch.
 
@@ -20,15 +20,17 @@ Status: **NOT DELIVERED — working tree only; live batches not yet run** (they 
 
 | # | Issue (CI source) | Before evidence | After evidence / status |
 |---|---|---|---|
-| 1 | `click-login-behavior` (E2E `50488207261`): attempt 1 answered from call site; attempt 2 returned only a plan | On base, prompt test fails: behavior/plan rules 0 times | Added general behavior + plan prompt rules. **No deterministic plan guard**: the phrase-list guard was removed because it was hardcoded language data; live E2E unverified. |
-| 2 | `login-step-definition` (E2E `50488207261`): `loginPage.clickLogin()` matched no references | On base test: call with args returned 0 targets; property access returned 1 target. Old binary CLI: `No functions matching "loginPage.clickLogin()" found.` | New binary CLI: `clickLogin [function] ... Called by: login.js at .../cypress/e2e/step_definitions/login.js:27`. Regression test asserts 2 targets and caller file path for all 4 inputs. CI rerun pending. |
-| 3 | `search-products-call` (E2E `50488207261`): wrong callee | Prompt had no callee rule | Added `graph_query` `action:"callees"` + optional `file` rule; prompt test fails on base, passes now. Live E2E unverified. |
-| 4 | Test `test (ollama_sdk)`, "Enable SDK adapter": Go 1.26.11 vs ollama requires >=1.26.12 | `go-version: '1.26'` resolved stale 1.26.11 | Workflows use `go-version: 'stable'` + `check-latest: true`; no version literal. CI rerun pending. |
+| 1 | `click-login-behavior` (E2E `50488207261`): attempt 1 answered from call site; attempt 2 returned only a plan | On base, prompt test fails: behavior/plan rules 0 times | Added general behavior + plan prompt rules. **No deterministic plan guard**: the phrase-list guard was removed because it was hardcoded language data. CI E2E `50574725753` passed the cypress question set. |
+| 2 | `login-step-definition` (E2E `50488207261`): `loginPage.clickLogin()` matched no references | On base test: call with args returned 0 targets; property access returned 1 target. Old binary CLI: `No functions matching "loginPage.clickLogin()" found.` | New binary CLI: `clickLogin [function] ... Called by: login.js at .../cypress/e2e/step_definitions/login.js:27`. Regression test asserts 2 targets and caller file path for all 4 inputs. CI E2E `50574725753` passed the cypress question set. |
+| 3 | `search-products-call` (E2E `50488207261`): wrong callee | Prompt had no callee rule | Added `graph_query` `action:"callees"` + optional `file` rule; prompt test fails on base, passes now. CI E2E `50574725753` passed the cypress question set. |
+| 4 | Test `test (ollama_sdk)`, "Enable SDK adapter": Go 1.26.11 vs ollama requires >=1.26.12 | `go-version: '1.26'` resolved stale 1.26.11 | Workflows use `go-version: 'stable'` + `check-latest: true`; no version literal. Latest Test run `50574725494` passed the SDK setup step and all other jobs; only the watcher flake (#6) remained. |
 | 5 | Test job `test` cancelled after #4 | Matrix fail-fast | Resolved by #4 once CI reruns; no code change. |
-| 6 | `TestDebounceGroupsEvents` (`49982488822`) | Expected 1 call, got 2 | **Not fixed / not reproduced.** Generation-counter change removed: it had no forced-branch evidence and did not explain filesystem events delivered after the debounce window. Needs reproduction on loaded Linux runner/trace. |
+| 6 | `TestDebounceGroupsEvents` (`49982488822`; rerun `50574725494` at `03:01:15Z`) | Failed with `expected 1 handler call, got 2` (1.31s). Reproduced locally by pausing the test process for 0.4s past the 250ms debounce deadline: old watcher failed `1/20` with `expected 1 handler call, got 2`. | Fixed: one `watchLoop` goroutine owns pending deadlines and timers; a 10ms settle window lets already-written fsnotify events arrive before the handler runs. Same forced-pause harness: `0/20` failures. New CI run pending commit. |
+| 7 | E2E `50574725753` aifinder extension step | Earlier rerun failed downloading VS Code (`ETIMEDOUT` to `update.code.visualstudio.com`) | Rerun `50574725753` completed **success** for both aifinder and cypress. No workflow change made. |
 
 Not fixed: plan-only model replies can still occur if the model ignores the
-prompt; #6 remains open; all live E2E/CI behavior is unverified until rerun.
+prompt. Issue #6 is fixed in the working tree and awaits a new CI Test run.
+CI E2E is green on rerun `50574725753`.
 
 ## 2. What changed (file by file)
 
@@ -40,7 +42,7 @@ prompt; #6 remains open; all live E2E/CI behavior is unverified until rerun.
 | `internal/agent/behavior_rules_test.go` | Added prompt regression test for the behavior, callee and plan rules. |
 | `.github/workflows/test.yml` | Replaced `go-version: '1.26'` with `'stable'` + `check-latest: true` in 3 jobs. |
 | `.github/workflows/feature-smoke.yml` | Same in feature-smoke job. |
-| `internal/watcher/watcher.go` | Unchanged vs base (speculative change reverted in worktree). |
+| `internal/watcher/watcher.go` | Replaced per-event `time.AfterFunc` callbacks with a single `watchLoop` goroutine owning a `debounceTimer`, pending deadlines and a `debounceSettle` window. `Watch` delegates to `newWatchLoop(...).run(ctx)`; handlers run synchronously and in sorted path order. |
 
 Risk: prompt-only attempt-2 handling is model-dependent; no deterministic
 rejection of plan-only replies remains without hardcoded natural-language markers.
@@ -51,6 +53,7 @@ rejection of plan-only replies remains without hardcoded natural-language marker
 |---|---|
 | `TestQuery_FindReferenceTargets_QualifiedInput` | Bare, qualified, parenthesized-call and call-with-arguments inputs all resolve to the same 2 nodes and the `cypress/e2e/step_definitions/login.js` caller. Fails on base for 3 of 4 rows. |
 | `TestSystemPrompt_BehaviorCalleeAndPlanRules` | Each new prompt rule appears exactly once. Fails on base (0 occurrences). |
+| Existing `TestDebounceGroupsEvents` | Retained unchanged as the exact regression assertion for issue 6. Forced-pause harness (`SIGSTOP` 0.4s after the 5-write burst): old `1/20` failures with `expected 1 handler call, got 2`, new `0/20` failures. No new watcher test file added. |
 
 ## 4. Old and new tests / checks
 
@@ -73,8 +76,10 @@ New worktree:
 | build | `go build ./...` and `go build -o /dev/null ./cmd/teammate` | ok |
 | vet | `go vet ./...` | clean |
 | unit + integration | `go test -count=1 ./internal/... ./tests/unit/` | 15 packages ok (including `internal/types` no test files) |
-| race | `go test -race -count=1 ./internal/graph ./internal/agent` | ok (graph 6.4s, agent 165.8s) |
-| lint | `golangci-lint run` | 0 issues |
+| race | `go test -race -count=1 ./internal/graph ./internal/agent ./internal/watcher` | ok (watcher 5.5s; full-suite watcher race after final refactor) |
+| lint | `golangci-lint run` | 0 issues (after splitting `watchLoop`/`debounceTimer` to clear `gocognit`) |
+| watcher stability | `go test ./internal/watcher -count=20`; `go test -race ./internal/watcher -count=5`; final `go test -count=5 ./internal/watcher` | all pass |
+| forced pause | `SIGSTOP` 0.4s during debounce burst | old `1/20` fail (`got 2`), new `0/20` fail |
 
 ### 3a. Static review — no hardcoding
 
@@ -94,29 +99,48 @@ New worktree:
 | Open/closed | Call-syntax normalization by delimiter set, no new per-language branch/switch. |
 | Liskov | No interface or fake contract changed. |
 | Interface segregation | No interface changes. |
-| Dependency inversion | No new external dependency; watcher speculative dependency/clock change removed. |
+| Dependency inversion | No new external dependency. Watcher loop depends on the same fsnotify watcher and handler callback, with `debounceTimer`/`watchLoop` split into focused units. |
 
 Known pre-existing issues not changed: `Agent.Run` is a large flat protocol
 loop; prompt text lives inline in `buildSystemPrompt`.
 
 ## 5. Results
 
-**Not run yet — CI pending.** The measurements belong in CI (container/Ubuntu
-runner with Ollama installed by the workflow), not on the local macOS host. No
-commit/push has been made yet, so no 30-run batches, tool-call census, ledger
-or hand audit exist. Changed-path counter: scripted tests exercise 4/4 query
-input rows and prompt-rule presence; live firing is unmeasured until CI runs.
+- **CI Test:** rerun `50574725494` failed `test (ollama_sdk)` only, on
+  `TestDebounceGroupsEvents` (`1.31s`): `expected 1 handler call, got 2`.
+  Earlier failure run `50574725494` passed smoke, test, python, sandbox and
+  extension; the sandbox cache failure seen in run `50572509734` did not recur.
+- **CI E2E:** rerun `50574725753` is **success** for both jobs:
+  `e2e (aifinder)` and `e2e (cypress)`. All six question reports passed on
+  `c22`; the earlier aifinder extension step failed on an external VS Code
+  download timeout and passed on rerun.
+- **Local watcher evidence:** full unit/integration (`go test -count=1
+  ./internal/... ./tests/unit/`) all packages ok; `internal/watcher`
+  `-count=20` and `-race -count=5` ok; forced-pause old `1/20` failure vs new
+  `0/20`.
+- **Protocol gap:** two 30-run live batches, tool-call census, ledger and hand
+  audit were not run on the local host; the CI E2E run is a regression check,
+  not a 30-run rate measurement. Changed-path counter: scripted tests exercise
+  4/4 query input rows and prompt-rule presence; live firing in a 30-run batch
+  remains unmeasured.
 
 ## 6. Comparison with previous commit
 
-**Pending CI.** No baseline/candidate 30-run batches and no Fisher comparison
-yet; not signed off until the CI runs finish.
+- Local: forced-pause watcher harness old (`08d5c4f`/`4f5c6f3`) failed
+  `1/20`, new candidate failed `0/20`. CI E2E moved from failure (`50572517309`
+  question failures; `50574725753` first run aifinder extension download
+  timeout) to both jobs success on rerun `50574725753`.
+- New CI Test run for the watcher commit is pending; no Fisher/30-run
+  comparison exists, so final sign-off is still pending.
 
 ## 7. Decision and artifacts
 
-- Decision: **not delivered**; review working tree first.
-- Artifacts: worktree `/private/var/folders/8c/bhrcj62s08d21ytjs7ztl73w0000gn/T/opencode/teammate-c22`
-  (uncommitted), binary `/private/var/folders/8c/bhrcj62s08d21ytjs7ztl73w0000gn/T/opencode/teammate-c22-bin`,
-  patch backup `/private/var/folders/8c/bhrcj62s08d21ytjs7ztl73w0000gn/T/opencode/c22-working.patch`.
+- Decision: **partial delivery**; issues 1–5 committed in `4f5c6f3`, watcher fix
+  ready to commit through the normal pre-commit hook.
+- Artifacts: worktree `/private/var/folders/8c/bhrcj62s08d21ytjs7ztl73w0000gn/T/opencode/teammate-c22`,
+  binary `/private/var/folders/8c/bhrcj62s08d21ytjs7ztl73w0000gn/T/opencode/teammate-c22-bin`,
+  forced-pause binaries `/private/var/folders/8c/bhrcj62s08d21ytjs7ztl73w0000gn/T/opencode/watcher-old.test`
+  and `watcher-new.test`.
 - Main checkout still holds the earlier uncommitted prototype edits (including
   watcher/plan-guard changes); it was left untouched per git safety rules.
+- `origin/main` remains `08d5c4f`; `c22` is not merged, so `origin/c22` remains.

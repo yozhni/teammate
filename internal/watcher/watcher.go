@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sync"
+	"sort"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
@@ -66,72 +66,188 @@ func addSubdirectories(w *fsnotify.Watcher, root string, collector *index.FileCo
 	})
 }
 
-// Watch starts the file watching loop and invokes handler for each debounced change.
-// Handler invocations are serialized so a slow handler (e.g. re-indexing) never
-// runs concurrently with another.
+// debounceSettle is the grace period after a debounce deadline in which
+// already-written events are still observed before the handler runs. fsnotify
+// delivers events from its own goroutine over an unbuffered channel, so a
+// burst written before the deadline can still be waiting there when the
+// deadline timer fires; without the grace period a stalled or preempted
+// watcher would split one burst into two handler calls.
+const debounceSettle = 10 * time.Millisecond
+
+// Watch starts the file watching loop and invokes handler for each debounced
+// change. Handler invocations are serialized because the loop calls them
+// directly: a slow handler (e.g. re-indexing) never runs concurrently with
+// another.
 func (w *Watcher) Watch(ctx context.Context, handler func(path string)) (retErr error) {
 	defer func() {
 		retErr = errors.Join(retErr, w.watcher.Close())
 	}()
 
-	var (
-		mu        sync.Mutex
-		handlerMu sync.Mutex
-		pending   = make(map[string]*time.Timer)
-		lastEvent = make(map[string]time.Time)
-	)
+	return newWatchLoop(w, handler).run(ctx)
+}
 
+// debounceTimer wraps a single resettable timer and its receive channel.
+type debounceTimer struct {
+	timer *time.Timer
+	ch    <-chan time.Time
+}
+
+// arm starts the timer so it fires after delay, replacing any previous expiry.
+func (t *debounceTimer) arm(delay time.Duration) {
+	if delay < 0 {
+		delay = 0
+	}
+	if t.timer == nil {
+		t.timer = time.NewTimer(delay)
+	} else {
+		if !t.timer.Stop() {
+			select {
+			case <-t.timer.C:
+			default:
+			}
+		}
+		t.timer.Reset(delay)
+	}
+	t.ch = t.timer.C
+}
+
+// clear detaches the channel after it has fired; the timer stays reusable.
+func (t *debounceTimer) clear() {
+	t.ch = nil
+}
+
+// stop disables the timer and releases it.
+func (t *debounceTimer) stop() {
+	if t.timer != nil {
+		t.timer.Stop()
+		t.timer = nil
+	}
+	t.ch = nil
+}
+
+// watchLoop owns the debounce deadlines and timers in a single goroutine, so
+// timer expiry cannot race events that are already queued on the watcher
+// channel.
+type watchLoop struct {
+	watcher  *Watcher
+	handler  func(string)
+	debounce time.Duration
+	pending  map[string]time.Time
+	deadline debounceTimer
+	settle   debounceTimer
+}
+
+// newWatchLoop creates a watchLoop for the given watcher and handler.
+func newWatchLoop(w *Watcher, handler func(string)) *watchLoop {
+	return &watchLoop{
+		watcher:  w,
+		handler:  handler,
+		debounce: w.debounce,
+		pending:  make(map[string]time.Time),
+	}
+}
+
+// run processes filesystem events and debounced deadlines until ctx is done
+// or the underlying watcher channels close.
+func (l *watchLoop) run(ctx context.Context) error {
 	for {
 		select {
 		case <-ctx.Done():
-			w.cancelPending(pending, lastEvent, &mu)
-			return nil
+			return l.shutdown()
 
-		case event, ok := <-w.watcher.Events:
+		case event, ok := <-l.watcher.watcher.Events:
 			if !ok {
-				return nil
+				return l.shutdown()
 			}
-			if !isRelevantEvent(event) || !w.shouldHandle(event.Name) {
-				continue
-			}
-			w.debouncedHandle(event.Name, handler, &handlerMu, pending, lastEvent, &mu)
+			l.handleEvent(event)
 
-		case watchErr, ok := <-w.watcher.Errors:
+		case watchErr, ok := <-l.watcher.watcher.Errors:
 			if !ok {
-				return nil
+				return l.shutdown()
 			}
 			fmt.Fprintf(os.Stderr, "watcher error: %v\n", watchErr)
+
+		case <-l.deadline.ch:
+			l.onDeadline()
+
+		case <-l.settle.ch:
+			l.onSettle()
 		}
 	}
 }
 
-func (w *Watcher) cancelPending(pending map[string]*time.Timer, lastEvent map[string]time.Time, mu *sync.Mutex) {
-	mu.Lock()
-	for _, t := range pending {
-		t.Stop()
+// handleEvent schedules a debounced change for relevant events.
+func (l *watchLoop) handleEvent(event fsnotify.Event) {
+	if !isRelevantEvent(event) || !l.watcher.shouldHandle(event.Name) {
+		return
 	}
-	clear(lastEvent)
-	mu.Unlock()
+	l.schedule(event.Name)
 }
 
-func (w *Watcher) debouncedHandle(path string, handler func(string), handlerMu *sync.Mutex, pending map[string]*time.Timer, lastEvent map[string]time.Time, mu *sync.Mutex) {
-	mu.Lock()
-	if t, exists := pending[path]; exists {
-		t.Stop()
+// schedule extends the deadline for path and cancels any pending settle.
+func (l *watchLoop) schedule(path string) {
+	l.pending[path] = time.Now().Add(l.debounce)
+	l.settle.stop()
+	l.armDeadline()
+}
+
+// armDeadline points the deadline timer at the earliest pending deadline.
+func (l *watchLoop) armDeadline() {
+	next, ok := nextDeadline(l.pending)
+	if !ok {
+		l.deadline.stop()
+		return
 	}
-	lastEvent[path] = time.Now()
-	pending[path] = time.AfterFunc(w.debounce, func() {
-		mu.Lock()
-		delete(pending, path)
-		eventTime := lastEvent[path]
-		mu.Unlock()
-		if time.Since(eventTime) >= w.debounce {
-			handlerMu.Lock()
-			defer handlerMu.Unlock()
-			handler(path)
+	l.deadline.arm(time.Until(next))
+}
+
+// onDeadline starts the settle window that lets queued events arrive before
+// ready paths are handed to the handler.
+func (l *watchLoop) onDeadline() {
+	l.deadline.clear()
+	l.settle.arm(debounceSettle)
+}
+
+// onSettle invokes the handler for paths whose debounce deadline has passed
+// and arms the timer for any remaining paths.
+func (l *watchLoop) onSettle() {
+	l.settle.clear()
+	for _, path := range duePaths(l.pending, time.Now()) {
+		l.handler(path)
+	}
+	l.armDeadline()
+}
+
+// shutdown stops both timers.
+func (l *watchLoop) shutdown() error {
+	l.deadline.stop()
+	l.settle.stop()
+	return nil
+}
+
+// nextDeadline returns the earliest deadline in pending.
+func nextDeadline(pending map[string]time.Time) (time.Time, bool) {
+	var next time.Time
+	for _, deadline := range pending {
+		if next.IsZero() || deadline.Before(next) {
+			next = deadline
 		}
-	})
-	mu.Unlock()
+	}
+	return next, !next.IsZero()
+}
+
+// duePaths removes and returns, in sorted order, paths whose deadline is at
+// or before now.
+func duePaths(pending map[string]time.Time, now time.Time) []string {
+	ready := make([]string, 0, len(pending))
+	for path, deadline := range pending {
+		if !deadline.After(now) {
+			ready = append(ready, path)
+			delete(pending, path)
+		}
+	}
+	sort.Strings(ready)
+	return ready
 }
 
 func isRelevantEvent(event fsnotify.Event) bool {
