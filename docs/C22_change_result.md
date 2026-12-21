@@ -1,6 +1,6 @@
 # C22 change result
 
-Status: **PARTIAL — fixes for issues 1–5 committed in `4f5c6f3`; watcher issue 6 fixed in the working tree, final CI run pending commit/push.** Live 30-run batches were not run on the local macOS workstation (the workflow runs them in CI).
+Status: **PARTIAL — issues 1–5 committed in `4f5c6f3`, watcher issue 6 committed in `ace6074`; Test run `50723099657` is green. E2E workflow disk fix is in the working tree, final E2E run pending.** Live 30-run batches were not run on the local macOS workstation (the workflow runs them in CI).
 
 ## 0. Setup
 
@@ -26,7 +26,7 @@ Status: **PARTIAL — fixes for issues 1–5 committed in `4f5c6f3`; watcher iss
 | 4 | Test `test (ollama_sdk)`, "Enable SDK adapter": Go 1.26.11 vs ollama requires >=1.26.12 | `go-version: '1.26'` resolved stale 1.26.11 | Workflows use `go-version: 'stable'` + `check-latest: true`; no version literal. Latest Test run `50574725494` passed the SDK setup step and all other jobs; only the watcher flake (#6) remained. |
 | 5 | Test job `test` cancelled after #4 | Matrix fail-fast | Resolved by #4 once CI reruns; no code change. |
 | 6 | `TestDebounceGroupsEvents` (`49982488822`; rerun `50574725494` at `03:01:15Z`) | Failed with `expected 1 handler call, got 2` (1.31s). Reproduced locally by pausing the test process for 0.4s past the 250ms debounce deadline: old watcher failed `1/20` with `expected 1 handler call, got 2`. | Fixed: one `watchLoop` goroutine owns pending deadlines and timers; a 10ms settle window lets already-written fsnotify events arrive before the handler runs. Same forced-pause harness: `0/20` failures. New CI run pending commit. |
-| 7 | E2E `50574725753` aifinder extension step | Earlier rerun failed downloading VS Code (`ETIMEDOUT` to `update.code.visualstudio.com`) | Rerun `50574725753` completed **success** for both aifinder and cypress. No workflow change made. |
+| 7 | E2E `50574725753` aifinder extension step | Earlier rerun failed downloading VS Code (`ETIMEDOUT` to `update.code.visualstudio.com`); rerun `50574725753` then passed both jobs. E2E on `ace6074` (`50723602679`): all steps, six question reports and extension report PASS, but the job failed with a runner `No space left on device` exception. `actions/cache` post step tried to save the 1.8 GB Ollama model cache after restoring it via `restore-keys`. | Changed E2E cache step to `actions/cache/restore@v5` (restore only). New E2E run pending commit. |
 
 Not fixed: plan-only model replies can still occur if the model ignores the
 prompt. Issue #6 is fixed in the working tree and awaits a new CI Test run.
@@ -42,6 +42,7 @@ CI E2E is green on rerun `50574725753`.
 | `internal/agent/behavior_rules_test.go` | Added prompt regression test for the behavior, callee and plan rules. |
 | `.github/workflows/test.yml` | Replaced `go-version: '1.26'` with `'stable'` + `check-latest: true` in 3 jobs. |
 | `.github/workflows/feature-smoke.yml` | Same in feature-smoke job. |
+| `.github/workflows/e2e.yml` | Ollama model cache restored with `actions/cache/restore@v5` only; no post-step save of the 1.8 GB cache on the runner. |
 | `internal/watcher/watcher.go` | Replaced per-event `time.AfterFunc` callbacks with a single `watchLoop` goroutine owning a `debounceTimer`, pending deadlines and a `debounceSettle` window. `Watch` delegates to `newWatchLoop(...).run(ctx)`; handlers run synchronously and in sorted path order. |
 
 Risk: prompt-only attempt-2 handling is model-dependent; no deterministic
@@ -106,14 +107,17 @@ loop; prompt text lives inline in `buildSystemPrompt`.
 
 ## 5. Results
 
-- **CI Test:** rerun `50574725494` failed `test (ollama_sdk)` only, on
+- **CI Test:** run `50723099657` on `ace6074` is **success** for all jobs:
+  `sandbox`, `test`, `test (ollama_sdk)`, `python`, `extension`, `smoke`.
+  Previous rerun `50574725494` had failed only `test (ollama_sdk)` on
   `TestDebounceGroupsEvents` (`1.31s`): `expected 1 handler call, got 2`.
-  Earlier failure run `50574725494` passed smoke, test, python, sandbox and
-  extension; the sandbox cache failure seen in run `50572509734` did not recur.
-- **CI E2E:** rerun `50574725753` is **success** for both jobs:
-  `e2e (aifinder)` and `e2e (cypress)`. All six question reports passed on
-  `c22`; the earlier aifinder extension step failed on an external VS Code
-  download timeout and passed on rerun.
+- **CI E2E:** `50574725753` on `4f5c6f3` is **success** for both jobs
+  (`e2e (aifinder)`, `e2e (cypress)`). On `ace6074`, run `50723602679`
+  passed every step and report (all six aifinder questions, cypress, extension
+  install/host/uninstall) but the job failed because the runner ran out of disk
+  in the `actions/cache` post-save step (`No space left on device`, annotation
+  on check-run `156521243198`). The workflow now restores the cache without
+  saving. A rerun on the workflow commit is pending.
 - **Local watcher evidence:** full unit/integration (`go test -count=1
   ./internal/... ./tests/unit/`) all packages ok; `internal/watcher`
   `-count=20` and `-race -count=5` ok; forced-pause old `1/20` failure vs new
@@ -130,13 +134,19 @@ loop; prompt text lives inline in `buildSystemPrompt`.
   `1/20`, new candidate failed `0/20`. CI E2E moved from failure (`50572517309`
   question failures; `50574725753` first run aifinder extension download
   timeout) to both jobs success on rerun `50574725753`.
-- New CI Test run for the watcher commit is pending; no Fisher/30-run
-  comparison exists, so final sign-off is still pending.
+- CI Test `50723099657` on `ace6074`: all jobs success (includes
+  `test (ollama_sdk)` where the watcher flake had failed twice).
+- E2E on `ace6074` `50723602679` moved from product-question failures to
+  all reports PASS; the remaining failure is the runner disk exhaustion from
+  `actions/cache` post-save, addressed by restore-only cache step. Final E2E
+  rerun pending; no Fisher/30-run comparison exists, so final sign-off is
+  still pending.
 
 ## 7. Decision and artifacts
 
 - Decision: **partial delivery**; issues 1–5 committed in `4f5c6f3`, watcher fix
-  ready to commit through the normal pre-commit hook.
+  committed in `ace6074` and Test green; E2E restore-only cache fix ready to
+  commit through the normal pre-commit hook.
 - Artifacts: worktree `/private/var/folders/8c/bhrcj62s08d21ytjs7ztl73w0000gn/T/opencode/teammate-c22`,
   binary `/private/var/folders/8c/bhrcj62s08d21ytjs7ztl73w0000gn/T/opencode/teammate-c22-bin`,
   forced-pause binaries `/private/var/folders/8c/bhrcj62s08d21ytjs7ztl73w0000gn/T/opencode/watcher-old.test`

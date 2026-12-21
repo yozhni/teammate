@@ -52,8 +52,10 @@ jobs:
           cache: npm
           cache-dependency-path: vscode/package-lock.json
 
-      - name: Cache Ollama models
-        uses: actions/cache@v5
+      # Restore only: the model cache is about 1.8 GB, and saving a duplicate
+      # copy in the post step exhausts the runner disk after the test work.
+      - name: Restore Ollama models
+        uses: actions/cache/restore@v5
         with:
           path: ~/.ollama/models
           key: ollama-${{ runner.os }}-${{ hashFiles('scripts/e2e/questions/*.json') }}
