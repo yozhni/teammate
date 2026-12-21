@@ -23,6 +23,25 @@ const defaultMaxSteps = 10
 // raw-call leak C12 removes.
 const maxMalformedCalls = 2
 
+// maxUnstructuredRetries is how many opening replies with neither a tool call
+// nor an <answer> block are sent back for a structured reply before the prose
+// is accepted as-is. A plan-only reply ("I will first find its definition")
+// is valid prose to the loop but no work to the tools; one reminder turns it
+// into the intended tool call. Replies after a tool result are not retried,
+// because measured call-less endings there were mostly correct answers.
+const maxUnstructuredRetries = 1
+
+// unstructuredReplyReminder tells the model why its call-less reply was not
+// treated as a final answer and shows both structured reply forms.
+const unstructuredReplyReminder = `Your reply contained neither a tool call nor an <answer> block. Reply with exactly one of:
+
+1. The tool call you intended, with a complete tag and valid JSON arguments:
+<tool name="search" args>{"query": "..."}</tool>
+2. The final answer:
+<answer>your answer here</answer>
+
+Do not reply with only a description of what you intend to do.`
+
 // maxFailedReads is how many read_file calls may fail in a row before the run
 // stops. The C12 batch shows both sides of the bound: c12b/q4-r1 invented five
 // paths and burned all ten steps, while c12b/q9-r1 failed the same path twice
@@ -127,6 +146,8 @@ func (a *Agent) Run(ctx context.Context, query string) (string, error) { //nolin
 	messages = append(messages, types.Message{Role: "user", Content: query})
 
 	malformedCalls := 0
+	unstructuredReplies := 0
+	usedTool := false
 	failedReads := 0
 	for step := 0; step < a.maxSteps; step++ {
 		messages = a.trimHistory(messages)
@@ -149,6 +170,8 @@ func (a *Agent) Run(ctx context.Context, query string) (string, error) { //nolin
 		toolCall, ok := parseToolCall(content)
 		if ok {
 			malformedCalls = 0
+			unstructuredReplies = 0
+			usedTool = true
 			var stopErr error
 			messages, failedReads, stopErr = a.runToolCall(ctx, toolCall, content, messages, failedReads)
 			if stopErr != nil {
@@ -163,14 +186,10 @@ func (a *Agent) Run(ctx context.Context, query string) (string, error) { //nolin
 			// Returning it puts "<tool …>" on stdout, the C12 defect; ask for a
 			// clean answer instead of executing the quoted call.
 			if startsWithToolTag(answer) {
-				malformedCalls++
-				if malformedCalls > maxMalformedCalls {
-					a.traceOutcome("unparseable tool call")
-					return "", fmt.Errorf("agent produced %d unparseable tool calls in a row; last reply: %s", malformedCalls, snippet(content, 200))
+				messages, err = a.retryMalformedCall(messages, content, malformedCallReminder, "answer began with tool syntax; asked for a clean answer", &malformedCalls)
+				if err != nil {
+					return "", err
 				}
-				a.traceOutcome("answer began with tool syntax; asked for a clean answer")
-				messages = append(messages, types.Message{Role: "assistant", Content: content})
-				messages = append(messages, types.Message{Role: "user", Content: malformedCallReminder})
 				continue
 			}
 			a.traceOutcome("answer")
@@ -182,18 +201,23 @@ func (a *Agent) Run(ctx context.Context, query string) (string, error) { //nolin
 		// back as the answer puts "<tool …>" on stdout, which is the defect
 		// C12 removes. Send the failure back instead, and fail the run if the
 		// model repeats it, rather than looping to max steps or returning the
-		// raw reply. Replies with no call tag at all stay prose (35 of the 39
-		// call-less endings measured were correct answers).
+		// raw reply. Opening replies with no call tag at all are retried once
+		// with the structured reply reminder; after a tool result, call-less
+		// prose is accepted as-is (35 of the 39 call-less endings measured were
+		// correct answers).
 		if hasToolTagOutsideAnswer(content) {
-			malformedCalls++
-			if malformedCalls > maxMalformedCalls {
-				a.traceOutcome("unparseable tool call")
-				return "", fmt.Errorf("agent produced %d unparseable tool calls in a row; last reply: %s", malformedCalls, snippet(content, 200))
+			messages, err = a.retryMalformedCall(messages, content, malformedCallReminder, "unparseable tool call; asked for a valid one", &malformedCalls)
+			if err != nil {
+				return "", err
 			}
-			a.traceOutcome("unparseable tool call; asked for a valid one")
-			messages = append(messages, types.Message{Role: "assistant", Content: content})
-			messages = append(messages, types.Message{Role: "user", Content: malformedCallReminder})
 			continue
+		}
+
+		if !usedTool {
+			if next, retried := a.retryUnstructuredReply(messages, content, &unstructuredReplies); retried {
+				messages = next
+				continue
+			}
 		}
 
 		a.traceOutcome("reply accepted without <answer>")
@@ -257,6 +281,37 @@ When you have the answer, respond with:
 Always explain your reasoning. Use tools to gather information before answering.`)
 
 	return sb.String()
+}
+
+// retryMalformedCall sends back a reply whose tool syntax did not parse, or
+// fails the run once the consecutive malformed-call budget is exhausted.
+func (a *Agent) retryMalformedCall(messages []types.Message, content, reminder, outcome string, malformedCalls *int) ([]types.Message, error) {
+	(*malformedCalls)++
+	if *malformedCalls > maxMalformedCalls {
+		a.traceOutcome("unparseable tool call")
+		return messages, fmt.Errorf("agent produced %d unparseable tool calls in a row; last reply: %s", *malformedCalls, snippet(content, 200))
+	}
+	a.traceOutcome(outcome)
+	return append(messages,
+		types.Message{Role: "assistant", Content: content},
+		types.Message{Role: "user", Content: reminder},
+	), nil
+}
+
+// retryUnstructuredReply sends a reply with no tool call and no <answer>
+// block back with the structured reply reminder while the retry budget allows.
+// It reports whether a retry was queued; false means the reply is accepted as
+// prose.
+func (a *Agent) retryUnstructuredReply(messages []types.Message, content string, replies *int) ([]types.Message, bool) {
+	if *replies >= maxUnstructuredRetries {
+		return messages, false
+	}
+	(*replies)++
+	a.traceOutcome("reply had no tool call or <answer>; asked for a structured reply")
+	return append(messages,
+		types.Message{Role: "assistant", Content: content},
+		types.Message{Role: "user", Content: unstructuredReplyReminder},
+	), true
 }
 
 // runToolCall executes one tool call, records its outcome, and appends the

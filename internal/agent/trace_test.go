@@ -50,7 +50,9 @@ func TestAgent_DebugTraceRecordsEachStep(t *testing.T) {
 
 func TestAgent_DebugTraceRecordsProseAcceptance(t *testing.T) {
 	searcher := createTestSearcher(t)
-	client := &mockLLMClient{responses: []string{"first prose"}}
+	// The first call-less reply is sent back for a structured reply; the
+	// repeat is accepted as prose, preserving the prose-fallback trace.
+	client := &mockLLMClient{responses: []string{"first prose", "first prose"}}
 
 	var buf bytes.Buffer
 	a := CreateAgent(client, searcher, 50*1024*1024, testBudget)
