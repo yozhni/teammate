@@ -318,6 +318,37 @@ func TestParseToolCall_XMLAttributeArguments(t *testing.T) {
 			wantOK:  false,
 		},
 		{
+			name:     "exact E2E body-name form",
+			content:  `<tool>find_definition</tool>{"name": "_extract_volume_spec"}`,
+			wantName: "find_definition",
+			wantArgs: `{"name": "_extract_volume_spec"}`,
+			wantOK:   true,
+		},
+		{
+			name:    "body-name with invalid JSON is rejected",
+			content: `<tool>find_definition</tool>{"name": }`,
+			wantOK:  false,
+		},
+		{
+			name:     "args marker with JSON inside tag",
+			content:  `<tool>find_references args>{"name": "loginPage.clickLogin"}</tool>`,
+			wantName: "find_references",
+			wantArgs: `{"name": "loginPage.clickLogin"}`,
+			wantOK:   true,
+		},
+		{
+			name:     "body-name with attributes inside tag",
+			content:  `<tool>find_definition name="loginPage.clickLogin" file="src/steps/*.js"</tool>`,
+			wantName: "find_definition",
+			wantArgs: `{"file":"src/steps/*.js","name":"loginPage.clickLogin"}`,
+			wantOK:   true,
+		},
+		{
+			name:    "args marker with invalid JSON is rejected",
+			content: `<tool>find_references args>{"name": }</tool>`,
+			wantOK:  false,
+		},
+		{
 			name:    "malformed attribute without equals is rejected",
 			content: `<tool name="graph_query" action callees></tool>`,
 			wantOK:  false,

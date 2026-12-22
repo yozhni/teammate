@@ -418,3 +418,95 @@ func TestDefinitionTool_SearchFallbackFileQualifier(t *testing.T) {
 		t.Errorf("file-qualified search fallback leaked core/database.py:\n%s", out)
 	}
 }
+
+// E2E run 51036140562 volume-spec-behavior attempt 2 and feature ingestion
+// both failed as "not defined in the index": the model guessed a file
+// qualifier that did not contain the symbol, and the exact file filter turned
+// a real declaration into a false negative. The scoped miss must preserve the
+// miss (no other-file declarations leaked) and tell the agent to retry without
+// the guessed file before concluding the symbol is undefined.
+func TestDefinitionTool_GuessedFileDoesNotHideDeclaration(t *testing.T) {
+	nodes := []*graph.Node{
+		{
+			Name: "_extract_volume_spec", Kind: graph.NodeFunction,
+			FilePath: "core/database.py", StartLine: 58, EndLine: 70,
+		},
+		{
+			Name: "teammate_e2e_marker", Kind: graph.NodeFunction,
+			FilePath: "core/e2e_feature.py", StartLine: 1, EndLine: 6,
+		},
+	}
+	tool := &DefinitionTool{searcher: definitionTestSearcher(t, nodes, nil)}
+
+	tests := []struct {
+		name   string
+		args   string
+		absent []string
+	}{
+		{
+			name:   "docker_utils.py guess",
+			args:   `{"name": "_extract_volume_spec", "file": "docker_utils.py"}`,
+			absent: []string{"core/database.py"},
+		},
+		{
+			name:   "feature marker with wrong file",
+			args:   `{"name": "teammate_e2e_marker", "file": "core/other.py"}`,
+			absent: []string{"core/e2e_feature.py"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := tool.Execute(context.Background(), json.RawMessage(tt.args))
+			if err != nil {
+				t.Fatalf("Execute failed: %v", err)
+			}
+			for _, want := range []string{`NO EXACT DEFINITION`, "retry find_definition without", `"file"`} {
+				if !strings.Contains(out, want) {
+					t.Errorf("output missing %q:\n%s", want, out)
+				}
+			}
+			for _, absent := range tt.absent {
+				if strings.Contains(out, absent) {
+					t.Errorf("file-scoped miss leaked %q:\n%s", absent, out)
+				}
+			}
+		})
+	}
+}
+
+// TestAgent_RetriesScopedDefinitionMissWithoutFile is the loop-level regression
+// for a guessed file qualifier: the model must see the retry hint, call
+// find_definition again without "file", and answer from the recovered
+// declaration instead of reporting the symbol as not defined.
+func TestAgent_RetriesScopedDefinitionMissWithoutFile(t *testing.T) {
+	nodes := []*graph.Node{{
+		Name: "_extract_volume_spec", Kind: graph.NodeFunction,
+		FilePath: "core/database.py", StartLine: 58, EndLine: 70,
+	}}
+	searcher := definitionTestSearcher(t, nodes, nil)
+	client := &mockLLMClient{responses: []string{
+		`<tool name="find_definition" args>{"name": "_extract_volume_spec", "file": "docker_utils.py"}</tool>`,
+		`<tool name="find_definition" args>{"name": "_extract_volume_spec"}</tool>`,
+		"<answer>It extracts volume specifications in core/database.py.</answer>",
+	}}
+
+	a := CreateAgent(client, searcher, 1<<20, testBudget)
+	answer, err := a.Run(context.Background(), "What does _extract_volume_spec do?")
+	if err != nil {
+		t.Fatalf("Run failed: %v", err)
+	}
+	if !strings.Contains(answer, "core/database.py") {
+		t.Errorf("answer = %q, want the recovered declaration", answer)
+	}
+	if client.calls != 3 {
+		t.Fatalf("LLM calls = %d, want 3 (wrong-file call, retry without file, answer)", client.calls)
+	}
+	firstResult := client.seen[1][len(client.seen[1])-1].Content
+	if !strings.Contains(firstResult, "retry find_definition without") {
+		t.Errorf("first tool result did not carry the retry hint: %q", firstResult)
+	}
+	secondResult := client.seen[2][len(client.seen[2])-1].Content
+	if !strings.Contains(secondResult, "core/database.py:58-70") {
+		t.Errorf("retry without file did not recover the declaration: %q", secondResult)
+	}
+}

@@ -314,6 +314,26 @@ func TestExtractAnswer_NoAnswer(t *testing.T) {
 	}
 }
 
+// The model sometimes uses <answer> as a label and puts the explanation after
+// the closing tag. Candidate 5 probe volume run 4 replied
+// "<answer>_extract_volume_spec</answer> is a function found in ..." and the
+// old extractor returned only the symbol, dropping the volume explanation and
+// failing the E2E expect_any matcher.
+func TestExtractAnswer_TrailingProseAfterBlock(t *testing.T) {
+	content := "<answer>_extract_volume_spec</answer> is a function found in the `core/database.py` file, designed to extract a measurable volume specification like '50 mL' from a query text. It uses a regular expression."
+	got := extractAnswer(content)
+	for _, want := range []string{"_extract_volume_spec", "measurable volume specification", "regular expression"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("extractAnswer missing %q: %q", want, got)
+		}
+	}
+
+	toolTail := `<answer>ok</answer><tool name="search" args>{"query": "x"}</tool>`
+	if got := extractAnswer(toolTail); got != "ok" {
+		t.Errorf("extractAnswer with trailing tool tag = %q, want ok", got)
+	}
+}
+
 func TestValidateAgentPath_AbsolutePath(t *testing.T) {
 	_, err := validateAgentPath("/etc/passwd")
 	if err == nil {

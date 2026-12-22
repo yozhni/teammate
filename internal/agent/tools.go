@@ -93,16 +93,19 @@ func (t *DefinitionTool) Execute(ctx context.Context, args json.RawMessage) (str
 		return "", fmt.Errorf("argument \"name\" holds only a kind word; pass the bare symbol name, e.g. \"Command\"")
 	}
 
-	exact, lookup, err := definitionNodes(t.searcher.GraphQuery(), name, params.File)
+	exact, lookup, err := definitionNodes(t.searcher.GraphQuery(), name)
 	if err != nil {
 		return "", err
 	}
 
 	// An exact declaration is authoritative; a search hit cannot improve on
-	// it and would only add noise. Search is the fallback for symbols the
-	// parser does not model, such as package-level variables.
-	if len(exact) > 0 {
-		return index.FormatDefinitionResult(name, exact, nil), nil
+	// it and would only add noise. A file qualifier narrows those declarations
+	// when it matches. When it does not match, report the miss with a retry
+	// hint so a guessed file cannot make the model label a real symbol as not
+	// defined, while still keeping explicit file-scoped output scoped.
+	matched := filterNodesIfFile(exact, params.File)
+	if len(matched) > 0 {
+		return index.FormatDefinitionResult(name, matched, nil), nil
 	}
 
 	results, err := t.searcher.Search(ctx, lookup, definitionSearchTopK)
@@ -110,21 +113,37 @@ func (t *DefinitionTool) Execute(ctx context.Context, args json.RawMessage) (str
 		return "", fmt.Errorf("search: %w", err)
 	}
 	if params.File != "" {
-		results = filterResultsByFile(results, params.File)
+		filtered := filterResultsByFile(results, params.File)
+		if len(filtered) > 0 {
+			return index.FormatDefinitionResult(name, nil, filtered), nil
+		}
+		if len(exact) > 0 || len(results) > 0 {
+			return formatDefinitionFileMiss(name, params.File), nil
+		}
+		results = filtered
 	}
 	return index.FormatDefinitionResult(name, exact, results), nil
 }
 
-// definitionNodes resolves exact declarations for name, optionally in one
-// file. A phrase such as "Command in cobra" has no exact node, but one of its
-// tokens does; it retries token by token before returning a miss and the
-// lookup term to use for the search fallback.
-func definitionNodes(gq *graph.Query, name, file string) ([]*graph.Node, string, error) {
+// formatDefinitionFileMiss reports that a file-qualified lookup found nothing
+// in that file. It deliberately does not print declarations from other files
+// (the file qualifier scopes the output), but tells the agent to retry without
+// "file" before concluding the symbol is not defined; the model guessed files
+// in CI E2E run 51036140562 and treated the scoped miss as a nonexistent
+// symbol.
+func formatDefinitionFileMiss(name, file string) string {
+	return fmt.Sprintf("NO EXACT DEFINITION for %q in %q.\nNo definition was found in that file. The file qualifier may be wrong; retry find_definition without \"file\" before concluding the symbol is not defined.", name, file)
+}
+
+// definitionNodes resolves exact declarations for name. A phrase such as
+// "Command in cobra" has no exact node, but one of its tokens does; it retries
+// token by token before returning a miss and the lookup term to use for the
+// search fallback.
+func definitionNodes(gq *graph.Query, name string) ([]*graph.Node, string, error) {
 	exact, err := exactDefinitionNodes(gq, name)
 	if err != nil {
 		return nil, name, err
 	}
-	exact = filterNodesIfFile(exact, file)
 	if len(exact) > 0 {
 		return exact, name, nil
 	}
@@ -133,7 +152,6 @@ func definitionNodes(gq *graph.Query, name, file string) ([]*graph.Node, string,
 		if tokenErr != nil {
 			return nil, name, tokenErr
 		}
-		tokenNodes = filterNodesIfFile(tokenNodes, file)
 		if len(tokenNodes) > 0 {
 			return tokenNodes, token, nil
 		}
@@ -218,10 +236,7 @@ func (t *ReferenceTool) Execute(ctx context.Context, args json.RawMessage) (stri
 	if err != nil {
 		return "", fmt.Errorf("find references: %w", err)
 	}
-	if params.File != "" {
-		callers = filterCallersByFile(callers, params.File)
-	}
-	return formatCallersForAgent(name, callers), nil
+	return formatCallersWithFile(name, params.File, callers), nil
 }
 
 // SearchTool searches indexed code by natural language query.
@@ -333,10 +348,26 @@ func executeCallers(gq *graph.Query, name, file string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("find callers: %w", err)
 	}
-	if file != "" {
-		results = filterCallersByFile(results, file)
+	return formatCallersWithFile(name, file, results), nil
+}
+
+// formatCallersWithFile filters callers to file. When the qualifier has no
+// match but the symbol has callers elsewhere, it reports those callers with a
+// note instead of a false "no callers" result, so a guessed file or directory
+// qualifier cannot hide a real call site. When the qualifier does match, only
+// matching callers are shown.
+func formatCallersWithFile(name, file string, callers []*graph.CallerResult) string {
+	if file == "" {
+		return formatCallersForAgent(name, callers)
 	}
-	return formatCallersForAgent(name, results), nil
+	filtered := filterCallersByFile(callers, file)
+	if len(filtered) > 0 || len(callers) == 0 {
+		return formatCallersForAgent(name, filtered)
+	}
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "No callers of %q in %q. Callers outside that file:\n", name, file)
+	sb.WriteString(formatCallersForAgent(name, callers))
+	return sb.String()
 }
 
 // formatCallersForAgent adds the caller/callee direction reminder to caller

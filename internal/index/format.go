@@ -212,14 +212,29 @@ func FormatReferences(name string, callers []*graph.CallerResult) string {
 	seen := make(map[string]bool)
 	var names []string
 	for _, c := range callers {
-		fmt.Fprintf(&sb, "- `%s` at %s\n", c.Caller.Name, c.CallSite)
-		if !seen[c.Caller.Name] {
-			seen[c.Caller.Name] = true
-			names = append(names, "`"+c.Caller.Name+"`")
+		caller := referenceCallerName(c)
+		fmt.Fprintf(&sb, "- `%s` at %s\n", caller, c.CallSite)
+		if !seen[caller] {
+			seen[caller] = true
+			names = append(names, "`"+caller+"`")
 		}
 	}
 	fmt.Fprintf(&sb, "Callers: %s (%d call %s).\n", strings.Join(names, ", "), len(callers), pluralWord(len(callers), "site", "sites"))
 	return sb.String()
+}
+
+// referenceCallerName returns the display name for a caller. A top-level call
+// has no enclosing function, so its caller node is a module named after the
+// file's basename; show the full file path instead so a file-path question
+// cannot be answered with an ambiguous basename such as login.js.
+func referenceCallerName(c *graph.CallerResult) string {
+	if c == nil || c.Caller == nil {
+		return ""
+	}
+	if c.Caller.Kind == graph.NodeModule && c.Caller.FilePath != "" {
+		return c.Caller.FilePath
+	}
+	return c.Caller.Name
 }
 
 // pluralWord picks the singular or plural noun for n.

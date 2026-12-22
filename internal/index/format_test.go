@@ -240,3 +240,29 @@ func TestFormatReferences(t *testing.T) {
 		t.Errorf("single-caller summary missing the caller name:\n%s", single)
 	}
 }
+
+// A top-level call site has a module caller named after the file basename.
+// Showing only login.js hid step_definitions/login.js from the model in CI
+// E2E run 51036140562 (cypress login-step-definition attempt 2 answered
+// "login.js"). The full path must be the caller name so the file-path answer
+// is directly in the tool output.
+func TestFormatReferences_ModuleCallerShowsFilePath(t *testing.T) {
+	path := "cypress/e2e/step_definitions/login.js"
+	out := FormatReferences("loginPage.clickLogin()", []*graph.CallerResult{
+		{
+			Caller:   &graph.Node{Name: "login.js", Kind: graph.NodeModule, FilePath: path},
+			CallSite: path + ":27",
+		},
+	})
+	for _, want := range []string{
+		"- `" + path + "` at " + path + ":27",
+		"Callers: `" + path + "` (1 call site).",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "Callers: `login.js`") {
+		t.Errorf("module caller displayed as basename:\n%s", out)
+	}
+}

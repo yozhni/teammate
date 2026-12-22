@@ -179,3 +179,149 @@ func TestReferenceOutput_StatesIncomingAndCalleeRoute(t *testing.T) {
 		})
 	}
 }
+
+// moduleCallerSearcher builds the cypress shape from CI E2E run 51036140562:
+// clickLogin is declared in cypress/pages/LoginPage.js and called from a
+// top-level Cucumber callback in cypress/e2e/step_definitions/login.js, so the
+// caller is a module node named login.js.
+func moduleCallerSearcher(t *testing.T) *agentSearcher {
+	t.Helper()
+
+	store, err := graph.CreateStore(filepath.Join(t.TempDir(), "graph.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	if _, err := store.UpsertNode(&graph.Node{
+		Name: "clickLogin", Kind: graph.NodeFunction,
+		FilePath: "cypress/pages/LoginPage.js", StartLine: 17, EndLine: 19,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	callerID, err := store.UpsertNode(&graph.Node{
+		Name: "login.js", Kind: graph.NodeModule,
+		FilePath: "cypress/e2e/step_definitions/login.js", StartLine: 1, EndLine: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	refID, err := store.UpsertNode(&graph.Node{
+		Name: "loginPage.clickLogin", Kind: graph.NodeReference,
+		FilePath: "cypress/e2e/step_definitions/login.js", StartLine: 27, EndLine: 27,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.UpsertEdge(&graph.Edge{
+		SourceID: callerID, TargetID: refID, Kind: graph.EdgeCalls,
+		FilePath: "cypress/e2e/step_definitions/login.js", LineNumber: 27,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return &agentSearcher{query: graph.CreateQuery(store)}
+}
+
+// TestReferenceTool_GuessedFileDoesNotHideCaller covers the two CI E2E
+// 51036140562 cypress login-step-definition failure modes: a guessed file or
+// directory qualifier must not turn a real call site into "No call references
+// found", and the module caller must be displayed with its full file path
+// (attempt 2 answered only "login.js").
+func TestReferenceTool_GuessedFileDoesNotHideCaller(t *testing.T) {
+	searcher := moduleCallerSearcher(t)
+	const path = "cypress/e2e/step_definitions/login.js"
+	tests := []struct {
+		name       string
+		tool       Tool
+		args       string
+		wantSubstr []string
+		wantAbsent []string
+	}{
+		{
+			name: "bare reference shows module caller file path",
+			tool: &ReferenceTool{searcher: searcher},
+			args: `{"name": "loginPage.clickLogin()"}`,
+			wantSubstr: []string{
+				"- `" + path + "` at " + path + ":27",
+				"Callers: `" + path + "` (1 call site).",
+			},
+			wantAbsent: []string{"Callers: `login.js`"},
+		},
+		{
+			name: "guessed directory qualifier falls back to outside callers",
+			tool: &ReferenceTool{searcher: searcher},
+			args: `{"name": "loginPage.clickLogin()", "file": "step_definitions"}`,
+			wantSubstr: []string{
+				`No callers of "loginPage.clickLogin()" in "step_definitions". Callers outside that file:`,
+				path,
+			},
+			wantAbsent: []string{"No call references found"},
+		},
+		{
+			name: "guessed file path in graph_query callers falls back",
+			tool: &GraphQueryTool{searcher: searcher},
+			args: `{"action": "callers", "name": "loginPage.clickLogin()", "file": "stepDefinitions/loginPageSteps.js"}`,
+			wantSubstr: []string{
+				`No callers of "loginPage.clickLogin()" in "stepDefinitions/loginPageSteps.js". Callers outside that file:`,
+				path,
+			},
+			wantAbsent: []string{"No call references found"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := tt.tool.Execute(context.Background(), json.RawMessage(tt.args))
+			if err != nil {
+				t.Fatalf("Execute failed: %v", err)
+			}
+			for _, want := range tt.wantSubstr {
+				if !strings.Contains(out, want) {
+					t.Errorf("output missing %q:\n%s", want, out)
+				}
+			}
+			for _, absent := range tt.wantAbsent {
+				if strings.Contains(out, absent) {
+					t.Errorf("output contains %q:\n%s", absent, out)
+				}
+			}
+		})
+	}
+}
+
+// TestAgent_ExecutesBodyNameReferenceCallWithGuessedFile is the loop-level
+// regression for the malformed body-name tool call and guessed file qualifier
+// observed in local reproduction of the cypress login-step-definition failure.
+func TestAgent_ExecutesBodyNameReferenceCallWithGuessedFile(t *testing.T) {
+	searcher := moduleCallerSearcher(t)
+	const call = `<tool>find_references</tool>{"name": "loginPage.clickLogin()", "file": "step_definitions"}`
+	client := &mockLLMClient{responses: []string{call, "<answer>cypress/e2e/step_definitions/login.js</answer>"}}
+
+	a := CreateAgent(client, searcher, 50*1024*1024, testBudget)
+	a.tools = []Tool{&ReferenceTool{searcher: searcher}}
+
+	answer, err := a.Run(context.Background(), "Which step definition file calls loginPage.clickLogin()?")
+	if err != nil {
+		t.Fatalf("Run failed: %v", err)
+	}
+	if answer != "cypress/e2e/step_definitions/login.js" {
+		t.Errorf("answer = %q, want cypress/e2e/step_definitions/login.js", answer)
+	}
+	if client.calls != 2 {
+		t.Fatalf("LLM calls = %d, want 2", client.calls)
+	}
+	second := client.seen[1]
+	last := second[len(second)-1].Content
+	if !strings.Contains(last, "Tool result for find_references") {
+		t.Errorf("body-name call was not executed as a tool call: %q", last)
+	}
+	if !strings.Contains(last, "cypress/e2e/step_definitions/login.js") {
+		t.Errorf("tool result did not expose the caller file path: %q", last)
+	}
+	if strings.Contains(last, "No call references found") {
+		t.Errorf("tool result falsely claimed no callers: %q", last)
+	}
+}

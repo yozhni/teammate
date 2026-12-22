@@ -256,6 +256,11 @@ When the question names a file and asks which function in that file calls a
 symbol, call find_references with the bare symbol name and "file" set to that
 file. Answer only from that file-filtered callers result.
 
+When the question asks which file calls a symbol, answer with the file path from
+the call site exactly as shown, not only the caller name or file basename. After
+find_references returns callers, answer from that result; do not call graph_query
+action "callees" to confirm a caller question.
+
 When the question asks what a symbol does or how it behaves, call
 find_definition, then read_file the definition body and answer from that code.
 A call site alone does not describe behavior.
@@ -270,7 +275,8 @@ find_references; use graph_query action "callees" for outgoing calls.
 
 When the question names a file and a symbol, pass that file from the question as
 "file" to find_definition, find_references, or graph_query. Use the file named in
-the question, never a different file.
+the question, never a different file. Omit "file" when the question names no
+file; never guess or invent one.
 
 For a question about which function a symbol calls, call graph_query with
 action "callees" first, before any other tool. Do not call find_references for
@@ -282,7 +288,8 @@ call in the same reply.
 If find_definition begins with NO EXACT DEFINITION, the symbol is not defined in
 the index. Begin your answer with "<name> is not defined in the index." Do not
 name a file as its definition; search results for a similar name are not the
-requested symbol.
+requested symbol. Exception: if the result says the file qualifier may be wrong,
+call find_definition again without "file" before answering.
 
 When you need to use a tool, respond with:
 <tool name="tool_name" args>{"arg1": "value1"}</tool>
@@ -423,7 +430,98 @@ func parseToolCall(content string) (toolCall, bool) {
 			}
 		}
 	}
-	return parseToolAttributeCall(header)
+	if call, ok := parseToolAttributeCall(header); ok {
+		return call, true
+	}
+	return parseToolBodyNameCall(header)
+}
+
+// parseToolBodyNameCall parses malformed forms where the model puts the tool
+// name in the body of an empty <tool> tag instead of its name attribute:
+//
+//	<tool>find_definition</tool>{"name": "symbol"}
+//	<tool>find_references args>{"name": "symbol"}</tool>
+//	<tool>find_definition name="symbol" file="x.go"></tool>
+//
+// The name must be an identifier and the arguments must be one balanced valid
+// JSON object or a non-empty set of key=value attributes.
+func parseToolBodyNameCall(header string) (toolCall, bool) {
+	const openTag = "<tool>"
+	if !strings.HasPrefix(header, openTag) {
+		return toolCall{}, false
+	}
+	rest := header[len(openTag):]
+	closeAt := strings.Index(rest, "</tool>")
+	if closeAt == -1 {
+		return toolCall{}, false
+	}
+	body := strings.TrimSpace(rest[:closeAt])
+	after := rest[closeAt+len("</tool>"):]
+
+	nameEnd := leadingToolIdentifier(body)
+	if nameEnd == 0 {
+		return toolCall{}, false
+	}
+	name := body[:nameEnd]
+	tail := strings.TrimSpace(body[nameEnd:])
+
+	// <tool>NAME</tool>{...}
+	if tail == "" {
+		brace := strings.IndexByte(after, '{')
+		if brace == -1 {
+			return toolCall{}, false
+		}
+		args, ok := jsonObject(after[brace:])
+		if !ok {
+			return toolCall{}, false
+		}
+		return toolCall{Name: name, Args: args}, true
+	}
+
+	// <tool>NAME args>{...}</tool> and <tool>NAME>{...}</tool>
+	jsonTail := strings.TrimPrefix(tail, "args")
+	if jsonTail != tail {
+		jsonTail = strings.TrimLeft(jsonTail, " \t\r\n")
+		jsonTail = strings.TrimPrefix(jsonTail, "=")
+		jsonTail = strings.TrimPrefix(jsonTail, ">")
+		jsonTail = strings.TrimSpace(jsonTail)
+	}
+	if strings.HasPrefix(jsonTail, "{") {
+		args, ok := jsonObject(jsonTail)
+		if !ok {
+			return toolCall{}, false
+		}
+		return toolCall{Name: name, Args: args}, true
+	}
+
+	// <tool>NAME key="value" ...</tool>
+	attrs, ok := scanToolAttributes("<tool " + tail)
+	if !ok {
+		return toolCall{}, false
+	}
+	return toolCallFromAttributes(name, attrs)
+}
+
+// leadingToolIdentifier returns the length of the identifier prefix of s.
+func leadingToolIdentifier(s string) int {
+	if s == "" || !isToolIdentifierStart(s[0]) {
+		return 0
+	}
+	end := 1
+	for end < len(s) && isToolIdentifierByte(s[end]) {
+		end++
+	}
+	return end
+}
+
+// isToolIdentifierStart reports whether b can start a tool identifier.
+func isToolIdentifierStart(b byte) bool {
+	return b == '_' || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+// isToolIdentifierByte reports whether b can continue a tool identifier.
+func isToolIdentifierByte(b byte) bool {
+	return isToolIdentifierStart(b) || (b >= '0' && b <= '9')
 }
 
 // toolAttribute is one key="value" pair from a <tool ...> opening tag.
@@ -453,12 +551,22 @@ func parseToolAttributeCall(header string) (toolCall, bool) {
 	}
 
 	name := ""
-	args := make(map[string]string)
+	var argAttrs []toolAttribute
 	for _, attr := range attrs {
 		if name == "" && isToolNameAttribute(attr.key) {
 			name = attr.value
 			continue
 		}
+		argAttrs = append(argAttrs, attr)
+	}
+	return toolCallFromAttributes(name, argAttrs)
+}
+
+// toolCallFromAttributes builds a call from an explicit tool name and its
+// argument attributes. A tag with no argument attributes is rejected.
+func toolCallFromAttributes(name string, attrs []toolAttribute) (toolCall, bool) {
+	args := make(map[string]string)
+	for _, attr := range attrs {
 		if attr.key == "args" {
 			continue
 		}
@@ -601,6 +709,11 @@ func extractAnswer(content string) string {
 			parts = append(parts, part)
 		}
 		rest = rest[end+len("</answer>"):]
+	}
+	if len(parts) > 0 {
+		if tail := strings.TrimSpace(rest); tail != "" && !strings.Contains(tail, "<tool") && !strings.Contains(tail, "<answer") && !strings.Contains(tail, "</answer") {
+			parts = append(parts, tail)
+		}
 	}
 	return strings.Join(parts, " ")
 }

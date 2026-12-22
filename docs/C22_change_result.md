@@ -1,6 +1,6 @@
 # C22 change result
 
-Status: **PARTIAL — issues 1–10 committed (`4f5c6f3`, `ace6074`, `3289f84`, `b5a058e`, `e881245`, `3dbeb18`); CI Test `50744319759` green; E2E `50744328071` cypress success, aifinder failed `search-products-call`. Issue 11 (duplicate-definition file qualifier, caller/callee output direction, XML-attribute tool call form) is fixed in the working tree with local old/new probes; final CI E2E run pending.** Full 10-question 30-run live batches were not run on the local macOS workstation (the local probes cover the failing question only; the workflow runs the full E2E set in CI).
+Status: **PARTIAL — issues 1–11 committed through `3665986`; CI Test `51036140000` green on `3665986`; E2E `51036140562` failed cypress `login-step-definition` and aifinder `volume-spec-behavior` plus feature ingestion. Issue 12 (guessed-file false negatives, module caller path, malformed body-name tool calls, trailing prose after `<answer>`) is fixed in the working tree with local probes and full checks; final CI E2E run pending.** Full 10-question 30-run live batches were not run on the local macOS workstation (the local probes cover the failing questions only; the workflow runs the full E2E set in CI).
 
 ## 0. Setup
 
@@ -13,7 +13,11 @@ Status: **PARTIAL — issues 1–10 committed (`4f5c6f3`, `ace6074`, `3289f84`, 
   issue 11 baseline `teammate-current` (`3dbeb18`)
   `cdf0119baaeee1776a9bbdcc0c6a807088cd41b29247a8f6e5f0a15e9a25987a`;
   issue 11 candidate `teammate-candidate2`
-  `493264621087c72a168b454621e897a83a48ea7418d6479ce2c57d4d49a3059f`.
+  `493264621087c72a168b454621e897a83a48ea7418d6479ce2c57d4d49a3059f`;
+  issue 12 candidate5 `teammate-candidate5`
+  `959be1912e7440ec76e2af813594d948c5cccbfe5af77452dfeea7f28927a997`;
+  issue 12 candidate6 `teammate-candidate6`
+  `b94e802ae9ce83b87e1d9a14e3849d6e9b829af82254449b073dc9815da56c44`.
 - Question set: `scripts/e2e/questions/cypress.json` (5) and
   `scripts/e2e/questions/aifinder.json` (5); model from earlier config
   `qwen2.5:3b` (`agent_model`), config example
@@ -38,6 +42,7 @@ Status: **PARTIAL — issues 1–10 committed (`4f5c6f3`, `ace6074`, `3289f84`, 
 | 9 | E2E `50729920933` cypress `click-login-behavior` | Run `50729920933` on `b5a058e`: aifinder was **success** (all six questions and extension steps PASS); cypress passed 5/6 questions and failed `click-login-behavior`. Both attempts (7.3s, 6.8s) returned only a plan with no tool call: attempt 1 `To determine what \`clickLogin\` does, I will first find its definition to read its code and understand its functionality.`; attempt 2 `... and then read the definition body ...`. Local reproduction against Ollama `qwen2.5:3b` and the cypress clone: old binary `teammate-current` (sha `963ad566...`, `b5a058e`) returned plan-only prose 5/10 runs (fresh index run earlier 8/10); the run loop accepted call-less replies as final answers. | Added a generic structured-reply retry for opening replies (before any tool call) with neither a tool call nor `<answer>`: one reminder showing both `<tool>` and `<answer>` forms, then prose fallback. Local new binary `teammate-final` (sha `becf8024...`): 0/10 plan-only, 9/10 answered (1 failure was pre-existing malformed-path read retries hitting `maxFailedReads`, not plan-only). Final CI E2E run pending commit. |
 | 10 | E2E `50739102156` aifinder `sync-calls-connection` | Run `50739102156` on `e881245`: cypress passed and aifinder passed 5/6 questions; `sync-calls-connection` failed both attempts with `get_connection` and `register_vector` instead of `sync_products` (expected function in `core/sync.py` calling `get_connection`). Local old-binary probe (`teammate-final`, 5 runs) gave wrong/ambiguous answers and only 2/5 even contained `sync_products`; traces showed the model passing `{"name": "get_connection", "file": "core/sync.py"}` to `find_references` and receiving `unknown argument "file"`, then listing all cross-file callers and misreading them. | Added optional `file` qualifier to `find_references` and `graph_query` `callers` (shared `filterCallersByFile`), updated tool descriptions and added a generic prompt rule for file-scoped caller questions. Local new binary `teammate-r3` (sha `cdf0119b...`): 10/10 answered `sync_products` and the trace shows the file-filtered `find_references` call succeeded. Committed in `3dbeb18`; CI Test `50744319759` green; E2E `50744328071` cypress success, aifinder passed `sync-calls-connection` and failed `search-products-call` (#11). |
 | 11 | E2E `50744328071` aifinder `search-products-call` | Two duplicate `search_products` declarations exist: `core/database.py:71-155` calls `execute_query`, while `core/search.py:31-38` is the asked definition and calls `pg_search`. Attempt 1 answered `execute_query` from `core/database.py`; attempt 2 answered `execute_query` via `core/database.py`. `find_definition` accepted only `name`, so the model saw both definitions (`database.py` first) and queried the wrong one; single-node callee output omitted the resolved file; implementor output was mislabelled `Callees of`; caller output lacked an incoming/outgoing hint; and one local run emitted `<tool name="graph_query" action="callees" name="search_products" file="core/search.py"></tool>` three times, which the parser rejected. | Exact-prompt 30-run batches: baseline `teammate-current` (`3dbeb18`) 20/30 matched (`pg_search` present; 10 non-clean: 5 wrong callee `execute_query`, 2 said no callee, 2 `NO EXACT DEFINITION`, 1 search-results explanation); candidate2 30/30 matched (all rc=0, no raw `<tool` on stdout). 5 candidate replies reversed subject/object phrasing but still named `pg_search` and pass the E2E `expect_all` matcher. Added `file` qualifier to `find_definition` (graph and search fallback); disambiguation hint on multiple definitions; resolved file in single callee/implementor headings; fixed implementor heading; caller output now says callers are incoming and points to `graph_query` `action:"callees"`; prompt rules for file qualifiers and callee-first tool choice; XML-attribute tool call parsing. Final CI E2E run pending. |
+| 12 | E2E `51036140562` aifinder `volume-spec-behavior` + feature ingestion, cypress `login-step-definition` | `volume-spec-behavior` attempt 1 emitted unparseable `<tool>find_definition</tool>{"name": "_extract_volume_spec"}` three times; attempt 2 answered not defined after the model guessed `docker_utils.py` and the exact file filter hid `core/database.py`. Feature ingestion re-indexed 24 files/369 chunks but both answers said `teammate_e2e_marker` not defined (same guessed-file path). Cypress attempt 1 hit max steps; attempt 2 answered only `login.js` while call site was `cypress/e2e/step_definitions/login.js`; local traces also showed malformed `<tool>find_definition name="..." file="..."></tool>` and `<tool>find_references args>{...}</tool>` forms. | Local candidate 5 (`teammate-candidate5`): cypress 5/5, feature 5/5, search-products regression 5/5, volume 4/5; the one volume miss returned `<answer>_extract_volume_spec</answer> is a function ...` and candidate 6 `extractAnswer` fix passed candidate 6 volume 5/5. Full local gate on candidate 6: gofmt clean, vet/build ok, lint 0 issues, all 15 internal/unit packages ok, race agent/index ok. Base `3665986` + new tests fails as expected (`c24-probe/base-red-12-final.log`). Final CI E2E run pending. |
 
 Not fixed: the issue 9 guard only covers opening replies before the first tool
 call; a post-tool call-less plan could still be returned (not observed after
@@ -68,6 +73,11 @@ rules remain model-dependent and are regression-checked by CI E2E.
 | `internal/agent/behavior_rules_test.go` | Added the new caller/callee direction rule to the prompt regression assertions. |
 | `internal/watcher/watcher.go` | Replaced per-event `time.AfterFunc` callbacks with a single `watchLoop` goroutine owning a `debounceTimer`, pending deadlines and a `debounceSettle` window. `Watch` delegates to `newWatchLoop(...).run(ctx)`; handlers run synchronously and in sorted path order. |
 
+| `internal/agent/tools.go` | Issue 12: `find_definition` keeps file-scoped misses scoped but adds a retry hint when a guessed file has no match; module caller fallback for `find_references`/`graph_query callers`; `formatDefinitionFileMiss` and `formatCallersWithFile` recover without leaking unrelated file declarations when the qualifier matches. |
+| `internal/agent/agent.go` | Issue 12: added `parseToolBodyNameCall` for `<tool>NAME</tool>{...}`, `<tool>NAME args>{...}</tool>`, and `<tool>NAME attrs...</tool>` forms; prompt rules for answering caller file paths, omitting a file not named in the question, and retrying a scoped definition miss without `file`; `extractAnswer` keeps safe trailing prose after a complete `</answer>`. |
+| `internal/index/format.go` | Issue 12: module callers (top-level/script call sites) display `Caller.FilePath` instead of an ambiguous basename such as `login.js`. |
+| `internal/agent/{definition_tool_test,reference_tool_test,toolcall_test,behavior_rules_test,agent_test}.go`, `internal/index/format_test.go` | Issue 12 regression tests for guessed files, retry loop, malformed tool calls, module caller paths, prompt rules, and trailing answer prose. Existing tests were retained unchanged. |
+
 Risk: the issue 9 retry is structural but only covers opening replies before
 the first tool call, and one reminder is the bound before prose fallback;
 post-tool calls can still end on prose. Prompt-only behavior/callee rules remain
@@ -94,6 +104,15 @@ model-dependent and are checked by the CI E2E regression run.
 | `TestGraphQueryTool_ImplementorsHeading` | Implementor heading says `Implementors of Reader in reader.go:5:`, not `Callees of`; fails on base `3dbeb18`. |
 | `TestParseToolCall_XMLAttributeArguments` | Exact failing XML-attribute call parses with tool `graph_query` and args `{"action":"callees","file":"core/search.py","name":"search_products"}`; self-closing/single-quote rows parse; name-only and malformed rows reject. Fails on base `3dbeb18`. |
 | `TestAgent_ExecutesXMLAttributeToolCall` | Loop-level replay of the exact XML-attribute reply executes `graph_query` in call 1 and returns `pg_search`; fails on base `3dbeb18` (reply rejected as malformed, no tool result). |
+
+| `TestDefinitionTool_GuessedFileDoesNotHideDeclaration` | File-scoped miss keeps unrelated definitions hidden but includes the retry hint; fails on base `3665986` (no hint). Does not modify the existing `TestDefinitionTool_FileQualifier` miss assertion. |
+| `TestAgent_RetriesScopedDefinitionMissWithoutFile` | Loop-level: wrong-file call returns retry hint, model calls again without `file`, declaration is recovered; fails on base `3665986`. |
+| `TestReferenceTool_GuessedFileDoesNotHideCaller` | Bare reference exposes the full module caller path; guessed directory/file qualifier returns outside callers instead of false `No call references found`; fails on base `3665986`. |
+| `TestAgent_ExecutesBodyNameReferenceCallWithGuessedFile` | Body-name tool call executes and its result exposes `cypress/e2e/step_definitions/login.js`; fails on base `3665986`. |
+| `TestFormatReferences_ModuleCallerShowsFilePath` | Module caller prints the full path, not `login.js`; fails on base `3665986`. |
+| `TestParseToolCall_XMLAttributeArguments` (added rows) | Parses `<tool>NAME</tool>{...}`, `<tool>NAME args>{...}</tool>`, and `<tool>NAME attrs</tool>`; rejects invalid JSON; fails on base `3665986`. |
+| `TestSystemPrompt_BehaviorCalleeAndPlanRules` (updated) | Keeps existing rules unchanged and adds caller-file, omit-file, and retry-hint assertions; fails on base `3665986`. |
+| `TestExtractAnswer_TrailingProseAfterBlock` | Keeps safe trailing prose after `</answer>` while excluding trailing tool tags; fails on base `3665986`. |
 
 ## 4. Old and new tests / checks
 
@@ -130,6 +149,10 @@ New worktree:
 | issue 11 candidate checks | `gofmt -l .`; `go build ./...`; `go vet ./...`; `golangci-lint run`; `go test -count=1 ./internal/... ./tests/unit/`; targeted new tests | clean; 15/15 packages ok; 0 issues; targets pass; race ok 77.7s after idle rerun. |
 | watcher flake under load | Pre-commit hook first run during the local 30-run probe failed `TestSupportedExtensions` (expected 3, got 1); same test plus debounce/serialization tests passed 10/10 when idle (`go test -count=10 ./internal/watcher -run 'TestSupportedExtensions|TestDebounceGroupsEvents|TestHandlerInvocationsSerialized'`). | Load-related timing flake in existing test; no product change to watcher in issue 11. |
 | issue 11 race | `go test -race -count=1 ./internal/agent` rerun after probe completed | ok 77.7s (`c24-probe/race-agent-r2.log`); first run timed out at 10m in `TestRunFeature_RefusesModifiedOracle` while probe/other tests ran concurrently. |
+
+| new issue 12 tests on base | `git archive 3665986` + issue 12 test files, targeted tests | fails as expected: trailing answer, prompt rules, guessed-file retry, reference path/fallback, body-name parser, module caller path (`c24-probe/base-red-12-final.log`). |
+| issue 12 candidate 6 full gate | `gofmt -l .`; `go vet ./...`; `go build -o /dev/null ./cmd/teammate`; `golangci-lint run`; `go test -count=1 ./internal/... ./tests/unit/`; `go test -race -count=1 ./internal/agent ./internal/index` | clean/ok/0 issues; 15 packages ok; race ok (agent 73.1s, index 22.6s). |
+| issue 12 local live probes | candidate 5: cypress 5/5, feature 5/5, search 5/5, volume 4/5; candidate 6 volume 5/5 | all E2E matcher checks pass after candidate 6 fix; artifacts `c24-probe/issue12-c5` and `c24-probe/issue12-c6-vol`. |
 
 ### 3a. Static review — no hardcoding
 
@@ -212,6 +235,7 @@ loop; prompt text lives inline in `buildSystemPrompt`.
   `/private/var/folders/8c/bhrcj62s08d21ytjs7ztl73w0000gn/T/opencode/c24-probe/`
   (`base/` and `candidate2/`); Fisher exact two-sided p = 0.0008 for matches
   (30/30 vs 20/30).
+- **Local issue 12 probes:** Candidate 5 (`959be191...`) exact prompts on the local indexed clones: cypress `login-step-definition` 5/5 contained `step_definitions/login.js`; feature `teammate_e2e_marker` 5/5 contained `core/e2e_feature.py`; `search-products-call` regression 5/5 contained `pg_search`; `volume-spec-behavior` 4/5 passed the E2E `expect_all`/`expect_any` matcher. Run 4 failed only because `<answer>_extract_volume_spec</answer>` dropped the explanation after the tag. Candidate 6 (`b94e802a...`) adds safe trailing prose extraction and passed volume 5/5 (`c24-probe/issue12-c6-vol`). Candidate 5 run 4 trace showed the guessed-file fix active and the read of `core/database.py:58-68`. Earlier candidate 4 partial probe had cypress 10/10 and volume 2/2 before cancellation. Base-red log: `c24-probe/base-red-12-final.log`.
 - **Protocol gap:** full 10-question 30-run live batches, full timing ledger
   and full tool census were not run on the local host; the local 30+30 batch
   covers the single failing question. The CI E2E run is a regression check for
@@ -234,6 +258,7 @@ loop; prompt text lives inline in `buildSystemPrompt`.
 - E2E on `b5a058e` `50729920933`: aifinder passed all six questions and all
   extension steps; cypress passed 5/6 and failed `click-login-behavior` on
   plan-only replies (fix #9 in `e881245`).
+- E2E on `3665986` `51036140562`: Test `51036140000` **success**; E2E cypress failed `login-step-definition`, aifinder failed `volume-spec-behavior` and feature ingestion (issue 12). Working tree candidate 6 passes local probes and full local gate; final CI E2E pending.
 - E2E on `e881245` `50739102156`: cypress **success**; aifinder 5/6, failing
   `sync-calls-connection` on cross-file caller selection (fix #10 in working
   tree). Final E2E rerun pending; no Fisher/30-run comparison exists, so final
