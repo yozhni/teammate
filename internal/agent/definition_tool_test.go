@@ -327,3 +327,94 @@ func TestAgent_FindDefinitionLoopsBack(t *testing.T) {
 		t.Errorf("tool result did not reach the model:\n%s", toolResults)
 	}
 }
+
+// E2E run 50744328071 failed search-products-call because search_products is
+// declared in both core/database.py and core/search.py. find_definition had no
+// way to select the file named in the question, so the model saw both
+// definitions (database.py first) and graph-queried the wrong one. The tool
+// must accept the same optional file qualifier as graph_query and
+// find_references.
+func TestDefinitionTool_FileQualifier(t *testing.T) {
+	nodes := []*graph.Node{
+		{
+			Name: "search_products", Kind: graph.NodeFunction,
+			FilePath: "core/database.py", StartLine: 71, EndLine: 155,
+		},
+		{
+			Name: "search_products", Kind: graph.NodeFunction,
+			FilePath: "core/search.py", StartLine: 31, EndLine: 38,
+		},
+	}
+	tool := &DefinitionTool{searcher: definitionTestSearcher(t, nodes, nil)}
+
+	tests := []struct {
+		name       string
+		args       string
+		wantSubstr []string
+		wantAbsent []string
+	}{
+		{
+			name:       "bare name reports both definitions and disambiguation",
+			args:       `{"name": "search_products"}`,
+			wantSubstr: []string{"core/database.py:71-155", "core/search.py:31-38", "Multiple definitions found"},
+		},
+		{
+			name:       "file selects the matching definition",
+			args:       `{"name": "search_products", "file": "core/search.py"}`,
+			wantSubstr: []string{"core/search.py:31-38"},
+			wantAbsent: []string{"core/database.py", "Multiple definitions found"},
+		},
+		{
+			name:       "leading dot-slash file matches",
+			args:       `{"name": "search_products", "file": "./core/search.py"}`,
+			wantSubstr: []string{"core/search.py:31-38"},
+			wantAbsent: []string{"core/database.py"},
+		},
+		{
+			name:       "file with no matching declaration is a miss",
+			args:       `{"name": "search_products", "file": "core/other.py"}`,
+			wantSubstr: []string{`NO EXACT DEFINITION for "search_products"`},
+			wantAbsent: []string{"core/database.py", "core/search.py"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := tool.Execute(context.Background(), json.RawMessage(tt.args))
+			if err != nil {
+				t.Fatalf("Execute failed: %v", err)
+			}
+			for _, want := range tt.wantSubstr {
+				if !strings.Contains(out, want) {
+					t.Errorf("output missing %q:\n%s", want, out)
+				}
+			}
+			for _, absent := range tt.wantAbsent {
+				if strings.Contains(out, absent) {
+					t.Errorf("output leaked %q:\n%s", absent, out)
+				}
+			}
+		})
+	}
+}
+
+// The file qualifier must also scope the search fallback used when the graph
+// has no exact declaration, so a same-name result in another file is not
+// returned as the definition.
+func TestDefinitionTool_SearchFallbackFileQualifier(t *testing.T) {
+	results := []index.Result{
+		{FilePath: "core/database.py", ChunkType: "variable", ChunkName: "EnablePrefixMatching", LineStart: 10, LineEnd: 10},
+		{FilePath: "core/search.py", ChunkType: "variable", ChunkName: "EnablePrefixMatching", LineStart: 20, LineEnd: 20},
+	}
+	tool := &DefinitionTool{searcher: definitionTestSearcher(t, nil, results)}
+
+	out, err := tool.Execute(context.Background(), json.RawMessage(`{"name": "EnablePrefixMatching", "file": "core/search.py"}`))
+	if err != nil {
+		t.Fatalf("Execute failed: %v", err)
+	}
+	if !strings.Contains(out, "core/search.py:20-20") {
+		t.Errorf("file-qualified search fallback missing core/search.py:\n%s", out)
+	}
+	if strings.Contains(out, "core/database.py") {
+		t.Errorf("file-qualified search fallback leaked core/database.py:\n%s", out)
+	}
+}

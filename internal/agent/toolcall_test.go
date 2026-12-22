@@ -277,3 +277,98 @@ func TestParseToolCall_C3MeasuredRejections(t *testing.T) {
 		})
 	}
 }
+
+// E2E run fail on the AIFinder search-products-call question emitted the
+// XML-attribute call form below three times in a row. The parser rejected it
+// as malformed and the run exited before the answer. The exact reply is pinned
+// here; the attribute form carries the first "name" as the tool and the later
+// duplicate "name" as the symbol argument.
+func TestParseToolCall_XMLAttributeArguments(t *testing.T) {
+	tests := []struct {
+		name     string
+		content  string
+		wantName string
+		wantArgs string
+		wantOK   bool
+	}{
+		{
+			name:     "exact E2E failure with repeated name",
+			content:  `<tool name="graph_query" action="callees" name="search_products" file="core/search.py"></tool>`,
+			wantName: "graph_query",
+			wantArgs: `{"action":"callees","file":"core/search.py","name":"search_products"}`,
+			wantOK:   true,
+		},
+		{
+			name:     "self-closing attribute call",
+			content:  `<tool name="find_definition" name="search_products" file="./core/search.py" />`,
+			wantName: "find_definition",
+			wantArgs: `{"file":"./core/search.py","name":"search_products"}`,
+			wantOK:   true,
+		},
+		{
+			name:     "single quoted attributes",
+			content:  `<tool name='read_file' path='core/search.py'>`,
+			wantName: "read_file",
+			wantArgs: `{"path":"core/search.py"}`,
+			wantOK:   true,
+		},
+		{
+			name:    "name only without arguments is still rejected",
+			content: `<tool name="graph_query"></tool>`,
+			wantOK:  false,
+		},
+		{
+			name:    "malformed attribute without equals is rejected",
+			content: `<tool name="graph_query" action callees></tool>`,
+			wantOK:  false,
+		},
+		{
+			name:    "unclosed quoted attribute is rejected",
+			content: `<tool name="graph_query" action="callees></tool>`,
+			wantOK:  false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			call, ok := parseToolCall(tt.content)
+			if ok != tt.wantOK {
+				t.Fatalf("ok = %v, want %v (call=%+v)", ok, tt.wantOK, call)
+			}
+			if !ok {
+				return
+			}
+			if call.Name != tt.wantName {
+				t.Errorf("name = %q, want %q", call.Name, tt.wantName)
+			}
+			if call.Args != tt.wantArgs {
+				t.Errorf("args = %q, want %q", call.Args, tt.wantArgs)
+			}
+		})
+	}
+}
+
+// TestAgent_ExecutesXMLAttributeToolCall is the loop-level regression for the
+// exact reply from the failing E2E search-products-call run: the call must
+// execute as a tool call in step 0, not be rejected and retried as malformed.
+func TestAgent_ExecutesXMLAttributeToolCall(t *testing.T) {
+	const call = `<tool name="graph_query" action="callees" name="search_products" file="core/search.py"></tool>`
+	client := &mockLLMClient{responses: []string{call, "<answer>pg_search</answer>"}}
+
+	a := CreateAgent(client, createTestSearcher(t), 50*1024*1024, testBudget)
+	a.tools = []Tool{&mockTool{name: "graph_query", result: "Callees of search_products in core/search.py:31:\n- pg_search at core/search.py:34\n"}}
+
+	answer, err := a.Run(context.Background(), "Which function does search_products in core/search.py call?")
+	if err != nil {
+		t.Fatalf("Run failed: %v", err)
+	}
+	if answer != "pg_search" {
+		t.Errorf("answer = %q, want %q", answer, "pg_search")
+	}
+	if client.calls != 2 {
+		t.Fatalf("LLM calls = %d, want 2", client.calls)
+	}
+	second := client.seen[1]
+	if last := second[len(second)-1].Content; !strings.Contains(last, "Tool result for graph_query") {
+		t.Errorf("XML-attribute call was not executed as a tool call: %q", last)
+	}
+}

@@ -75,15 +75,16 @@ func (t *DefinitionTool) Name() string { return "find_definition" }
 
 // Description returns the tool description.
 func (t *DefinitionTool) Description() string {
-	return "Find the authoritative definition of a function, type, method, or variable. Args: {\"name\": \"...\"}. Use this first when asked which file defines a symbol; pass the bare identifier, e.g. \"Command\"."
+	return "Find the authoritative definition of a function, type, method, or variable. Args: {\"name\": \"...\", \"file\": \"...\"}. Use this first when asked which file defines a symbol; pass the bare identifier, e.g. \"Command\". The optional file qualifier selects one definition when a name is declared in multiple files."
 }
 
 // Execute runs the graph lookup and the search fallback, and returns both.
 func (t *DefinitionTool) Execute(ctx context.Context, args json.RawMessage) (string, error) {
 	var params struct {
 		Name string `json:"name"`
+		File string `json:"file"`
 	}
-	if err := decodeArgs(args, &params, []string{"name"}, []string{"name"}); err != nil {
+	if err := decodeArgs(args, &params, []string{"name", "file"}, []string{"name"}); err != nil {
 		return "", err
 	}
 
@@ -92,25 +93,9 @@ func (t *DefinitionTool) Execute(ctx context.Context, args json.RawMessage) (str
 		return "", fmt.Errorf("argument \"name\" holds only a kind word; pass the bare symbol name, e.g. \"Command\"")
 	}
 
-	gq := t.searcher.GraphQuery()
-	exact, err := exactDefinitionNodes(gq, name)
+	exact, lookup, err := definitionNodes(t.searcher.GraphQuery(), name, params.File)
 	if err != nil {
 		return "", err
-	}
-	// A phrase such as "Command in cobra" has no exact node, but one of its
-	// tokens does. Retry token by token before falling back to search.
-	lookup := name
-	if len(exact) == 0 {
-		for _, token := range strings.Fields(name) {
-			tokenNodes, tokenErr := exactDefinitionNodes(gq, token)
-			if tokenErr != nil {
-				return "", tokenErr
-			}
-			if len(tokenNodes) > 0 {
-				exact, lookup = tokenNodes, token
-				break
-			}
-		}
 	}
 
 	// An exact declaration is authoritative; a search hit cannot improve on
@@ -124,7 +109,44 @@ func (t *DefinitionTool) Execute(ctx context.Context, args json.RawMessage) (str
 	if err != nil {
 		return "", fmt.Errorf("search: %w", err)
 	}
+	if params.File != "" {
+		results = filterResultsByFile(results, params.File)
+	}
 	return index.FormatDefinitionResult(name, exact, results), nil
+}
+
+// definitionNodes resolves exact declarations for name, optionally in one
+// file. A phrase such as "Command in cobra" has no exact node, but one of its
+// tokens does; it retries token by token before returning a miss and the
+// lookup term to use for the search fallback.
+func definitionNodes(gq *graph.Query, name, file string) ([]*graph.Node, string, error) {
+	exact, err := exactDefinitionNodes(gq, name)
+	if err != nil {
+		return nil, name, err
+	}
+	exact = filterNodesIfFile(exact, file)
+	if len(exact) > 0 {
+		return exact, name, nil
+	}
+	for _, token := range strings.Fields(name) {
+		tokenNodes, tokenErr := exactDefinitionNodes(gq, token)
+		if tokenErr != nil {
+			return nil, name, tokenErr
+		}
+		tokenNodes = filterNodesIfFile(tokenNodes, file)
+		if len(tokenNodes) > 0 {
+			return tokenNodes, token, nil
+		}
+	}
+	return nil, name, nil
+}
+
+// filterNodesIfFile applies the optional file qualifier only when set.
+func filterNodesIfFile(nodes []*graph.Node, file string) []*graph.Node {
+	if file == "" {
+		return nodes
+	}
+	return filterNodesByFile(nodes, file)
 }
 
 // exactDefinitionNodes returns graph nodes whose name equals name, ignoring
@@ -199,7 +221,7 @@ func (t *ReferenceTool) Execute(ctx context.Context, args json.RawMessage) (stri
 	if params.File != "" {
 		callers = filterCallersByFile(callers, params.File)
 	}
-	return index.FormatReferences(name, callers), nil
+	return formatCallersForAgent(name, callers), nil
 }
 
 // SearchTool searches indexed code by natural language query.
@@ -314,7 +336,14 @@ func executeCallers(gq *graph.Query, name, file string) (string, error) {
 	if file != "" {
 		results = filterCallersByFile(results, file)
 	}
-	return index.FormatReferences(name, results), nil
+	return formatCallersForAgent(name, results), nil
+}
+
+// formatCallersForAgent adds the caller/callee direction reminder to caller
+// output for the model. The shared formatter stays user-facing and unchanged;
+// the reminder names the tool and action for outgoing calls.
+func formatCallersForAgent(name string, callers []*graph.CallerResult) string {
+	return index.FormatReferences(name, callers) + "These are incoming callers only; for functions this symbol calls, call graph_query action \"callees\".\n"
 }
 
 // filterCallersByFile keeps the callers whose declaring file matches file.
@@ -385,18 +414,38 @@ func resolveGraphNodes(gq *graph.Query, name, file string) ([]*graph.Node, error
 	if file == "" {
 		return nodes, nil
 	}
-	var matched []*graph.Node
+	return filterNodesByFile(nodes, file), nil
+}
+
+// filterNodesByFile keeps the nodes whose declaring file matches file.
+func filterNodesByFile(nodes []*graph.Node, file string) []*graph.Node {
+	matched := make([]*graph.Node, 0, len(nodes))
 	for _, node := range nodes {
 		if nodeMatchesFile(node, file) {
 			matched = append(matched, node)
 		}
 	}
-	return matched, nil
+	return matched
+}
+
+// filterResultsByFile keeps search results whose file matches file.
+func filterResultsByFile(results []index.Result, file string) []index.Result {
+	matched := make([]index.Result, 0, len(results))
+	for _, result := range results {
+		if pathMatchesFile(result.FilePath, file) {
+			matched = append(matched, result)
+		}
+	}
+	return matched
 }
 
 func nodeMatchesFile(node *graph.Node, file string) bool {
+	return pathMatchesFile(node.FilePath, file)
+}
+
+func pathMatchesFile(got, file string) bool {
 	want := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(file)), "./")
-	got := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(node.FilePath)), "./")
+	got = strings.TrimPrefix(filepath.ToSlash(filepath.Clean(got)), "./")
 	if got == want {
 		return true
 	}
@@ -410,6 +459,16 @@ func noNodesMessage(name, file string) string {
 	return fmt.Sprintf("No nodes found matching %q.", name)
 }
 
+// formatGraphNodeHeading names the node and its resolved file. The file is
+// always shown, even for one match, so a wrong file qualifier is visible in
+// the tool result rather than silently answering from another definition.
+func formatGraphNodeHeading(label string, node *graph.Node) string {
+	if node.FilePath != "" {
+		return fmt.Sprintf("%s %s in %s:%d:\n", label, node.Name, node.FilePath, node.StartLine)
+	}
+	return fmt.Sprintf("%s %s:\n", label, node.Name)
+}
+
 func formatCalleeNodes(gq *graph.Query, nodes []*graph.Node) (string, error) {
 	var sb strings.Builder
 	for _, node := range nodes {
@@ -417,11 +476,7 @@ func formatCalleeNodes(gq *graph.Query, nodes []*graph.Node) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("find callees: %w", err)
 		}
-		if len(nodes) > 1 {
-			fmt.Fprintf(&sb, "Callees of %s in %s:%d:\n", node.Name, node.FilePath, node.StartLine)
-		} else {
-			fmt.Fprintf(&sb, "Callees of %s:\n", node.Name)
-		}
+		sb.WriteString(formatGraphNodeHeading("Callees of", node))
 		if len(results) == 0 {
 			if len(nodes) > 1 {
 				sb.WriteString("- (none)\n")
@@ -444,11 +499,7 @@ func formatImplementorNodes(gq *graph.Query, nodes []*graph.Node) (string, error
 		if err != nil {
 			return "", fmt.Errorf("find implementors: %w", err)
 		}
-		if len(nodes) > 1 {
-			fmt.Fprintf(&sb, "Callees of %s in %s:%d:\n", node.Name, node.FilePath, node.StartLine)
-		} else {
-			fmt.Fprintf(&sb, "Callees of %s:\n", node.Name)
-		}
+		sb.WriteString(formatGraphNodeHeading("Implementors of", node))
 		if len(results) == 0 {
 			if len(nodes) > 1 {
 				sb.WriteString("- (none)\n")

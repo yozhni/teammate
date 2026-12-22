@@ -37,6 +37,9 @@ func FormatGraphDefinitions(nodes []*graph.Node) string {
 	for _, n := range nodes {
 		fmt.Fprintf(&sb, "- %s [%s] %s:%d-%d\n", n.Name, n.Kind, n.FilePath, n.StartLine, n.EndLine)
 	}
+	if len(nodes) > 1 {
+		sb.WriteString("Multiple definitions found. Pass \"file\" to select one.\n")
+	}
 	return sb.String()
 }
 

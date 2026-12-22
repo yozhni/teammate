@@ -142,3 +142,40 @@ func TestGraphQueryTool_CallersUseSharedReferenceFormat(t *testing.T) {
 		t.Errorf("callers action leaks a numeric target id: %q", out)
 	}
 }
+
+// CI E2E run 50744328071 failed search-products-call after the model called
+// find_references for a "what does X call" question. The caller output must
+// state that it is incoming calls and point to graph_query callees, so a model
+// that reaches for the wrong tool can correct course from the result.
+func TestReferenceOutput_StatesIncomingAndCalleeRoute(t *testing.T) {
+	searcher := referenceTestSearcher(t)
+	tools := []struct {
+		name string
+		tool Tool
+		args string
+	}{
+		{
+			name: "find_references",
+			tool: &ReferenceTool{searcher: searcher},
+			args: `{"name": "execute"}`,
+		},
+		{
+			name: "graph_query callers",
+			tool: &GraphQueryTool{searcher: searcher},
+			args: `{"action": "callers", "name": "execute"}`,
+		},
+	}
+	for _, tt := range tools {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := tt.tool.Execute(context.Background(), json.RawMessage(tt.args))
+			if err != nil {
+				t.Fatalf("Execute failed: %v", err)
+			}
+			for _, want := range []string{"incoming", `graph_query action "callees"`} {
+				if !strings.Contains(out, want) {
+					t.Errorf("caller output missing %q:\n%s", want, out)
+				}
+			}
+		})
+	}
+}

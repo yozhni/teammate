@@ -268,6 +268,14 @@ find_references returns callers: functions that call the named symbol, not the
 functions the symbol calls. Never answer a "what does X call" question from
 find_references; use graph_query action "callees" for outgoing calls.
 
+When the question names a file and a symbol, pass that file from the question as
+"file" to find_definition, find_references, or graph_query. Use the file named in
+the question, never a different file.
+
+For a question about which function a symbol calls, call graph_query with
+action "callees" first, before any other tool. Do not call find_references for
+outgoing calls.
+
 Do not reply with only a plan. When you intend to use a tool, emit the <tool>
 call in the same reply.
 
@@ -388,12 +396,15 @@ var toolNamePattern = regexp.MustCompile(`name\s*(?:=\s*"?|\s+)([A-Za-z_][A-Za-z
 // parseToolCall extracts the first tool call from content. It accepts the
 // documented <tool name="x" args>{...}</tool> form plus the variants the model
 // actually emits: a missing </tool>, "args={...}", a stray extra brace after
-// the JSON, a self-closing "/>", and an unquoted or space-separated tool name.
+// the JSON, a self-closing "/>", an unquoted or space-separated tool name, and
+// XML-style attribute arguments where the model puts each argument on the tag
+// instead of emitting a JSON object.
 //
 // Arguments are the first balanced JSON object after the tag, so braces and ">"
 // inside JSON strings cannot truncate them. Anything that is not a balanced,
-// valid JSON object is rejected instead of being passed to a tool, and a
-// truncated tag (no object at all) is rejected rather than sliced past its end.
+// valid JSON object or a set of XML attributes is rejected instead of being
+// passed to a tool, and a truncated tag is rejected rather than sliced past
+// its end.
 func parseToolCall(content string) (toolCall, bool) {
 	// Tool syntax the model quotes inside an <answer> is answer text, not a
 	// call. Parsing it would execute a tool the model chose not to call.
@@ -405,19 +416,132 @@ func parseToolCall(content string) (toolCall, bool) {
 	}
 	header := content[start:]
 
-	open := strings.Index(header, "{")
-	if open == -1 {
+	if open := strings.Index(header, "{"); open != -1 {
+		if match := toolNamePattern.FindStringSubmatch(header[:open]); match != nil {
+			if args, ok := jsonObject(header[open:]); ok {
+				return toolCall{Name: match[1], Args: args}, true
+			}
+		}
+	}
+	return parseToolAttributeCall(header)
+}
+
+// toolAttribute is one key="value" pair from a <tool ...> opening tag.
+type toolAttribute struct {
+	key   string
+	value string
+}
+
+// parseToolAttributeCall parses the XML-attribute call form observed in E2E
+// traces, where the model puts each argument on the tool tag instead of
+// emitting a JSON object. The first name-like attribute is the tool name; any
+// later name attribute is an argument, because the model emitted the tool name
+// in "name" and then repeated "name" for the symbol. A tag with no argument
+// attributes is rejected, preserving the malformed-call contract.
+func parseToolAttributeCall(header string) (toolCall, bool) {
+	end := strings.IndexByte(header, '>')
+	if end == -1 {
 		return toolCall{}, false
 	}
-	match := toolNamePattern.FindStringSubmatch(header[:open])
-	if match == nil {
+	body := header[:end]
+	if strings.ContainsRune(strings.TrimPrefix(body, "<tool"), '<') {
 		return toolCall{}, false
 	}
-	args, ok := jsonObject(header[open:])
+	attrs, ok := scanToolAttributes(body)
 	if !ok {
 		return toolCall{}, false
 	}
-	return toolCall{Name: match[1], Args: args}, true
+
+	name := ""
+	args := make(map[string]string)
+	for _, attr := range attrs {
+		if name == "" && isToolNameAttribute(attr.key) {
+			name = attr.value
+			continue
+		}
+		if attr.key == "args" {
+			continue
+		}
+		args[attr.key] = attr.value
+	}
+	if name == "" || len(args) == 0 {
+		return toolCall{}, false
+	}
+	encoded, err := json.Marshal(args)
+	if err != nil {
+		return toolCall{}, false
+	}
+	return toolCall{Name: name, Args: string(encoded)}, true
+}
+
+// isToolNameAttribute reports whether key names the tool. The existing JSON
+// parser accepts name, tool_name and tool-name spellings.
+func isToolNameAttribute(key string) bool {
+	lower := strings.ToLower(key)
+	return lower == "name" || strings.HasSuffix(lower, "_name") || strings.HasSuffix(lower, "-name")
+}
+
+// scanToolAttributes parses key=value attributes after the "<tool" tag name.
+// It accepts quoted and unquoted values and rejects malformed tails so a
+// truncated or garbage tag cannot be interpreted as a call.
+func scanToolAttributes(body string) ([]toolAttribute, bool) {
+	rest := strings.TrimPrefix(body, "<tool")
+	var attrs []toolAttribute
+	for {
+		rest = strings.TrimLeft(rest, " \t\r\n")
+		if rest == "" || rest == "/" {
+			return attrs, true
+		}
+		keyEnd := 0
+		for keyEnd < len(rest) && isToolAttributeKeyByte(rest[keyEnd]) {
+			keyEnd++
+		}
+		if keyEnd == 0 {
+			return nil, false
+		}
+		key := rest[:keyEnd]
+		rest = strings.TrimLeft(rest[keyEnd:], " \t\r\n")
+		if !strings.HasPrefix(rest, "=") {
+			return nil, false
+		}
+		rest = strings.TrimLeft(rest[1:], " \t\r\n")
+		if rest == "" {
+			return nil, false
+		}
+		value, tail, ok := scanToolAttributeValue(rest)
+		if !ok {
+			return nil, false
+		}
+		attrs = append(attrs, toolAttribute{key: key, value: value})
+		rest = tail
+	}
+}
+
+// isToolAttributeKeyByte allows identifier and hyphen characters in an
+// attribute key.
+func isToolAttributeKeyByte(b byte) bool {
+	return b == '_' || b == '-' || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+}
+
+// scanToolAttributeValue reads one quoted or unquoted attribute value and
+// returns the remainder of the tag.
+func scanToolAttributeValue(rest string) (value, tail string, ok bool) {
+	if rest[0] == '"' || rest[0] == '\'' {
+		quote := rest[0]
+		closing := strings.IndexByte(rest[1:], quote)
+		if closing == -1 {
+			return "", "", false
+		}
+		value = rest[1 : 1+closing]
+		return value, rest[1+closing+1:], value != ""
+	}
+	end := strings.IndexAny(rest, " \t\r\n/")
+	if end == -1 {
+		value, tail = rest, ""
+	} else {
+		value, tail = rest[:end], rest[end:]
+	}
+	return value, tail, value != ""
 }
 
 // jsonObject returns the balanced JSON object at the start of s, ignoring

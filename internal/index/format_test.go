@@ -71,6 +71,14 @@ func TestFormatGraphDefinitions(t *testing.T) {
 			},
 			contains: []string{"Login", "auth.go:10-20"},
 		},
+		{
+			name: "multiple definitions ask for a file",
+			nodes: []*graph.Node{
+				{Name: "search_products", Kind: graph.NodeFunction, FilePath: "core/database.py", StartLine: 71, EndLine: 155},
+				{Name: "search_products", Kind: graph.NodeFunction, FilePath: "core/search.py", StartLine: 31, EndLine: 38},
+			},
+			contains: []string{"core/database.py:71-155", "core/search.py:31-38", "Multiple definitions found"},
+		},
 	}
 
 	for _, tt := range tests {

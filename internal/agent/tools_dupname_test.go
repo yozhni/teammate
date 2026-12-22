@@ -85,6 +85,9 @@ func TestGraphQueryTool_CalleesAmbiguousName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Execute with file failed: %v", err)
 	}
+	if !strings.Contains(out, "Callees of search_products in core/search.py:31:") {
+		t.Errorf("single-node callees heading must name the resolved file:\n%s", out)
+	}
 	if !strings.Contains(out, "pg_search") || strings.Contains(out, "execute_query") {
 		t.Errorf("file-qualified callees did not select core/search.py only:\n%s", out)
 	}
@@ -245,5 +248,56 @@ func TestReferenceTool_FileQualifier(t *testing.T) {
 	}
 	if strings.Contains(out, "execute_query") || strings.Contains(out, "core/database.py") {
 		t.Errorf("file-qualified references leaked another file's caller:\n%s", out)
+	}
+}
+
+// formatImplementorNodes previously reused the callee heading and labelled
+// implementors as "Callees of", which can point the model at the wrong
+// direction. The heading must name implementors and the resolved file.
+func TestGraphQueryTool_ImplementorsHeading(t *testing.T) {
+	store, err := graph.CreateStore(filepath.Join(t.TempDir(), "graph.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	typeID, err := store.UpsertNode(&graph.Node{
+		Name: "Reader", Kind: graph.NodeType,
+		FilePath: "reader.go", StartLine: 5, EndLine: 12,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	implID, err := store.UpsertNode(&graph.Node{
+		Name: "fileReader", Kind: graph.NodeFunction,
+		FilePath: "reader_file.go", StartLine: 20, EndLine: 30,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.UpsertEdge(&graph.Edge{
+		SourceID: implID, TargetID: typeID, Kind: graph.EdgeImplements,
+		FilePath: "reader_file.go", LineNumber: 20,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	tool := &GraphQueryTool{searcher: &agentSearcher{query: graph.CreateQuery(store)}}
+	out, err := tool.Execute(context.Background(), json.RawMessage(`{"action": "implementors", "name": "Reader", "file": "reader.go"}`))
+	if err != nil {
+		t.Fatalf("Execute failed: %v", err)
+	}
+	if !strings.Contains(out, "Implementors of Reader in reader.go:5:") {
+		t.Errorf("implementors heading missing target or file:\n%s", out)
+	}
+	if strings.Contains(out, "Callees of") {
+		t.Errorf("implementors output is mislabelled as callees:\n%s", out)
+	}
+	if !strings.Contains(out, "fileReader") {
+		t.Errorf("implementors output missing fileReader:\n%s", out)
 	}
 }
