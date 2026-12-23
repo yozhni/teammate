@@ -31,6 +31,7 @@
 
 ## Workflow Rules
 
+- Before starting any code changes, put the time estimate in chat; check whether the time is overdue and report the current status if it is.
 - Never start immediate fixes — always plan changes first, then ask for review, then implement if allowed
 - Do not comfort the user — be fair and honest when something is wrong
 - Do not guess — find proof for problem first in code (tests, logs, output) before claiming a fix
