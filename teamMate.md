@@ -1915,40 +1915,188 @@ red on the runs where it misses.
 
 #### Week 13 (after C20): Webview + Polish + Week 12 caveat closures
 
-**Status: in progress (planned 2026-12-23).** C20, C21 and C22 are delivered;
-this section is the remaining Week 13 work. Everything from the Week 12 caveat
-lists is scheduled here except VSIX signing and marketplace publishing, which
-are in Week 15.
+**Status: planned for review.** C20, C21, C22 and C23
+(green via the C22 closeout) are delivered; the items below are the remaining
+Week 13 chapter. Week 13 finishes the VS Code extension: webview + polish, the
+Week 12 caveat closures, and the audit follow-ups left by the `teamMate.md`
+reconciliation. Week 14 begins only when every Week 13 item is either closed
+with tests and commits, or explicitly carried into a named Week 14 workstream
+with a recorded reason. VSIX signing and marketplace publishing stay in Week 15.
 
-**Webview + polish (original Week 13 scope):**
-- [ ] Build webview panel with React
-- [ ] Add syntax highlighting for code responses
-- [ ] Implement copy/paste for code snippets
-- [ ] Add configuration UI
+##### W13-0: Order, decision gates and exit conditions
 
-**Week 12 caveat closures (planned 2026-12-23):**
-The table below is the tracking plan; all rows are Week 13 work except VSIX
-signing/marketplace publishing, which moves to Week 15.
+Decisions and approvals come first, before any code depends on them:
 
-| # | Caveat | Work | Done when |
+- webview toolchain and dependencies (React, bundler, syntax highlighter) —
+  new npm packages require explicit approval under `AGENTS.md`;
+- W12-8 rebuild policy: optional auto-rebuild on save, or accepted manual-only
+  rebuild;
+- C22 local 30-run batches vs acceptance of CI E2E coverage, and whether the
+  C19/C20 read-only re-measure runs locally in this chapter;
+- where the structural C21 harness-rendered Go tests are scheduled.
+
+| Step | Workstream | Depends on | Exit evidence |
 |---|---|---|---|
-| W12-1 | Freshness is mtime-based and code-only; branch switches can false-positive | Replace/flank mtime checks with content hashes reusing `internal/index/hashcache.go`, cover doc files in the tracked source set, keep a cheap mtime fast path | Unit tests: edit Markdown → stale; edit code → stale; branch/checkout with unchanged content → not stale; missing index still warns; host suite exercises doc edit and Index Now |
-| W12-2 | Diagnostics is workspace-folder-level with a palette/status-bar command, not an in-editor quick fix | Improve the index diagnostic to a file/code-action surface (or add a quick-fix code action) while keeping the same `teammate.indexNow` command | Host suite shows the diagnostic and quick fix on an affected file, quick fix runs Index Now and clears both diagnostic and status-bar warning |
-| W12-3 | Status-bar text is manually checked | Add host-suite assertions for every status-bar state (`starting`, ready, `index stale`, `no index`, error) | Host test fails if the status-bar text/icon regresses; manual check no longer the only coverage |
-| W12-4 | Missing-index and cancel-during-index paths are unit-tested only | Add host-suite scenarios for missing index and cancellation during index run | Host tests cover both paths and assert no stale status/diagnostic remains |
-| W12-5 | Go/Python CodeLens host coverage is manual and depends on language extensions | Add host fixtures/tests with the Go and Python language extensions installed (or an explicit extension-availability check and documented fallback) | Host suite asserts Go and Python lenses, args and no lens on locals; TS coverage stays green |
-| W12-6 | Week 12 docs still describe shipped caveats as future | Update `docs/week12_verification.md` and `docs/week12_day6_test.md` after W12-1…W12-9 to mark what is closed and what remains | Docs match tests; no stale “Week 13 concern” or old caveat status left |
-| W12-7 | A misconfigured/broken binary is silent (logs only; no error diagnostic state) | Add a clear user-visible error state (status bar/output) or explicitly record silent-logging as accepted; keep the no-nag failure path safe | Host test covers non-zero exit, timeout and malformed JSON; error state is visible and testable (or accepted in docs) |
-| W12-8 | Index rebuild is manual only (no auto-rebuild on save) | Decide and implement optional auto-rebuild-on-save or explicitly accept manual-only rebuild and document it | Decision recorded; UI copy and docs match the chosen behavior; tests cover it if enabled |
-| W12-9 | Freshness check cost (~150 ms walk + process spawn per check) | Measure on a large tree and keep debounce/1 s minimum/single-flight/5 s timeout bounds; optimize or document the accepted cost | Measurement recorded; host/unit tests keep the bounds; no unbounded work on large trees |
+| 1 | Decisions and approvals (W13-0) | — | approved dependency list; rebuild decision; batch decisions; C21 schedule decision |
+| 2 | W13-B freshness correctness and cost (W12-1, W12-9) | step 1 | Go/extension tests incl. Markdown edit and branch-switch cases; recorded cost measurement |
+| 3 | W13-B diagnostics and host coverage (W12-2, W12-3, W12-4, W12-7) | step 2 (shared status schema/fixture) | host checks for quick fix, every status-bar state, missing index, cancel, broken binary |
+| 4 | W13-B CodeLens languages, policy and docs (W12-5, W12-6, W12-8) | step 3 | Go/Python host lenses or reviewed fallback; docs match tests and the rebuild decision |
+| 5 | W13-A webview + polish (React, highlighting, copy/paste, configuration UI) | step 1 (approved toolchain) | webview unit tests + host smoke; CSP/no remote assets intact; config command tested |
+| 6 | W13-C audit follow-ups | decisions; stable `main` binary | C23 closeout record; C22 coverage decision; eval variable enabled and run verified; C19/C20 re-measure result; C21 follow-up scheduled |
+| 7 | W13-D verification and closeout | steps 2–6 | `make commit-check` green; Week 13 table, Phase 6 row and Next Steps final; carries explicitly named |
 
-**Audit follow-ups found while reconciling `teamMate.md`:**
-- [ ] Close C23 tracking: publish a short C23 closeout report or run the dedicated Python negative 30-run batch (E2E is currently green via C22).
-- [ ] Run the full 10-question 30-run live batches locally for C22 (report limit) or record that CI E2E coverage is accepted instead.
-- [ ] Enable the weekly feature eval (`FEATURE_EVAL_ENABLED=true` repository variable) now that O10 is green, and confirm one gated run.
-- [ ] Re-measure the C19/C20 Q&A read-only regression on the delivered C21/C22 binary (open limit in `docs/C21_change_result.md`).
-- [ ] Decide and schedule the structural C21 follow-up: harness-rendered drafted Go tests instead of model-authored Go source.
-- [ ] Record the final Week 13 status in this table and the Phase 6 checklist.
+W13-A and W13-C can proceed alongside W13-B once their decisions are made;
+steps 2→3→4 stay ordered because they share the freshness schema and host
+fixture.
+
+##### W13-A: Webview + polish
+
+**Approval gate.** `vscode/package.json` currently has no webview runtime or
+bundler: `compile` is plain `tsc` and the webviews are hand-written HTML/CSS/JS
+in `vscode/media/` loaded with a CSP nonce. The plan needs React and a bundler,
+plus a local highlighter if one is used; none may be installed until approved.
+
+- [ ] **React webview panel.** Add a webview build step (e.g. esbuild bundling
+  TSX from a `vscode/src/webview/` entry into `vscode/media/`, wired into
+  `compile`/package) and move the chat webview to React while preserving every
+  current protocol message and behavior (`history`, streaming `chunk`,
+  `assistantEnd`, cancel/cancelling, insert selection, error/cancelled notes,
+  Enter-to-send, safe text rendering). Keep the feature webview working; either
+  move both webviews onto the shared React build or explicitly record that the
+  feature panel stays plain JS. Tests: extract pure state/markdown view-model
+  modules and cover them with `node --test`; replace the `media/chat.js`
+  stub-DOM test with equivalent coverage; assert the built bundle exists and
+  loads in the host smoke. Done when the React chat panel passes the same
+  behavior coverage, renders with the existing CSP and local resources only,
+  and the host smoke opens it without errors.
+- [ ] **Syntax highlighting for code responses.** Parse assistant responses
+  into text and fenced code blocks; highlight with a bundled offline
+  highlighter using an explicit language allowlist and plain-text fallback for
+  unknown/unsupported languages and incomplete streaming blocks. Tests:
+  fenced blocks with and without a language, multiple blocks, unknown
+  language, unterminated streaming block, and escaping/HTML-injection safety
+  (model output must never inject markup). Done when highlighting works
+  incrementally during streaming without breaking the existing chunk flow.
+- [ ] **Copy/paste for code snippets.** Add a Copy button to each fenced code
+  block using `navigator.clipboard.writeText`, with a `postMessage` fallback to
+  `vscode.env.clipboard.writeText` and visible copied feedback. Keep Insert
+  selection and native paste working. Tests: pure copy/fallback message tests;
+  host or manual check that a code block copies exact text and the fallback
+  works when the Clipboard API is unavailable.
+- [ ] **Configuration UI.** Add a `teammate.configure` command opening a React
+  settings panel (same React build) for the existing `teammate.binaryPath` and
+  `teammate.configPath` settings, with file pickers, resolved-binary status and
+  apply/reload behavior; keep secrets out of VS Code settings (API keys stay in
+  env/keychain/`teammate auth`). Tests: pure config model/validation; host test
+  asserts the command is registered and changing a setting re-resolves the
+  binary/restarts the server where intended; update README and package.json.
+  Done when the command works in the host suite and docs match.
+
+##### W13-B: Week 12 caveat closures (W12-1…W12-9)
+
+Every caveat is Week 13 work except VSIX signing and marketplace publishing,
+which are in Week 15.
+
+- [ ] **W12-1 + W12-9: content-hash freshness with tracked docs and cost.**
+  Today `CheckFreshness` walks only `createFileCollector`, which excludes doc
+  extensions from code files, and never walks `DocCollector.CollectDocs`, so
+  Markdown edits are invisible; `hashcache.go` records hashes only for parsed
+  code files in `indexFile`. Write a tracked-file manifest (size, mtime,
+  SHA-256) covering code files plus doc-collector files when `collect_docs` is
+  enabled; keep a cheap `(size, mtime)` fast path and hash files whose metadata
+  changed. Stale when the tracked set or a content hash differs from the
+  manifest; a `git checkout`/branch switch that rewrites mtimes but keeps
+  content stays fresh. Keep `freshness.ts` payload parsing backward-compatible.
+  Tests: edit Markdown → stale; edit code → stale; branch/checkout with
+  unchanged content → fresh; missing index still warns; `collect_docs: false`
+  ignores doc edits; host suite edits a doc file and clears via Index Now.
+  Measure the cost on a large tree and keep the debounce/1 s minimum/
+  single-flight/5 s timeout bounds; record the accepted cost. Done when tests
+  and the measurement are recorded.
+- [ ] **W12-2 + W12-3 + W12-4: diagnostics surface and host coverage.** Add an
+  in-editor quick-fix/CodeAction surface for the index diagnostic (or a
+  file-level diagnostic with code action) while keeping `teammate.indexNow`
+  as the action. Extend the host suite to assert: quick fix runs Index Now and
+  clears both diagnostic and status-bar warning; every status-bar state
+  (`starting`, ready, `index stale`, `no index`, error); missing-index and
+  cancel-during-index scenarios leave no stale status or diagnostic. Extend
+  the fake binary with deterministic missing/cancel/error/slow modes shared
+  with W12-7. Done when host checks cover all paths and unit tests stay green.
+- [ ] **W12-7: broken binary is visible.** Replace the silent log-only path
+  (non-zero exit, timeout, malformed JSON from `status --json`) with a
+  user-visible error state (status bar + output line, no nag loop) or record a
+  reviewed acceptance if silent logging is kept. Tests: non-zero exit, timeout
+  and malformed JSON; host scenario proves the chosen visible state.
+- [ ] **W12-5: Go/Python CodeLens host coverage.** Add host fixtures for Go and
+  Python symbols and assert lenses, arguments and no lens on locals, keeping
+  TS coverage green. Decide before coding whether the host run installs pinned
+  Go/Python language extensions (local cache + CI) or performs an explicit
+  extension-availability check with a documented fallback; never claim coverage
+  when the extensions are absent. Done when the host suite reports Go and
+  Python results or records the reviewed fallback.
+- [ ] **W12-8: rebuild policy.** Decide and implement optional
+  auto-rebuild-on-save or explicitly accept manual-only rebuild and document
+  it; if enabled, add the setting, cancellation/single-flight and tests; if
+  accepted, update UI copy/docs and keep `teammate.indexNow` the only rebuild
+  path. Done when the decision and tests/docs match.
+- [ ] **W12-6: docs sync.** After W12-1…W12-9, update
+  `docs/week12_verification.md`, `docs/week12_day6_test.md` and README so no
+  stale “Week 13 concern” or old caveat text remains; each caveat is marked
+  closed or accepted with the test evidence.
+
+##### W13-C: Audit follow-ups from the teamMate reconciliation
+
+- [ ] **C23 closeout.** Publish a short C23 closeout record (or run the
+  dedicated Python negative 30-run batch if requested). Cite latest `main`
+  E2E `51214183520`, `TestFormatDefinitionResult_NoCandidatesOnTrueMiss` and
+  `internal/index/format_negative_test.go`. Recommendation: short record plus
+  E2E citation; no new 30-run batch unless requested.
+- [ ] **C22 local batches or CI acceptance.** Run the full 10-question 30-run
+  live batches locally for C22 or record that the CI E2E set covers the claim
+  (report limits section). Recommendation: accept CI E2E coverage with the
+  rationale recorded in `docs/C22_change_result.md`/teamMate; no local batches.
+- [ ] **Weekly feature eval.** Set repository variable
+  `FEATURE_EVAL_ENABLED=true` (operator action), trigger one gated run of
+  `feature-eval.yml` (dispatch or next scheduled run) and confirm it runs;
+  record the run URL. If repo admin access is unavailable, record the blocker
+  and owner instead of claiming it.
+- [ ] **C19/C20 Q&A read-only regression.** Re-measure the C19 single/multi and
+  C20 reference Q&A read-only sets on the delivered C21/C22 binary with
+  `scripts/agent-batch.py` and the committed question sets following
+  `tester.md`. Record results in a report (or record an explicit deferral with
+  reason); no code change in this step.
+- [ ] **Structural C21 follow-up.** Decide and schedule the change where the
+  model supplies test cases and the harness renders the Go test file instead of
+  model-authored Go source. Recommendation: schedule as a separate post-Week-13
+  change with its own `tester.md` plan and measured batches; record the decision
+  in teamMate and link it from the open item; do not mix it into Week 13
+  extension work.
+- [ ] **Final Week 13 status.** Update this checklist, the Phase 6 row, Current
+  focus/Next Steps and `docs/week12_verification.md` after the other items.
+
+##### W13-D: Verification, closeout and carries
+
+- [ ] Run affected package tests as changes land; run full `make commit-check`
+  before closeout, plus `make extension-package` (unsigned VSIX) to prove
+  packaging still works.
+- [ ] These changes are extension/UI/status work and do not alter agent
+  answers; the C19/C20 re-measure is read-only evidence, so `tester.md` 30-run
+  batches are not rerun for extension changes. If any agent-visible output
+  changes as a side effect, stop and follow `tester.md` with a change report.
+- [ ] For every item not closed by closeout, name the Week 14 workstream that
+  takes it (or explain why it is explicitly accepted) and update the Week 14
+  entry condition; do not leave an unexplained unchecked box.
+- [ ] Publish a short Week 13 status/report update; commit or push only on
+  explicit request.
+
+| Risk | Mitigation |
+|---|---|
+| Webview dependency approval delays W13-A | Ask first; keep the current plain webview working until the React panel is green; bundle locally into `media/`, no remote assets |
+| Content-hash freshness adds cost or breaks the status payload | Manifest fast path (`size`+`mtime`), hash only changed files; keep JSON fields backward-compatible; measure cost and keep debounce/timeout bounds |
+| Host suite depends on VS Code and Go/Python extensions | Extend fake binary modes for deterministic paths; pin/cache language extensions or record the reviewed fallback; unit-test pure modules |
+| Q&A re-measure or eval needs local Ollama/repo admin rights | Check access at the start; record blocker and handoff instead of leaving unchecked |
+| React rewrite loses existing chat behavior | Protect the message protocol with pure view-model tests; keep host smoke opening the panel; replace the old stub test only after the new coverage passes |
+| C21 structural test rendering expands scope | Keep it a scheduled follow-up decision, not mixed into Week 13 extension code |
 
 **Deliverable:** Full VS Code integration, with the Week 12 acceptance caveats
 closed or explicitly re-scoped.
@@ -3248,51 +3396,187 @@ No new C-number was opened; all of this is C21, now delivered.
 
 ### Week 14: Open Items Cleanup
 
-**Status: planned.** All remaining open or unscheduled items carried over from
-earlier phases are scheduled in this week. Week 15 is the ecosystem/release week
-(including VSIX signing and marketplace publishing).
+**Status: planned for review.** Entry condition: every Week 13 item is closed
+or explicitly carried into a named workstream here with a recorded reason. This
+is a cleanup chapter, not the release chapter; Week 15 remains
+ecosystem/release including VSIX signing and marketplace publishing. Work is
+split into small, test-backed commits by workstream. No model/agent answer
+change is expected; if an agent-visible prompt/tool response changes, run the
+pre-registered regression check and record it in the change report.
 
-- [ ] **Phase 0 historical Day 3–7 spike checkboxes** — reconcile the unchecked
-  embedding/vector, BM25 and integration spike items in Phase 0 against the
-  delivered Phase 2 implementation and tests; mark each complete or annotate it
-  as historical/superseded so Phase 0 no longer contradicts the completed
-  phases.
-- [ ] **Phase 3 §3.4.6 open-source client integration checks** —
-  - [ ] Add an MCP protocol test using a standalone client (not server SDK test
-    helpers).
-  - [ ] Document tested open-source clients (Continue, Zed, Cline, Gemini CLI)
-    with what was actually verified.
-  - [ ] Verify TeamMate works with at least one open-source MCP client
-    end-to-end.
-- [ ] **Phase 3 system instructions** — MCP server reads `AGENTS.md` before every
-  tool call and includes its rules in context; add tests for the context
-  injection.
-- [ ] **Phase 5 remaining open items** —
-  - [ ] Extend indexed file extensions further (`.toml`, `.ini`; prior gaps for
-    `.tf`, Kubernetes and `pyproject.toml` are collected).
-  - [ ] Close or explicitly bound the “no hallucinated functions/types” goal
-    (C18/C20/C22 reduced it; not proven zero).
-- [ ] **Week 10 remaining open items** —
-  - [ ] Market analysis: how Cursor, Copilot, Aider, Continue and other AI coding
-    tools handle stack detection/context enrichment; identify gaps; choose an
-    approach; decide whether to combine Approaches A and B.
-  - [ ] Non-relational DB support: MongoDB (Mongoose/Prisma/JSON schema), Redis
-    config/key-pattern docs, DynamoDB CloudFormation/Terraform, Elasticsearch
-    mappings, and Go/Python/JS client usage.
-  - [ ] Remaining project-info gaps: API rate limits/auth mechanisms, env var
-    purposes, DB connection/config patterns, deployment targets, logging and
-    monitoring setup, feature flags; also SQL queries inside Go code.
-- [ ] **Week 11.7 open items** — verify and either fix or explicitly reschedule:
-  - [ ] `serve` file tools resolve paths against the process working directory
-    instead of the `serve <path>` argument.
-  - [ ] `llm.prompt_dir` resolves relative to the working directory, so `query`
-    fails outside the repo root unless overridden.
-  - [ ] CI does not run the race detector (D5).
-  - [ ] Ollama `ChatStream` ignores the `onChunk` return value (D6; the
-    OpenAI-compatible client honors it).
+#### W14-0: Order and dependencies
 
-**Done when:** every item is either closed with a fix, test and commit, or
-explicitly accepted/rescheduled with its rationale recorded here.
+| Step | Workstream | Depends on | Exit evidence |
+|---|---|---|---|
+| 1 | W14-1 bookkeeping, W14-2 serve root + prompt dir | — | Phase 0 checklist reconciled; path/prompt tests; first fixes committed |
+| 2 | W14-2 ChatStream + CI race, W14-3 `.toml`/`.ini` collectors + honesty bound | step 1 | ChatStream test, race job green; collector tests and docs |
+| 3 | W14-4 MCP `AGENTS.md` instructions, W14-5 standalone protocol test | steps 1–2 | MCP tests for rules injection + raw JSON-RPC client test |
+| 4 | W14-5 client verification, W14-6 market analysis | step 3 | Verified client or recorded blocker; analysis doc reviewed |
+| 5 | W14-6 DB/project-info collectors and closeout | steps 2–4 | Collector fixtures/tests; every item closed or explicitly rescheduled; status updated |
+
+**Scope warning.** Six workstreams make a heavy chapter, and W14-6 is the
+largest block. Keep the risk-first order above; if W14-2 or W14-3 is not green
+before W14-6 starts, record the remaining Week 10 items as explicitly
+rescheduled with rationale rather than claiming partial parsers are complete.
+At closeout, either a bounded tested slice of each W14-6 category is delivered,
+or the remaining categories get an explicit scope/defer decision recorded here
+(not silently left unchecked, and not moved to Week 15 without approval). No
+new dependencies or external client installs run without approval.
+
+#### W14-1: Reconcile Phase 0 historical spike checkboxes (docs only)
+
+- [ ] Reconcile the unchecked Day 3–7 embedding/vector, BM25 and integration
+  spike boxes in Phase 0 against the delivered Phase 2 implementation and tests
+  (`internal/index/chunkembedder.go`, `bm25.go`, `hybrid.go` and Phase 2 test
+  records). Mark each `[x]` with the delivered evidence, or annotate it as
+  historical/superseded with the reason.
+- **Done when:** no unchecked Phase 0 Day 3–7 box contradicts the completed
+  Phase 2 status; no code change.
+
+#### W14-2: Close Week 11.7 carryover fixes
+
+- [ ] **`serve <path>` root resolution.** Today `serve <path>` resolves config
+  and index paths against the argument, but `handleReadFile`, `handleListFiles`
+  and `handleGetStructure` resolve relative paths against the process cwd
+  (`internal/mcp/tools_read.go`). Thread one absolute project root into MCP
+  read/listing/structure handlers (or a shared path resolver used by read and
+  write tools); resolve relative paths under that root, keep absolute-path,
+  `..`, symlink and size checks, and keep user-facing errors path-sanitized.
+  Test starting the server from a different cwd: `read_file`, `list_files` and
+  `get_structure` read the `serve <path>` tree; traversal/symlink attempts
+  still fail; stdio and HTTP use the same root.
+- [ ] **`llm.prompt_dir` resolution.** `CreateRouter` loads prompts from
+  `cfg.LLM.PromptDir` relative to cwd and `query` only calls `SetProjectRoot`
+  afterward. Resolve a relative `prompt_dir` against the resolved project root
+  in one construction path (absolute overrides stay absolute); keep explicit
+  `--config` behavior clear. Test `query`/router from a temp cwd outside the
+  repo with default relative `prompt_dir`; missing-template errors show only
+  the base name; existing prompt tests stay green.
+- [ ] **D6: Ollama `ChatStream` ignores `onChunk`.** Mirror the
+  OpenAI-compatible client: when `onChunk` returns false, stop consuming the
+  stream and return nil without reading further chunks. Add an httptest
+  streaming test asserting the second chunk is not delivered, the body is
+  closed and no error is returned; keep stall/timeout/cancel tests green.
+- [ ] **D5: race detector in CI.** Measure local `-race` time for concurrency-
+  sensitive packages, then add a dedicated Ubuntu `race` job to
+  `.github/workflows/test.yml` (separate from the matrix; no Ollama/model
+  pulls). Cover at least every package touched during the chapter plus
+  `internal/llm`, `internal/router`, `internal/mcp`, `internal/index` (trim the
+  package list only if measured CI time is excessive, never silently skip).
+  Acceptance: job green on push/PR and the exact local/CI command recorded.
+
+#### W14-3: Close Phase 5 extension and honesty items
+
+- [ ] **Generic `.toml` / `.ini` config collector.** Add a `doc_config`
+  collector for `.toml` and `.ini` files, extracting sections/tables and keys
+  with source lines. Follow `EnvCollector`'s secret policy: do not store values
+  for secret-like keys (token, password, secret, key) and omit values generally
+  where names suffice; avoid duplicate chunks for `pyproject.toml` and
+  `Cargo.toml` already owned by `DependencyCollector`. Table-driven tests cover
+  TOML tables/arrays, INI sections/repeated keys, malformed/empty files,
+  secret-value omission, duplicate-manifest dedupe, `collect_docs: false`, and
+  search returning the new chunks.
+- [ ] **Explicitly bound the hallucination goal.** Do not attempt a broad model
+  prompt rewrite in cleanup week. Record the measured C18/C20/C22 negatives and
+  remaining failure modes in `teamMate.md`/README as an explicit accepted
+  limitation (not “zero hallucinations”); mark the Phase 5 item bounded and
+  link the evidence.
+- **Done when:** collector tests and index/search integration pass; docs
+  describe exactly what is collected and the honesty item is bounded without
+  overclaiming.
+
+#### W14-4: MCP system instructions from `AGENTS.md`
+
+- [ ] **Inject project rules into MCP context.** Read `AGENTS.md` from the
+  project root with a bounded size cap, root confinement and symlink refusal;
+  re-check/read it before each `tools/call` so edits to the file take effect on
+  the next call. Expose the current rules to clients in the MCP tool result
+  context using the server's tool-handler middleware; also consider
+  `server.WithInstructions` as an initialize-time hint. Recommended: put the
+  rules block in a dedicated text content item before the tool output so
+  existing tool formatters stay unchanged and clients see rules on every call.
+- [ ] **Tests and docs.** Cover present/missing/unreadable/oversized/symlink
+  `AGENTS.md`, file changed between calls, stdio and HTTP, and existing tool
+  output assertions; confirm missing `AGENTS.md` is a silent no-op and contents
+  are never logged. Document the behavior and token/size cost in README.
+- **Decision requested:** confirm per-call middleware injection (guaranteed
+  context, repeats rules per call) vs initialize-only `WithInstructions`
+  (smaller context, not guaranteed before every call). Recommended: middleware
+  injection with bounded size; add initialize hint only if review wants both.
+
+#### W14-5: Phase 3 open-source client integration
+
+- [ ] **Standalone MCP protocol test (no server SDK helpers).** Add a raw
+  newline-delimited JSON-RPC over stdio client test (spawn the built CLI or
+  server process with a deterministic fixture, no Ollama/network) covering
+  `initialize`, `tools/list`, one `tools/call`, and an error/traversal path.
+  It must not use `mcp-go` client/server test helpers, so it checks the wire
+  protocol independently.
+- [ ] **Document tested clients honestly.** Update README's client table to
+  distinguish “listed/config path known” from “verified end-to-end (date,
+  version, scenario)”; include the exact transcript/config used.
+- [ ] **Verify one open-source MCP client end-to-end.** Select one desktop/CLI
+  client that can run headlessly locally (Continue with local Ollama, or
+  Gemini CLI if already available), verify a real tool call against a fixture
+  repo, and record the result. Installing a client requires explicit approval
+  per `AGENTS.md`; if no approved client is available, leave the verification
+  box unchecked and record the blocker instead of claiming success.
+- **Done when:** raw protocol test is green in CI, README documentation matches
+  what was actually verified, and at least one client has an end-to-end record
+  or an explicit blocked/rescheduled decision.
+
+#### W14-6: Week 10 remaining stack, DB and project-info work
+
+**Timebox:** start with the market analysis and one bounded tested slice of each
+collector category; anything not reached gets an explicit not-collected or
+deferred decision at the closeout review rather than an open checkbox.
+
+- [ ] **Stack/context market analysis.** Write
+  `docs/stack_market_analysis.md` comparing how Cursor, Copilot, Aider,
+  Continue and other AI coding tools handle stack detection and context
+  enrichment: identify gaps, choose an approach, and record whether to combine
+  Approaches A (LLM knowledge) and B (downloaded docs). Offline/query-time
+  constraint stays unchanged; analysis is documentation only. Update the Week 10
+  unchecked analysis/decision boxes with the linked decision.
+- [ ] **Non-relational DB collection.** Add collector coverage/fixtures for:
+  - MongoDB: Mongoose models, Prisma schemas, JSON Schema collection shapes;
+  - Redis: config files and documented key-pattern chunks;
+  - DynamoDB: table definitions from CloudFormation/Terraform;
+  - Elasticsearch: index mappings;
+  - Go/Python/JS client usage (`mongo.Collection`, `redis.Client`,
+    `dynamodb.CreateTable`, etc.) where statically detectable.
+  Keep secrets omitted, cap file sizes, and avoid false chunks on malformed
+  input; add table-driven tests and searchable doc chunks.
+- [ ] **Remaining project-info gaps.** Add bounded extraction or an explicit
+  “not collected” decision for: API rate limits/auth mechanisms, environment
+  variable purposes, DB connection/config patterns, deployment targets, logging
+  and monitoring setup, feature flags, and SQL queries inside Go code. Every
+  category needs a fixture/test or a recorded scope decision; no broad
+  regex-only claim without tests.
+- **Done when:** analysis doc is reviewed, each DB/project-info category has
+  tested output or an explicit accepted/deferred rationale, and no collector
+  indexes secret values.
+
+#### W14 verification, closeout and risks
+
+- [ ] Run `go test` for touched packages during each change, then full
+  `make commit-check` before closing the chapter; run `-race` on touched packages
+  and confirm the new CI race job is green.
+- [ ] If any agent-visible response changes, follow `tester.md`: before/after
+  evidence, regression tests, old/new tests, full checks, report, and re-run
+  the relevant measured gates; otherwise state why batches do not apply.
+- [ ] Update this Week 14 checklist, `teamMate.md` status/Next Steps, and
+  `README.md`; record every closed decision and every explicitly rescheduled
+  item with its reason. Do not move an item to Week 15 silently.
+
+| Risk | Mitigation |
+|---|---|
+| Six workstreams in one chapter | Risk-first order; timebox Week 10 to analysis + bounded collectors; record explicit reschedules at the closeout review |
+| `AGENTS.md` repetition bloats every tool result | Bounded cap (e.g. 64 KB read, compact injected block), cache by mtime/size; document token cost; choose middleware vs initialize-only at review |
+| Path resolution breaks existing MCP tool tests | Resolve through one root-aware helper, preserve validation and error sanitization, test from a different cwd on stdio and HTTP |
+| External client install unavailable or needs network | Approval gate per `AGENTS.md`; prefer already-installed headless client; record blocker if none approved |
+| Collector false positives duplicate or leak config | Reuse existing collector registry, explicit manifest dedupe, secret-key omission, fixture tests for malformed/empty inputs |
+| Race job slows CI | Measure local/CI time, run dedicated parallel job on changed/concurrency-sensitive packages first, expand only with measured budget |
 
 ---
 
