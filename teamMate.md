@@ -16,20 +16,26 @@ TeamMate is an open-source, local-first code companion that understands your pro
 - Cross-platform (macOS, Linux, Windows)
 - Internet blocking mode for air-gapped environments
 
-**Current focus (December 2026):** C1–C19 are delivered and merged into `main`
-(`7eb2bea`); Week 12 (extension core, diagnostics, one-command install and the
-real-repository E2E workflow) is delivered. C19 (agent session history) is
-measured and merged: multi-turn follow-ups 7/30 and 6/30 before, 28/30 and
-28/30 after, single-turn 30/30 unchanged. The E2E is now nightly-only and
-always cold, with cache reuse tested separately. C20 (reference following and
-unknown-symbol honesty) is the first Week 13 item: graph inspection showed the
-prompt-only fix is insufficient, so the plan now also marks unresolved call
-targets as references and shares one reference/definition query across the
-agent, MCP and CLI. JS/TS member-call coverage moves to C22; the agent
-feature-delivery plan moves to C21 after C20. The Week 11.7 hardening (size
-caps, joined
-close errors, startup trace, agent model) is recovered on branch
-`week11.7-hardening`. C14 was tried and rejected.
+**Current focus (December 23, 2026):** C1–C22 are delivered and merged into
+`main` (current `4e8f787`); Week 12 (extension core, diagnostics, one-command
+install and the real-repository E2E workflow) is delivered. C19 (agent session
+history) is measured and merged: multi-turn follow-ups 7/30 and 6/30 before,
+28/30 and 28/30 after, single-turn 30/30 unchanged. C20 (reference following
+and unknown-symbol honesty) is delivered in `7cd77ba`. C21 (agent feature
+delivery) is delivered in `bafdaac`, merged to `main` at `9385f9d`, with pooled
+feature batches 60/60 and report `docs/C21_change_result.md`. C22 (JS/TS
+reference coverage and the E2E blockers) is delivered in `e42c445` and merged
+to `main` at `f6eb6cd`; CI Test and E2E are green on `main` (E2E run
+`51214183520`). The E2E is nightly-only and always cold, with cache reuse tested
+separately. The blocked E2E questions are no longer red: the AIFinder negative
+(`unknown-symbol`) and cypress questions pass in the latest E2E; C23 was covered
+inside the C22 closeout (no separate report or 30-run batch). Week 13 is now
+the webview + polish work plus the planned Week 12 caveat closures below.
+Week 14 is scheduled for open-items cleanup across earlier phases; Week 15 is
+multi-project/release including VSIX signing and marketplace publishing.
+The Week 11.7 hardening (size caps, joined close errors, startup trace, agent
+model) is recovered and merged in `b4be6f5`; the temporary branch is gone. C14
+was tried and rejected.
 See [Agent Hardening Track](#agent-hardening-track-c1c17).
 
 ---
@@ -41,7 +47,7 @@ See [Agent Hardening Track](#agent-hardening-track-c1c17).
 - **Language:** Go 1.26
 - **Key dependency:** gotreesitter v0.20.5 (205 embedded grammars)
 
-## Current Status (December 7, 2026)
+## Current Status (December 23, 2026)
 
 | Phase | Status | Notes |
 |-------|--------|-------|
@@ -53,15 +59,15 @@ See [Agent Hardening Track](#agent-hardening-track-c1c17).
 | Phase 3.5: Eval Suite | ✅ Complete | 9 test functions, shared indexers, minSimilarity threshold, verified assertions |
 | Phase 3.6: MCP Server Core | ✅ Complete | HTTP transport, session management, MCP protocol compatibility, 25 eval queries |
 | Phase 4: Docs Collection | ✅ Complete | 7 collectors, `collect_docs: true`, doc chunks indexed alongside code |
-| Phase 5: LLM | ✅ Weeks 8–11 delivered; 11.7 recovered (`week11.7-hardening`) | Router, ContextBuilder, `teammate query`, agent, staleness detection, eval suite, sessions, tokenizer, fallback, flexible providers (local Ollama / hosted OpenAI-compatible) |
+| Phase 5: LLM | ✅ Weeks 8–11 delivered; 11.7 recovered and merged (`b4be6f5`) | Router, ContextBuilder, `teammate query`, agent, staleness detection, eval suite, sessions, tokenizer, fallback, flexible providers (local Ollama / hosted OpenAI-compatible) |
 | Agent hardening (C1–C18) | ✅ C18 delivered and merged | C1–C17 delivered, re-measured 56/60; C18 `find_definition` measured 60/60 vs 54/60 and q4 6/6 vs 2/6 on a fresh baseline; see [Agent Hardening Track](#agent-hardening-track-c1c17) |
-| Phase 6: VS Code | ✅ Week 12 complete (Day 6 delivered 2026-12-02) | Extension core: MCP stdio + CLI chat, CodeLens, hover, index diagnostics + working “Index Now” |
+| Phase 6: VS Code | 🟡 Week 12 complete; Week 13 in progress | Week 12 extension core delivered 2026-12-02: MCP stdio + CLI chat, CodeLens, hover, index diagnostics + working “Index Now”. Week 13 has C20/C21/C22 delivered; webview, polish and the Week 12 caveat closures below are pending |
 | Agent session history C19 | ✅ Complete and merged (`be34ae6`) | History reaches `Run`; `trimHistory` keeps the newest pairs. Follow-ups 28/30 in both batches vs 7/30 and 6/30; single-turn 30/30 unchanged. Report: `docs/C19_change_result.md` |
-| Agent reliability C20 | ✅ Delivered in `7cd77ba` (Week 13) | Reference following + exact-definition honesty. `NodeReference` keeps call sites out of definitions; a full index rebuilds the graph; one shared reference query serves agent/MCP/CLI; definition output is exact-first with `NO EXACT DEFINITION` on a true miss. Final batches 29/30 and 28/30, C19 single 30/30, C19 multi 30/30; all gates pass. E2E: `sync-calls-connection` 3/3 green; `unknown-symbol` 2/3, cypress `unknown-page` 0/3 and `login-step-definition` 0/3 are blocking and red until C23/C22. Plan below |
-| JS/TS reference coverage C22 | 🔲 Proposed after C20 | Class methods and member calls are not indexed; `loginPage.clickLogin()` yields no node or edge. Also owns cypress `unknown-page`: `homeSaucePage2` is answered with the `homeSaucePage` file. Both are blocking E2E gates until fixed |
-| Python negative definitions C23 | 🔲 Proposed after C20 | AIFinder `unknown-symbol` (`parse_invoice_pdf`) passed 2/3 and named a Python file in the miss. Blocking until fixed |
-| Phase 6.5: Agent feature delivery | 🟡 In progress (C21) | Requirement → visible tests + plan → worktree → multi-file edits → restricted test loop (optional Docker sandbox) → report → commit/push per config. `agent.edits: ask` by default; a failing suite, unsafe write or isolation failure is a failure. Deterministic guards, runner, worktree/git policy, pipeline, single-model adapter and CLI are implemented; MCP write surface, extension UI, CI smoke and live measurement are pending |
-| Phase 7: Multi-Project | 🔲 Not started | |
+| Agent reliability C20 | ✅ Delivered in `7cd77ba` (Week 13) | Reference following + exact-definition honesty. `NodeReference` keeps call sites out of definitions; a full index rebuilds the graph; one shared reference query serves agent/MCP/CLI; definition output is exact-first with `NO EXACT DEFINITION` on a true miss. Final batches 29/30 and 28/30, C19 single 30/30, C19 multi 30/30; all gates pass. The E2E blockers from its baseline (`unknown-symbol`, cypress `unknown-page`/`login-step-definition`) were cleared by C22; latest `main` E2E `51214183520` is green. Plan below |
+| JS/TS reference coverage C22 | ✅ Delivered in `e42c445`, merged at `f6eb6cd` | JS/TS class methods and member calls indexed; shared reference/definition fixes; AIFinder and cypress E2E green in `51056855616` and again on `main` in `51214183520`; CI Test `51225732609` on `main` green. Report: `docs/C22_change_result.md` |
+| Python negative definitions C23 | ✅ Green via C22 closeout; no separate report | AIFinder `unknown-symbol` (`parse_invoice_pdf`) passes in latest `main` E2E `51214183520`; `TestFormatDefinitionResult_NoCandidatesOnTrueMiss` covers the Python near-name case. No standalone C23 report or 30-run batch was produced; closeout tracking item is in Week 13 |
+| Phase 6.5: Agent feature delivery | ✅ Delivered in `bafdaac` (C21), merged at `9385f9d` | Requirement → visible tests + plan → worktree → multi-file edits → restricted test loop (optional Docker sandbox) → report → commit/push per config. `agent.edits: ask` by default; a failing suite, unsafe write or isolation failure is a failure. O1–O10 and all review items closed; feature batches 30/30 + 30/30, pooled 60/60, report `docs/C21_change_result.md`. Open follow-ups: C19/C20 Q&A read-only batch not re-measured; drafted Go test text still model-authored (harness-rendered tests proposed) |
+| Phase 7: Multi-Project | 🔲 Not started | Includes VSIX signing and marketplace publishing in Week 15 |
 | Phase 8: MCP Server Polish | 🔲 Not started | Comprehensive error handling, auth layer (API key) |
 | Phase 9: Test Coverage | 🔲 Not started | `docs` 40.8% → 60%+, `graph` 54.4% → 70%+ (last phase) |
 
@@ -158,8 +164,9 @@ candidate runs (6/6 in the pre-registered gate). Mean wall time fell from
 `c18` (based on `a70db8a`) into `main`. Details:
 `docs/C18_change_result.md`.
 
-**Next:** Phase 6 Week 13 (webview + polish). Week 12 is complete through Day 6;
-the plan and decisions are in [Phase 6](#phase-6-vs-code-extension-weeks-12-13).
+**Next:** Phase 6 Week 13 (webview + polish + Week 12 caveat closures). Week 12
+is complete through Day 6; C20/C21/C22 are delivered; C23 is green via C22
+closeout. The plan and decisions are in [Phase 6](#phase-6-vs-code-extension-weeks-12-13) and the Week 13 checklist below.
 
 ---
 
@@ -492,7 +499,7 @@ indexing:
 
 ---
 
-### Phase 3: MCP Server + Eval Suite (Weeks 6-7) — IN PROGRESS
+### Phase 3: MCP Server + Eval Suite (Weeks 6-7) — ✅ COMPLETE
 
 **Goal:** MCP server that works with Claude Code, Cursor, Codex; eval suite for quality tracking.
 
@@ -726,7 +733,7 @@ indexing:
 - [x] `indexer.go` shrinks from 575 → ~350 lines
 - [x] All tests pass, lint clean
 
-#### Week 6: MCP Server Core — PARTIAL
+#### Week 6: MCP Server Core — ✅ COMPLETE (auth/error polish moved to Phase 8)
 
 **Implemented:**
 - [x] Set up mcp-go server (`internal/mcp/server.go`)
@@ -834,7 +841,7 @@ indexing:
 - [x] Create prompt templates for code queries — `configs/prompts/` (code_explain, bug_detect, refactor, test_gen)
 - [x] Add context assembly (relevant chunks + dependency graph) — `internal/index/context.go` (ContextBuilder)
 - [x] Implement streaming responses — `internal/router/router.go` (RouteStream)
-- [ ] Add fallback model (qwen2.5-coder:1.5b) for low-RAM machines — deferred to Week 11
+- [x] Add fallback model (qwen2.5-coder:1.5b) for low-RAM machines — deferred to and delivered in Week 11 (`internal/llm/fallback.go`, `internal/memory`)
 
 **Deliverable:** `teammate query "explain the auth flow"` returns LLM-generated answer ✅
 
@@ -853,16 +860,16 @@ indexing:
 - [ ] Analyze modern market: how do Cursor, Copilot, Aider, Continue, and other AI coding tools handle stack detection and context enrichment
 - [ ] Identify gaps and opportunities — what nobody does well yet
 - [ ] Invent own approach based on findings (don't just copy — find the edge)
-- [ ] Detect project stack from config files (go.mod, package.json, requirements.txt, docker-compose.yml, .github/workflows/, etc.)
-- [ ] Extract dependency names, versions, frameworks, infrastructure
-- [ ] Inject stack context into LLM system prompt
-- [ ] Consider two approaches (evaluate and choose, or combine both):
+- [x] Detect project stack from config files (go.mod, package.json, requirements.txt, docker-compose.yml, .github/workflows/, etc.)
+- [x] Extract dependency names, versions, frameworks, infrastructure
+- [x] Inject stack context into LLM system prompt (`{stack}`, `internal/stack`)
+- [x] Consider two approaches (evaluate and choose, or combine both):
   - **Approach A: LLM knowledge** — detect stack from project files, inject into system prompt so the LLM can apply its existing knowledge (free, no storage, limited to what the model knows)
   - **Approach B: Download docs** — pull official docs/summaries for detected technologies, index them alongside project code (more accurate, more storage, more complexity)
 - [ ] May combine: A for common technologies, B for project-specific or newer tools
-- [ ] Offline-aware: use what's in the project, not external APIs at query time
+- [x] Offline-aware: use what's in the project, not external APIs at query time
 - [x] Extend language support: `sourceExtensions` auto-derived from `grammars.AllLanguages()` — all 40+ gotreesitter languages indexed by default. Users can exclude specific extensions via `exclude_extensions` in config.yaml. Now empty.
-- [ ] Extend list of indexed files for richer LLM context. Non-source files are collected as **doc chunks** (via `DataCollector`), not as source code. `go.mod`, `package.json`, `requirements.txt`, lockfiles, and `.env`(+variants) are now collected. Still open: `.toml`, `.ini`, `.tf`, Kubernetes manifests, `pyproject.toml`. Note `.cs` and other languages are already covered by the auto-derived `sourceExtensions`.
+- [ ] Extend list of indexed files for richer LLM context. Non-source files are collected as **doc chunks** (via `DataCollector`), not as source code. `go.mod`, `package.json`, `requirements.txt`, lockfiles, `.env`(+variants) are now collected; `.tf`, Kubernetes manifests and `pyproject.toml` are collected below; still open: `.toml` beyond pyproject, `.ini`. Note `.cs` and other languages are already covered by the auto-derived `sourceExtensions`.
 - [x] Fix collection gaps (current gaps identified):
   - [x] `docker-compose.yml` — now collected via `collectCompose` (`dockerfile.go`); captures services + `image`/`ports`/`environment` metadata (`config_type=compose_service`). Filenames: docker-compose, compose.yml/yaml
   - [x] `.env` / `.env.example` — was not collected. Now extracted via `EnvCollector` (`internal/docs/env.go`); variable names + trailing comments indexed, **values intentionally omitted** to avoid indexing secrets
@@ -1026,9 +1033,13 @@ Each passes `make commit-check`.
 
 **Deliverable:** accurate token budgets, opt-in conversations and model fallback, and one context-assembly path shared by the router and MCP.
 
-#### Week 11.7: Hardening Follow-ups — partly done, open items recorded
+#### Week 11.7: Hardening Follow-ups ✅ RECOVERED AND MERGED
 
-**Implemented in the working tree (not committed):**
+**Recovered and merged in `b4be6f5` (branch `week11.7-hardening` was merged and
+deleted; evidence: `docs/week11.7_recovery_result.md`).** Recovery restored the
+pending hardening while preserving main's newer agent work. Historical details
+below describe what was recovered; the open items below are scheduled in
+Week 14 for triage and closure. Changes include:
 - Error handling: close errors are joined into returned errors (`errors.Join`); production code no longer silently discards close errors.
 - Race fix: `idleTimeoutReader`'s stall error is guarded by a mutex. `go test -race` is clean for the stall tests (50 runs).
 - Size caps: config 1 MB, prompt templates 1 MB, backup manifest 50 MB. Errors show base names only, never full paths.
@@ -1036,9 +1047,9 @@ Each passes `make commit-check`.
 
 **Real-data check (cobra, 19 Go files, 873 chunks, real Ollama):** all 13 CLI commands ran, and all 13 MCP tools returned results over stdio. Two issues found and recorded below.
 
-**Open items (found, not fixed yet):**
+**Open items (found, not fixed yet during recovery):**
 - `serve` file tools (`read_file`, `list_files`, `get_structure`) resolve paths against the process working directory, not the `serve <path>` argument. Run from another directory, they read the wrong tree. Pre-existing.
-- ✅ Fixed (working tree, not committed): `query --agent` printed an empty answer. `runQuery` never printed `result.Response` on the agent path. Introduced in `0bc182c` (Aug 19); `cf358e1` printed it for all modes. Fix: `printQueryResult` in `cmd/teammate/query.go`, with a unit test. Verified on the cobra project via the CLI.
+- ✅ Fixed and merged: `query --agent` printed an empty answer. `runQuery` never printed `result.Response` on the agent path. Introduced in `0bc182c` (Aug 19); `cf358e1` printed it for all modes. Fix: `printQueryResult` in `cmd/teammate/query.go`, with a unit test. Verified on the cobra project via the CLI.
 - Agent answer quality: on the cobra project the agent sometimes says `Execute` is not in the index, although an earlier run found it in `command.go`. Not yet investigated.
 - Prompt templates load from `llm.prompt_dir` relative to the working directory, so `query` fails outside the repo root unless `prompt_dir` is overridden. Pre-existing.
 - CI does not run the race detector (planned: D5).
@@ -1046,7 +1057,7 @@ Each passes `make commit-check`.
 
 **Committed separately:** the C1–C17 agent reliability track (see
 [Agent Hardening Track](#agent-hardening-track-c1c17)) is on `main` through
-`3596c9f`; it is not part of this uncommitted W1–W7 set. The "agent answer
+`3596c9f`; it is not part of this recovered W1–W7 set. The "agent answer
 quality" item above was tracked as C14 and **rejected on 2026-11-23**: the
 declaration boost never fired because the agent searches `"Command"`, and that
 query returns documentation. q4 remains open; the evidence points to the
@@ -1262,7 +1273,7 @@ Goal: bound agent input so prefill stays in the "fine" range. Prefill scales lin
 
 **Goal:** VS Code extension with chat panel.
 
-#### Week 12: Extension Core — delivered (2026-11-23 – 2026-12-01)
+#### Week 12: Extension Core — delivered (2026-11-23 – 2026-12-02)
 
 **Scope decision.** The extension is a thin TypeScript client over the existing
 Go binary. Week 12 adds **no new HTTP API and no new LLM code path**: a
@@ -1352,8 +1363,10 @@ record: `docs/week12_day6_test.md`.
 recorded JSON-RPC frames; the VS Code glue gets one integration test via
 `@vscode/test-electron` (open a fixture workspace, activate, assert the server
 starts and one command is registered). Manual smoke on `$T/project2` for the
-five acceptance paths. `vsce package` is a Week 13 concern. Week 12 completion
-audit and a step-by-step test on another project: `docs/week12_verification.md`.
+five acceptance paths. `vsce package` was originally noted as a Week 13
+concern; packaging is now exercised by the E2E workflow, while signing and
+marketplace publishing move to Week 15. Week 12 completion audit and a
+step-by-step test on another project: `docs/week12_verification.md`.
 
 **Dependencies (approval required before install).** `typescript`,
 `@types/vscode`, `@types/node`; `@vscode/test-electron` for the integration
@@ -1396,8 +1409,8 @@ multi-root and remote workspaces.
    it necessary, and then as its own measured Go change.
 3. **Index-freshness diagnostics** for Week 12, plus an on-demand `check`
    command. No semantic-linter claim until `check` has a false-positive budget.
-4. **PATH + `teammate.binaryPath`** for Week 12 (recommended, pending
-   confirmation). Rationale: the only shipped install path is
+4. **PATH + `teammate.binaryPath`** for Week 12 (confirmed and implemented).
+   Rationale: the only shipped install path is
    `go install …@latest`, and there is no release pipeline, no signed binary,
    and no per-platform artifact to bundle. A resolver checks, in order,
    `teammate.binaryPath`, `PATH`, then `~/go/bin`, `/opt/homebrew/bin`,
@@ -1784,9 +1797,11 @@ now fail the E2E job.
 | cypress `unknown-page` | 3 | 0/3 | blocking, red until C22 |
 | cypress `login-step-definition` | 3 | 0/3 | blocking, red until C22 |
 
-The cypress and AIFinder jobs are therefore expected red until C22/C23 land.
-That is deliberate: a failing capability must be visible in CI, not recorded as
-a warning.
+The cypress and AIFinder jobs were expected red until C22/C23 landed at the
+C20 baseline. That is deliberate: a failing capability must be visible in CI,
+not recorded as a warning. **Resolved 2026-12-23:** C22 and its closeout made
+the cypress and AIFinder E2E questions green; `main` E2E run `51214183520`
+succeeded for both jobs.
 
 ##### Delivery protocol (tester.md)
 
@@ -1848,7 +1863,11 @@ realistic once the measurement is included.
 
 ##### C22 (follow-up, not part of C20): JS/TS reference coverage
 
-Evidence: `LoginPage.js` is a single `type` chunk with no method nodes, and
+**Status: delivered in `e42c445` (2026-12-22), merged into `main` at
+`f6eb6cd`; CI Test `51225732609` green and CI E2E `51214183520` green for both
+AIFinder and cypress jobs. Report: `docs/C22_change_result.md`.**
+
+Evidence at C20 time: `LoginPage.js` is a single `type` chunk with no method nodes, and
 `login.js:27` has no extracted call reference and no enclosing chunk. A
 reference tool cannot answer the cypress question until the parser/chunker
 indexes class methods and member calls and gives top-level callbacks an edge
@@ -1863,7 +1882,13 @@ name on JS, or explain why it cannot, before that gate goes green.
 
 ##### C23 (follow-up, not part of C20): Python negative definitions
 
-Evidence: AIFinder `unknown-symbol` passed 2/3; the failing run named
+**Status: green via C22 closeout (2026-12-23); no standalone C23 report.**
+Latest `main` CI E2E `51214183520` succeeded for AIFinder, including
+`unknown-symbol`, and `TestFormatDefinitionResult_NoCandidatesOnTrueMiss` covers
+the `parse_invoice_pdf` near-name case. A dedicated C23 report/30-run batch was
+not produced; Week 13 closes the tracking decision (or runs the batch).
+
+Evidence at C20 time: AIFinder `unknown-symbol` passed 2/3; the failing run named
 `data/generate_test_data.py` as the definition of `parse_invoice_pdf` in one
 attempt, then hedged "does not declare" in the other. The Python corpus needs
 the same exact-declaration check the Go corpus has, measured with its own
@@ -1888,21 +1913,57 @@ red on the runs where it misses.
    after its own 3/3 fresh-index runs~~ — superseded 2026-12-07: the 3/3 rule
    became a way to keep failures green. Every failing question is blocking now.
 
-#### Week 13 (after C20): Webview + Polish
+#### Week 13 (after C20): Webview + Polish + Week 12 caveat closures
+
+**Status: in progress (planned 2026-12-23).** C20, C21 and C22 are delivered;
+this section is the remaining Week 13 work. Everything from the Week 12 caveat
+lists is scheduled here except VSIX signing and marketplace publishing, which
+are in Week 15.
+
+**Webview + polish (original Week 13 scope):**
 - [ ] Build webview panel with React
 - [ ] Add syntax highlighting for code responses
 - [ ] Implement copy/paste for code snippets
 - [ ] Add configuration UI
 
-**Deliverable:** Full VS Code integration
+**Week 12 caveat closures (planned 2026-12-23):**
+The table below is the tracking plan; all rows are Week 13 work except VSIX
+signing/marketplace publishing, which moves to Week 15.
+
+| # | Caveat | Work | Done when |
+|---|---|---|---|
+| W12-1 | Freshness is mtime-based and code-only; branch switches can false-positive | Replace/flank mtime checks with content hashes reusing `internal/index/hashcache.go`, cover doc files in the tracked source set, keep a cheap mtime fast path | Unit tests: edit Markdown → stale; edit code → stale; branch/checkout with unchanged content → not stale; missing index still warns; host suite exercises doc edit and Index Now |
+| W12-2 | Diagnostics is workspace-folder-level with a palette/status-bar command, not an in-editor quick fix | Improve the index diagnostic to a file/code-action surface (or add a quick-fix code action) while keeping the same `teammate.indexNow` command | Host suite shows the diagnostic and quick fix on an affected file, quick fix runs Index Now and clears both diagnostic and status-bar warning |
+| W12-3 | Status-bar text is manually checked | Add host-suite assertions for every status-bar state (`starting`, ready, `index stale`, `no index`, error) | Host test fails if the status-bar text/icon regresses; manual check no longer the only coverage |
+| W12-4 | Missing-index and cancel-during-index paths are unit-tested only | Add host-suite scenarios for missing index and cancellation during index run | Host tests cover both paths and assert no stale status/diagnostic remains |
+| W12-5 | Go/Python CodeLens host coverage is manual and depends on language extensions | Add host fixtures/tests with the Go and Python language extensions installed (or an explicit extension-availability check and documented fallback) | Host suite asserts Go and Python lenses, args and no lens on locals; TS coverage stays green |
+| W12-6 | Week 12 docs still describe shipped caveats as future | Update `docs/week12_verification.md` and `docs/week12_day6_test.md` after W12-1…W12-9 to mark what is closed and what remains | Docs match tests; no stale “Week 13 concern” or old caveat status left |
+| W12-7 | A misconfigured/broken binary is silent (logs only; no error diagnostic state) | Add a clear user-visible error state (status bar/output) or explicitly record silent-logging as accepted; keep the no-nag failure path safe | Host test covers non-zero exit, timeout and malformed JSON; error state is visible and testable (or accepted in docs) |
+| W12-8 | Index rebuild is manual only (no auto-rebuild on save) | Decide and implement optional auto-rebuild-on-save or explicitly accept manual-only rebuild and document it | Decision recorded; UI copy and docs match the chosen behavior; tests cover it if enabled |
+| W12-9 | Freshness check cost (~150 ms walk + process spawn per check) | Measure on a large tree and keep debounce/1 s minimum/single-flight/5 s timeout bounds; optimize or document the accepted cost | Measurement recorded; host/unit tests keep the bounds; no unbounded work on large trees |
+
+**Audit follow-ups found while reconciling `teamMate.md`:**
+- [ ] Close C23 tracking: publish a short C23 closeout report or run the dedicated Python negative 30-run batch (E2E is currently green via C22).
+- [ ] Run the full 10-question 30-run live batches locally for C22 (report limit) or record that CI E2E coverage is accepted instead.
+- [ ] Enable the weekly feature eval (`FEATURE_EVAL_ENABLED=true` repository variable) now that O10 is green, and confirm one gated run.
+- [ ] Re-measure the C19/C20 Q&A read-only regression on the delivered C21/C22 binary (open limit in `docs/C21_change_result.md`).
+- [ ] Decide and schedule the structural C21 follow-up: harness-rendered drafted Go tests instead of model-authored Go source.
+- [ ] Record the final Week 13 status in this table and the Phase 6 checklist.
+
+**Deliverable:** Full VS Code integration, with the Week 12 acceptance caveats
+closed or explicitly re-scoped.
 
 #### C21: Agent feature delivery — plan (revised 2026-12-07)
 
-**Status:** implementation started 2026-12-08. Scope and plan reviewed
-2026-12-07. The deterministic harness, single-model adapter and CLI are in
-place; MCP write tools, extension UI, CI feature smoke and live measurement are
-pending. The agent is read-only in the delivered tree until a write is requested
-or permitted; the request is the capability, not a hidden setting.
+**Status:** delivered 2026-12-16 in `bafdaac`, merged to `main` at `9385f9d`;
+report `docs/C21_change_result.md`. Scope and plan reviewed 2026-12-07.
+O1–O10 and all review items are closed: feature batches 30/30 and 30/30
+(pooled 60/60, Wilson lower 0.940), Docker sandbox and CI smoke green,
+MCP write gating and extension UI delivered. The agent is read-only in the
+delivered tree until a write is requested or permitted; the request is the
+capability, not a hidden setting. Two limits remain open and are tracked in
+Week 13: the C19/C20 Q&A read-only regression was not re-measured, and the
+model still authors drafted Go test text (harness-rendered tests proposed).
 
 **Aim.** Given a requirement, the agent drafts visible acceptance tests and a
 plan, implements the feature on a branch of the project it is used on, runs that
@@ -2135,7 +2196,8 @@ fixes below the same tests were 0/5.
    the model's test content and moves only the path
    (`adjustConflictingTestPaths`), recording the adjustment as a visible risk.
 
-**Open items.** Each needs a fix and a test before C21 is called delivered.
+**Open items (all closed by 2026-12-16).** C21 is delivered; the table is
+retained as history. Each item was fixed and tested before delivery.
 
 | ID | Item | Why it matters | Acceptance |
 |----|------|----------------|------------|
@@ -2154,9 +2216,9 @@ fixes below the same tests were 0/5.
 unread-file test, O3 (per-call timing events, no retry after a client timeout,
 accurate timeout message), O9 (environment > keychain > plaintext with a
 warning; `agent_model` first-class; `teammate auth set-key|clear|status`).
-Still open: O10 formal batches. O4, O5, O6 and O7 are closed: see "O4 Docker
-sandbox verified", "O5 MCP write gating", "O6 extension feature UI" and "O7 CI
-feature smoke" below.
+O10 formal batches closed 2026-12-16, so C21 is delivered. O4, O5, O6 and O7 are
+closed: see "O4 Docker sandbox verified", "O5 MCP write gating", "O6 extension
+feature UI" and "O7 CI feature smoke" below.
 
 **O8 implemented 2026-12-09, before its scheduled slot.** Refusals no longer
 spend a step; three consecutive identical refusals abort with `ErrRefusalLoop`;
@@ -3177,17 +3239,68 @@ the panel's transport is unit-tested, and the end-to-end path is the CI smoke.
 error. Measured reason: the 3B model repeated the same refused action 8 and 11
 times, exhausting the budget without progress.
 
-**Explicitly not next week.** O7's weekly eval stays disabled until O10 is
-green; the nightly smoke is observational only. No new C-number is opened; all
-of this is C21.
+**Explicitly not next week (recorded during C21).** O7's weekly eval stays
+gated on the repository variable `FEATURE_EVAL_ENABLED=true`; O10 is green, so
+enabling it is an operator action. The nightly smoke is observational only.
+No new C-number was opened; all of this is C21, now delivered.
 
 ---
 
-### Phase 7: Multi-Project Ecosystem (Week 14)
+### Week 14: Open Items Cleanup
+
+**Status: planned.** All remaining open or unscheduled items carried over from
+earlier phases are scheduled in this week. Week 15 is the ecosystem/release week
+(including VSIX signing and marketplace publishing).
+
+- [ ] **Phase 0 historical Day 3–7 spike checkboxes** — reconcile the unchecked
+  embedding/vector, BM25 and integration spike items in Phase 0 against the
+  delivered Phase 2 implementation and tests; mark each complete or annotate it
+  as historical/superseded so Phase 0 no longer contradicts the completed
+  phases.
+- [ ] **Phase 3 §3.4.6 open-source client integration checks** —
+  - [ ] Add an MCP protocol test using a standalone client (not server SDK test
+    helpers).
+  - [ ] Document tested open-source clients (Continue, Zed, Cline, Gemini CLI)
+    with what was actually verified.
+  - [ ] Verify TeamMate works with at least one open-source MCP client
+    end-to-end.
+- [ ] **Phase 3 system instructions** — MCP server reads `AGENTS.md` before every
+  tool call and includes its rules in context; add tests for the context
+  injection.
+- [ ] **Phase 5 remaining open items** —
+  - [ ] Extend indexed file extensions further (`.toml`, `.ini`; prior gaps for
+    `.tf`, Kubernetes and `pyproject.toml` are collected).
+  - [ ] Close or explicitly bound the “no hallucinated functions/types” goal
+    (C18/C20/C22 reduced it; not proven zero).
+- [ ] **Week 10 remaining open items** —
+  - [ ] Market analysis: how Cursor, Copilot, Aider, Continue and other AI coding
+    tools handle stack detection/context enrichment; identify gaps; choose an
+    approach; decide whether to combine Approaches A and B.
+  - [ ] Non-relational DB support: MongoDB (Mongoose/Prisma/JSON schema), Redis
+    config/key-pattern docs, DynamoDB CloudFormation/Terraform, Elasticsearch
+    mappings, and Go/Python/JS client usage.
+  - [ ] Remaining project-info gaps: API rate limits/auth mechanisms, env var
+    purposes, DB connection/config patterns, deployment targets, logging and
+    monitoring setup, feature flags; also SQL queries inside Go code.
+- [ ] **Week 11.7 open items** — verify and either fix or explicitly reschedule:
+  - [ ] `serve` file tools resolve paths against the process working directory
+    instead of the `serve <path>` argument.
+  - [ ] `llm.prompt_dir` resolves relative to the working directory, so `query`
+    fails outside the repo root unless overridden.
+  - [ ] CI does not run the race detector (D5).
+  - [ ] Ollama `ChatStream` ignores the `onChunk` return value (D6; the
+    OpenAI-compatible client honors it).
+
+**Done when:** every item is either closed with a fix, test and commit, or
+explicitly accepted/rescheduled with its rationale recorded here.
+
+---
+
+### Phase 7: Multi-Project Ecosystem (Week 15)
 
 **Goal:** Support multiple projects with cross-project dependencies.
 
-#### Week 14: Ecosystem Manager + Release
+#### Week 15: Ecosystem Manager + Release
 - [ ] Build project discovery (scan directories for projects)
 - [ ] Implement cross-project dependency graph
 - [ ] Add ecosystem-wide search
@@ -3196,8 +3309,18 @@ of this is C21.
 - [ ] **Run final eval suite**
 - [ ] Write documentation
 - [ ] Prepare GitHub release
+- [ ] Add VSIX signing in the release/CI pipeline and verify the signature
+- [ ] Publish the VS Code extension to the VS Marketplace and verify a clean install
+- [ ] Meet or explicitly re-scope the C21 auto-push 0.95 release gate before release, and record the decision
 
-**Deliverable:** Query across multiple projects with library context; release-ready
+**VSIX signing + marketplace publishing (planned 2026-12-23 for Week 15):**
+- [ ] Configure publisher identity and repository secret/token for the extension marketplace; keep credentials out of logs and artifacts.
+- [ ] Extend the extension packaging job to produce a signed/verified VSIX; fail release if signing fails.
+- [ ] Publish the signed VSIX to the VS Marketplace with version/changelog/release notes; smoke-install from the marketplace listing.
+- [ ] Document the release steps, rollback/unpublish path and required secrets in `README.md`/docs.
+
+**Deliverable:** Query across multiple projects with library context; release-ready,
+including signed and published VS Code extension.
 
 #### Phase 7.1: Multi-Repository Collections (new feature)
 
@@ -3917,32 +4040,36 @@ github.com/yozhni/teammate/
 
 
 ### Phase 5 (Weeks 8-11) - LLM + Staleness + Polish
-- [ ] LLM responses include accurate file references
-- [ ] No hallucinated functions/types
-- [ ] Works offline with no internet
-- [ ] Fallback model works on low-RAM machines
-- [ ] `teammate check` CLI command works
-- [ ] Staleness detection: missing tests, dead references, signature mismatches
-- [ ] MCP tools delegate to ContextBuilder (no duplicate assembly logic)
-- [ ] Real tokenizer for accurate token budget calculations
+- [x] LLM responses include accurate file references (router verification + agent path)
+- [ ] No hallucinated functions/types (reduced by C18/C20/C22; not a proven zero)
+- [x] Works offline with no internet
+- [x] Fallback model works on low-RAM machines (`internal/llm/fallback.go`, `internal/memory`)
+- [x] `teammate check` CLI command works (`cmd/teammate/check.go`)
+- [x] Staleness detection: missing tests, dead references, signature mismatches
+- [x] MCP tools use shared index formatters (no duplicate assembly logic; `TestHandleSearch_UsesSharedFormatter`)
+- [x] Code-aware tokenizer for token budget calculations (`internal/tokenize`; swappable interface)
 - [x] Conversation history support (prior turns; C19, summarization deferred)
-- [x] Stack detection + prompt enrichment
-- [ ] Extend indexed file extensions (config files, infrastructure, dependencies)
+- [x] Stack detection + prompt enrichment (`internal/stack`, `{stack}`)
+- [ ] Extend indexed file extensions further (remaining candidates `.toml`, `.ini`; prior gaps for `.tf`, Kubernetes and `pyproject.toml` are collected)
 
 ### Phase 6 (Weeks 12-13) - VS Code Extension
-- [ ] VS Code extension published
-- [ ] Cross-platform (macOS, Linux, Windows)
+- [ ] VS Code extension published (VSIX signing + marketplace publishing planned Week 15)
+- [x] Cross-platform (macOS, Linux, Windows; local macOS host, Linux E2E install/host, Windows host CI)
 - [x] Agent reliability C20 (references + exact definitions; delivered in `7cd77ba`)
-- [ ] JS/TS reference coverage C22 (class methods + member calls; after C20)
-- [ ] Agent feature delivery (C21: plan, tests, edits, test loop, commit/push; after C20) — deterministic core and CLI implemented 2026-12-08; checkpoints `061c8ab` and `711a63d`; live eval, MCP write gating and UI scheduled for the week of 2026-12-14
+- [x] JS/TS reference coverage C22 (class methods + member calls; delivered in `e42c445`)
+- [x] Python negative definitions C23 (green via C22 closeout; closeout report/batch tracked for Week 13)
+- [x] Agent feature delivery C21 (plan, tests, edits, test loop, commit/push; delivered in `bafdaac`, report `docs/C21_change_result.md`)
+- [ ] Week 13 webview + polish + Week 12 caveat closures (W12-1…W12-9 above)
 
-### Phase 7 (Week 14) - Multi-Project + Release
+### Phase 7 (Week 15) - Multi-Project + Release
 - [ ] Support 5+ projects simultaneously
 - [ ] Multi-repository workspace: register, index, and query across several repos (Phase 7.1)
 - [ ] Cross-project dependency tracking
 - [ ] Library documentation embedded
 - [ ] Final eval suite passing
 - [ ] Documentation complete
+- [ ] VSIX signing in release/CI and verified signed artifact
+- [ ] VS Code extension published to VS Marketplace and clean-install verified
 
 ### Phase 8 - MCP Server Polish
 - [ ] Comprehensive error handling
@@ -3981,14 +4108,15 @@ github.com/yozhni/teammate/
 11. **Week 10:** 🟡 Stack Detection + Prompt Enrichment (collectors and stack detection delivered; market analysis and non-relational DB support open)
 12. **Week 11:** ✅ LLM Polish (MCP refactor, code-aware tokenizer, conversation sessions, fallback model)
 12b. **Week 11.6:** ✅ Flexible LLM Providers (local Ollama + hosted OpenAI-compatible models)
-12c. **Week 11.7:** ✅ Hardening follow-ups recovered on `week11.7-hardening` (close errors, race fix, size caps, lint)
+12c. **Week 11.7:** ✅ Hardening follow-ups recovered and merged in `b4be6f5` (close errors, race fix, size caps, lint)
 12d. **Agent reliability (C1–C17):** ✅ delivered through `3596c9f` — see [Agent Hardening Track](#agent-hardening-track-c1c17)
 13. **Agent track close-out:** ✅ re-measured `3596c9f` twice (56/60) plus a q4-only 30-run batch (18/30; 21/36 cumulative). C14 was tried and **rejected** (the agent's `"Command"` query never triggers the boost). Agent track closed at 56/60.
-14. **Now — Week 12:** ✅ VS Code Extension core, diagnostics, one-command install and real-repository E2E delivered; C19 (agent session history) measured, merged (`be34ae6`) and pushed; E2E is nightly-only and always cold, with cache reuse tested separately (`d55bd5c`).
-15. **Week 13 (current):** C20 delivered in `7cd77ba`. The blocking E2E gates remain C23 (Python negative definitions) and C22 (JS/TS reference coverage). C21 implementation started 2026-12-08: deterministic guards, runner, worktree/git policy, pipeline, single-model adapter and CLI are in place. Two checkpoints landed on `c21-live-evidence`: `061c8ab` (pipeline fixes, O1/O2, Git-env hardening) and `711a63d` (O3 stall observability, O9 model/credential config). O4 Docker and O7 CI smoke are verified (2026-12-13); O5 MCP write gating and O6 extension UI are delivered (2026-12-14); O10 formal measurement is delivered 2026-12-16: two 30-run cold batches on `bafdaac` (49780598679, 49786380453) are 30/30 and 30/30, pooled 60/60, 0 stalls, report `docs/C21_change_result.md`; no separate plan doc.
-16. **Week 14:** Multi-Project Ecosystem + Release (incl. multi-repository workspace — Phase 7.1)
-17. **Week 15:** Phase 8 MCP Server Polish (error handling, auth layer)
-18. **Week 16:** Phase 9 Test Coverage (`docs` 40.8% → 60%+, `graph` 54.4% → 70%+)
+14. **Week 12:** ✅ VS Code Extension core, diagnostics, one-command install and real-repository E2E delivered; C19 (agent session history) measured, merged (`be34ae6`) and pushed; E2E is nightly-only and always cold, with cache reuse tested separately (`d55bd5c`).
+15. **Week 13 (current):** C20 delivered in `7cd77ba`; C21 delivered in `bafdaac` (merged at `9385f9d`, feature batches 60/60, report `docs/C21_change_result.md`); C22 delivered in `e42c445`, merged at `f6eb6cd` (CI Test `51225732609` green; main E2E `51214183520` green for AIFinder and cypress); C23 is green via the C22 closeout with closeout tracking in Week 13. Remaining Week 13 work is the webview/polish plus Week 12 caveat closures W12-1…W12-9 and audit follow-ups in the Week 13 checklist. Local and remote `c*` branches plus `wip/full-snapshot-2026-12-01` were deleted; only `main` and the already-merged local `week12` branch remain.
+16. **Week 14:** Open-items cleanup across Phases 0, 3, 5, 10 and Week 11.7 (see `### Week 14: Open Items Cleanup`)
+17. **Week 15:** Multi-Project Ecosystem + Release (incl. multi-repository workspace — Phase 7.1; VSIX signing and VS Marketplace publishing)
+18. **Week 16:** Phase 8 MCP Server Polish (error handling, auth layer)
+19. **Week 17:** Phase 9 Test Coverage (`docs` 40.8% → 60%+, `graph` 54.4% → 70%+)
 
 ---
 

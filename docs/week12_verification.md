@@ -228,8 +228,9 @@ in the target project.
   `npm run compile` / `npm test` / `npm run test:host`. The E2E workflow runs it
   automatically.
 - A VSIX is packaged and exercised by the E2E workflow; signing and marketplace
-  publishing remain Week 13 work.
-- C19 (follow-up chat context) is not part of Week 12, but it is the one
-  user-visible gap in the chat acceptance story.
+  publishing are planned for Week 15 (not Week 13; see `teamMate.md`).
+- C19 (follow-up chat context) is delivered in `be34ae6` (follow-ups 28/30 in
+  both batches); it is no longer an open gap.
 - Freshness is mtime-based and code-only; doc edits and branch switches can
-  mislead, as documented in `docs/week12_day6_test.md` §8.
+  mislead, as documented in `docs/week12_day6_test.md` §8. This is tracked as
+  Week 13 caveat W12-1 in `teamMate.md`.
