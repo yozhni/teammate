@@ -135,7 +135,7 @@ Gates:
 - No new failure class: 0 unparseable tool calls, 0 runs over `maxFailedReads`,
   at most one verified ENV timeout per batch (as in C18).
 
-Report: `docs/C19_change_result.md` with the batch tables, the two failing
+Report: `docs/archive/C19_change_result.md` with the batch tables, the two failing
 before-change tests quoted with their output, and the exact counters.
 
 ## 5. Reproducibility gap to close (decision requested)

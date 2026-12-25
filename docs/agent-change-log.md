@@ -43,7 +43,7 @@ All rows verified present in the working tree on 2026-11-17 (markers grepped).
 | C9 | Startup timing lines `[startup]` | `cmd/teammate/startup.go`, `query.go` | Unexplained wall-time gap in slow runs | Startup ≈ 60 ms total → gap is not startup; attributed to swap pressure (correlation, not isolated) | **KEPT** (diagnostic) |
 | C10 | `llm.agent_model` config (default `qwen2.5:3b`); agent uses it, single-turn keeps `chat_model` (7B) | `config/config.go`, `config/config.yaml`, `router/router.go`, `router/agent_model_test.go` | Agent on 7B was too slow (2.4 tok/s at ctx 8800 on 8 GB M1) | Agent 30-run batch on 3B default: 28/30 correct, median 11 s. Previous batch already used 3B via config override, so C10 itself changed no measured behavior — it made the tested setup the default | **KEPT** (not isolated) |
 | C11 | Test override configs (`teammate.yaml`, `teammate-3b.yaml`) | outside repo (`$T/`) | Pick model / prompt_dir without touching repo defaults | n/a | Outside repo |
-| C18 | `find_definition` tool in the agent (graph exact-name lookup + 5-result search fallback), registered first; one system-prompt rule for definition questions | `internal/agent/tools.go` (`DefinitionTool`, `normalizeDefinitionName`, `exactDefinitionNodes`), `agent.go` (prompt), `definition_tool_test.go` | q4: the agent had no way to ask the graph for a declaration; `search "Command"` returns documentation and never `command.go` | **DELIVERED (2026-11-25)** as `1bd5e86`, branch `c18`, pushed to `origin/c18`. Two runs, fresh baseline: **60/60 vs 54/60** (Run 2; 59/60 vs 54/60 in Run 1), q4 **6/6 vs 2/6** (Run 2; 6/6 vs 3/6 in Run 1), 0 wrong vs 5, 0 errors vs 1 ENV; `find_definition` fired in **60/60** runs in both runs (6/6 q4 in the gate). Details: `docs/C18_change_result.md` | **DELIVERED, not merged** |
+| C18 | `find_definition` tool in the agent (graph exact-name lookup + 5-result search fallback), registered first; one system-prompt rule for definition questions | `internal/agent/tools.go` (`DefinitionTool`, `normalizeDefinitionName`, `exactDefinitionNodes`), `agent.go` (prompt), `definition_tool_test.go` | q4: the agent had no way to ask the graph for a declaration; `search "Command"` returns documentation and never `command.go` | **DELIVERED (2026-11-25)** as `1bd5e86`, branch `c18`, pushed to `origin/c18`. Two runs, fresh baseline: **60/60 vs 54/60** (Run 2; 59/60 vs 54/60 in Run 1), q4 **6/6 vs 2/6** (Run 2; 6/6 vs 3/6 in Run 1), 0 wrong vs 5, 0 errors vs 1 ENV; `find_definition` fired in **60/60** runs in both runs (6/6 q4 in the gate). Details: `docs/archive/C18_change_result.md` | **DELIVERED, not merged** |
 
 ## 3. Other uncommitted work (Week 11.7 hardening — not agent-related)
 
@@ -135,20 +135,20 @@ comparison is like-for-like):
 `2315cb8`**, both pushed to `main` on 2026-11-20. C6 is kept as a correctness
 rule with no measured delta (52/60 = 52/60; `docs/archive/C6_change_result.md` §8);
 C8 measured 57/60 vs 52/60 and C12 58/60 vs 57/60
-(`docs/archive/C8_change_result.md`, `docs/C12_change_result.md`). **C15 landed as
-`7ae1a5d`** on 2026-11-21 (`docs/C15_change_result.md`): 55/60 vs 58/60
+(`docs/archive/C8_change_result.md`, `docs/archive/C12_change_result.md`). **C15 landed as
+`7ae1a5d`** on 2026-11-21 (`docs/archive/C15_change_result.md`): 55/60 vs 58/60
 (p = 0.44), errors 0 vs 1, but the change did not fire in the batch (0
 suggestions shown, 0 stops), so its verdict rests on the scripted fixtures.
 **C17 landed as `3596c9f`** on 2026-11-22
-(`docs/C17_change_result.md`): 58/60 vs
+(`docs/archive/C17_change_result.md`): 58/60 vs
 55/60 (p = 0.44), 0 wrong, 2 errors, and again **0 firings** in the batch (0
 unknown arguments); the fixture carries the evidence. **The delivered tree was
 then re-measured (56/60) and a q4-only batch confirmed the q4 gap (18/30);
 C14 was implemented and rejected** because the agent's `"Command"` search never
 triggers the declaration boost (`docs/C14_change_result.md`). **Next is Phase 6
 (VS Code extension).** C5, C9 and
-C10 are skipped or deferred per §7.1. Reports: `docs/C12_change_result.md`,
-`docs/C15_change_result.md`, `docs/C17_change_result.md`; C14 (rejected) in
+C10 are skipped or deferred per §7.1. Reports: `docs/archive/C12_change_result.md`,
+`docs/archive/C15_change_result.md`, `docs/archive/C17_change_result.md`; C14 (rejected) in
 `docs/C14_change_result.md`; C6, C8 and earlier
 reports are in `docs/archive/`.
 The protocol is `tester.md`. The old prototype findings (parser panic, "the
@@ -266,10 +266,10 @@ C13's safe subset is the same two runs as C12.
 |---|---|---|---|
 | **1 (done)** | **C6 (re-measured)** | 52/60 vs the baseline's 52/60 (p = 1.00); per question 4 up, 4 down, 2 same; errors 2 vs 1, both pre-existing path/prose loops with **0** answer+call steps; the branch fired 3 times, all correct. No measured harm, no measured gain | Keep as a correctness fix (a promise is not an answer) or drop; decision needed |
 | **2 (done)** | **C8** — project root in the path tools | Measured against the C6 tree on the repaired corpus: **57/60 vs 52/60** (Fisher p = 0.204), absolute-path rejections **6 → 0**, tool errors 14 → 5, steps 2.58 → 2.40, no question worse and 4 better. C8's own root leak in tool errors was found in the first batch, fixed, and both batches re-run on `afa3ccfd…` | Removed the search→read mismatch (`docs/archive/C8_change_result.md`) |
-| **3 (done)** | **C12** — no unparsed call escapes | **MEASURED (2026-11-20)** vs `fe21fdd`: **58/60 vs 57/60** (Fisher p = 1.00, inside the ±3–4 band), clean 58 vs 57, wrong 1 vs 2, errors 1 vs 1; q4 3 → 4, no question worse. The guard fired **0** times in 60 runs because the class had already disappeared from the batch; the proof is the exact C6 `q10-r1` replay (raw reply → `command.go`) and the scripted loop (raw tag → bounded error). Landed as `2315cb8`; `docs/C12_change_result.md` | Closes the "raw call printed as answer" class |
+| **3 (done)** | **C12** — no unparsed call escapes | **MEASURED (2026-11-20)** vs `fe21fdd`: **58/60 vs 57/60** (Fisher p = 1.00, inside the ±3–4 band), clean 58 vs 57, wrong 1 vs 2, errors 1 vs 1; q4 3 → 4, no question worse. The guard fired **0** times in 60 runs because the class had already disappeared from the batch; the proof is the exact C6 `q10-r1` replay (raw reply → `command.go`) and the scripted loop (raw tag → bounded error). Landed as `2315cb8`; `docs/archive/C12_change_result.md` | Closes the "raw call printed as answer" class |
 | **dropped** | **C13** — terminal fallback must be an error (as written) | **Rejected on evidence:** 39 call-less prose endings across the batches, **35 of them correct** — converting the terminal fallback to an error would destroy 35 correct answers to fail 4. The only safe subset is the same two runs C12 already covers. Superseded | None; do not implement as written |
-| **4 (done)** | **C15** — invented paths and bounded read failures | **MEASURED (2026-11-21)** vs `2315cb8`: **55/60 vs 58/60** (Fisher p = 0.44, inside noise), errors **0 vs 1**, q4 2 vs 4 (p = 0.57), q2 5/6. The change **did not fire** in 60 runs (0 suggestions, 0 stops): the proof is the scripted adaptive model (10-step failure → 2-step answer) and the always-invent model (10-step failure → bounded error after 3 reads). Stop is at **3** failed reads, not 2, because `c12b/q9-r1` and `c15a/q3-r1` recovered after exactly two. Landed as `7ae1a5d`; `docs/C15_change_result.md` | Removes the loop-to-max-steps failure on invented paths |
-| **5 (done)** | **C17** — reject unknown tool arguments | **MEASURED (2026-11-21)** vs `7ae1a5d`: **58/60 vs 55/60** (Fisher p = 0.44, inside noise), q4 **5/6 vs 2/6** (p = 0.24), q1 5/6 (one more error), 0 wrong, 2 errors. **0 unknown-argument rejections in 60 runs**, so the change was inert; the proof is the fixture (old: 2 unfiltered searches; new: `unknown argument "path"; accepted: query, top_k`, then a corrected search, same stdout) and the always-path case (same 4 steps). Mean steps 2.38 vs 2.35 (+0.03), errors 10 vs 3, all pre-existing invented-path/unknown-tool classes. Landed as `3596c9f`; `docs/C17_change_result.md` | Fewer wasted steps on q4; errors the model can correct |
+| **4 (done)** | **C15** — invented paths and bounded read failures | **MEASURED (2026-11-21)** vs `2315cb8`: **55/60 vs 58/60** (Fisher p = 0.44, inside noise), errors **0 vs 1**, q4 2 vs 4 (p = 0.57), q2 5/6. The change **did not fire** in 60 runs (0 suggestions, 0 stops): the proof is the scripted adaptive model (10-step failure → 2-step answer) and the always-invent model (10-step failure → bounded error after 3 reads). Stop is at **3** failed reads, not 2, because `c12b/q9-r1` and `c15a/q3-r1` recovered after exactly two. Landed as `7ae1a5d`; `docs/archive/C15_change_result.md` | Removes the loop-to-max-steps failure on invented paths |
+| **5 (done)** | **C17** — reject unknown tool arguments | **MEASURED (2026-11-21)** vs `7ae1a5d`: **58/60 vs 55/60** (Fisher p = 0.44, inside noise), q4 **5/6 vs 2/6** (p = 0.24), q1 5/6 (one more error), 0 wrong, 2 errors. **0 unknown-argument rejections in 60 runs**, so the change was inert; the proof is the fixture (old: 2 unfiltered searches; new: `unknown argument "path"; accepted: query, top_k`, then a corrected search, same stdout) and the always-path case (same 4 steps). Mean steps 2.38 vs 2.35 (+0.03), errors 10 vs 3, all pre-existing invented-path/unknown-tool classes. Landed as `3596c9f`; `docs/archive/C17_change_result.md` | Fewer wasted steps on q4; errors the model can correct |
 | **6 (if needed)** | **C14** — wrong `Command` struct answer | **After C17: q4 5/6 and q1 5/6**, the only questions below 6/6 (q4 was 2/6 after C15, 4/6 after C12). Both C17 non-clean runs are invented-path errors, one on each question. Only one of q4's five correct runs read `command.go`; the rest answered from search results, so q4 is now mostly a ranking/chunk question. **Next: re-measure `3596c9f`, then C14 if q4 is still below 6/6** | Improves the worst-scoring question |
 | **dropped** | **C16** — reproduce `q5-r1` before fixing | Cannot be planned until reproduced; would fold into C12 if it ever reproduces | Unknown until reproduced |
 | **not scheduled** | **C7** — empty reply becomes an error | 0 `EMPTY` verdicts in 180 runs (C2 60 + C3 60 + C4 60); C13 was dropped, so there is no branch that needs the guard | No measured change expected |
@@ -289,7 +289,7 @@ Consequences for the record:
   silently ignores unknown arguments. The model sends `{"query": "Command
   cmd", "path": "cmd/"}`, the tool has no `path` parameter, so five identical
   searches ran in `c8b/q4-r3`. Pre-existing (5 C6 runs, 7 C8 runs). **Landed as
-  `3596c9f` on 2026-11-22** (`docs/C17_change_result.md`); it ran after C15
+  `3596c9f` on 2026-11-22** (`docs/archive/C17_change_result.md`); it ran after C15
   and before C14 so C14 is measured without that loop.
 - C3's status stays "committed but not signed off as error-neutral"; C4 removed
   the class that drove its extra errors (panics), which is the re-measurement
@@ -436,9 +436,9 @@ recorded in §7.1: `search` silently ignores an unsupported `path` argument.
 ## 9. Changes C12–C17 (scheduled — decision D-G)
 
 Status: **C8 is done** (kept, `docs/archive/C8_change_result.md`); **C12 is delivered**
-as `2315cb8` (`docs/C12_change_result.md`); **C15 is delivered as `7ae1a5d`**
-(`docs/C15_change_result.md`); **C17 is delivered as `3596c9f`**
-(`docs/C17_change_result.md`). In
+as `2315cb8` (`docs/archive/C12_change_result.md`); **C15 is delivered as `7ae1a5d`**
+(`docs/archive/C15_change_result.md`); **C17 is delivered as `3596c9f`**
+(`docs/archive/C17_change_result.md`). In
 the rest of this section, the order below still applies. C12's parser-coverage
 half was delivered early as C4; C14 is not implemented. C13 and C16 are
 dropped (§7.1). C17 was added on 2026-11-20 from the C8 measurement.
@@ -476,7 +476,7 @@ first.
 ### C12 — parser coverage, and no unparsed call escapes (class A)
 
 **Status 2026-11-20: delivered as `2315cb8`.** Escape guard shipped on `main`
-(see `docs/C12_change_result.md`): 58/60 vs the 57/60 baseline, guard fired 0
+(see `docs/archive/C12_change_result.md`): 58/60 vs the 57/60 baseline, guard fired 0
 times, exact C6 string now returns an answer. The proposal's "take the last
 parseable candidate" half is **not** delivered — it changes which call the loop
 executes and needs its own measurement; the retry already prevents the leak.
@@ -606,7 +606,7 @@ the symbol/graph route), not the ranker: the agent has only `search`,
 
 ### C15 — invented paths and unbounded read failures (class D)
 
-**Status 2026-11-21: delivered as `7ae1a5d`.** `docs/C15_change_result.md`:
+**Status 2026-11-21: delivered as `7ae1a5d`.** `docs/archive/C15_change_result.md`:
 near-match suggestions in the missing-file
 error, and a stop after **3** consecutive failed reads (the proposal said 2;
 `c12b/q9-r1` and `c15a/q3-r1` answer correctly after two, so 3 is the smallest
@@ -718,7 +718,7 @@ strict rejection.
 **Order.** After C15, before C14: C17 changes how many steps q4 burns, so C14
 must be measured on a tree where the ignored-filter loop is gone. Status:
 **delivered as `3596c9f` (2026-11-22)** — 58/60 vs 55/60, 0 wrong, 2 errors,
-but 0 unknown-argument rejections in the batch; `docs/C17_change_result.md`.
+but 0 unknown-argument rejections in the batch; `docs/archive/C17_change_result.md`.
 
 ### C18 — the agent can ask the graph for a declaration (class C, Option A)
 
@@ -753,7 +753,7 @@ The q4 claim rests on 5/12 → 12/12 pooled with full firing and the returned
 declaration; the combined total is at or above the noise band in both runs but
 is not claimed as a clean total win. Status: **delivered as `1bd5e86`** on
 branch `c18` based on `a70db8a`, pushed to `origin/c18`; report
-`docs/C18_change_result.md`.
+`docs/archive/C18_change_result.md`.
 
 ### What these proposals do not claim
 

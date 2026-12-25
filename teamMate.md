@@ -14,29 +14,30 @@ TeamMate is an open-source, local-first code companion that understands your pro
 - Multi-repository workspaces — collect and query across several repos (Phase 7.1)
 - Incremental updates (no full re-indexing)
 - Cross-platform (macOS, Linux, Windows)
-- Internet blocking mode for air-gapped environments
+- Internet blocking mode for air-gapped environments (planned — not implemented)
 
-**Current focus (December 23, 2026):** C1–C22 are delivered and merged into
-`main` (current `4e8f787`); Week 12 (extension core, diagnostics, one-command
-install and the real-repository E2E workflow) is delivered. C19 (agent session
-history) is measured and merged: multi-turn follow-ups 7/30 and 6/30 before,
-28/30 and 28/30 after, single-turn 30/30 unchanged. C20 (reference following
-and unknown-symbol honesty) is delivered in `7cd77ba`. C21 (agent feature
-delivery) is delivered in `bafdaac`, merged to `main` at `9385f9d`, with pooled
-feature batches 60/60 and report `docs/C21_change_result.md`. C22 (JS/TS
-reference coverage and the E2E blockers) is delivered in `e42c445` and merged
-to `main` at `f6eb6cd`; CI Test and E2E are green on `main` (E2E run
-`51214183520`). The E2E is nightly-only and always cold, with cache reuse tested
-separately. The blocked E2E questions are no longer red: the AIFinder negative
-(`unknown-symbol`) and cypress questions pass in the latest E2E; C23 was covered
-inside the C22 closeout (no separate report or 30-run batch). Week 13 is now
-the webview + polish work plus the planned Week 12 caveat closures below.
-Week 14 is scheduled for open-items cleanup across earlier phases; Week 15 is
+**Current focus (December 25, 2026):** Week 12 (extension core, diagnostics,
+one-command install and the real-repository E2E workflow) is complete. Since
+Week 12 closed, C19 (session history), C20 (reference following and
+unknown-symbol honesty), C21 (agent feature delivery), and C22 (JS/TS
+reference coverage) were delivered **before Week 13 started**, and the C23
+Python negative-definition fix was completed via the C22 closeout; the C23
+closeout record remains a Week 13 item. They are not Week 13 work. C1–C22 are delivered and
+merged into `main`; CI Test and E2E are green on `main` (latest E2E run
+`51558152730`; C22 verification run `51214183520`). **Week 13 is planned and
+not started.** All remaining work,
+including the Week 12 verification follow-ups, is scheduled in the
+[Week 13 Plan](#week-13-plan-webview-polish-and-caveat-closures-planned-not-started)
+below: plain-JS webview polish (no React/bundler/new npm packages), separate
+syntax highlighting (W13-A2), freshness/diagnostics/auto-rebuild caveat
+closures, and the C22/C23/CI audit follow-ups. Week 13 W13-0 planning decisions
+are recorded. Week 14 is scheduled for open-items cleanup across earlier phases
+plus W14-7, the C21 structural harness-rendered Go tests; Week 15 is
 multi-project/release including VSIX signing and marketplace publishing.
 The Week 11.7 hardening (size caps, joined close errors, startup trace, agent
 model) is recovered and merged in `b4be6f5`; the temporary branch is gone. C14
 was tried and rejected.
-See [Agent Hardening Track](#agent-hardening-track-c1c17).
+See [Agent Hardening Track](#agent-hardening-track-c1c18).
 
 ---
 
@@ -47,7 +48,7 @@ See [Agent Hardening Track](#agent-hardening-track-c1c17).
 - **Language:** Go 1.26
 - **Key dependency:** gotreesitter v0.20.5 (205 embedded grammars)
 
-## Current Status (December 23, 2026)
+## Current Status (December 25, 2026)
 
 | Phase | Status | Notes |
 |-------|--------|-------|
@@ -56,20 +57,20 @@ See [Agent Hardening Track](#agent-hardening-track-c1c17).
 | Phase 2: Indexing | ✅ Complete | Ollama + CodeRankEmbed, chromem-go + Bleve, hybrid search, graph |
 | Phase 3: CLI | ✅ Complete | Cobra CLI with all commands (index, search, graph, status, watch, backups, restore) |
 | Phase 3.3: SOLID | ✅ Complete | Interface Segregation, Dependency Inversion, Single Responsibility |
-| Phase 3.5: Eval Suite | ✅ Complete | 9 test functions, shared indexers, minSimilarity threshold, verified assertions |
+| Phase 3.5: Eval Suite | ✅ Complete | 11 test functions, shared indexers, minSimilarity threshold, verified assertions |
 | Phase 3.6: MCP Server Core | ✅ Complete | HTTP transport, session management, MCP protocol compatibility, 25 eval queries |
 | Phase 4: Docs Collection | ✅ Complete | 7 collectors, `collect_docs: true`, doc chunks indexed alongside code |
 | Phase 5: LLM | ✅ Weeks 8–11 delivered; 11.7 recovered and merged (`b4be6f5`) | Router, ContextBuilder, `teammate query`, agent, staleness detection, eval suite, sessions, tokenizer, fallback, flexible providers (local Ollama / hosted OpenAI-compatible) |
-| Agent hardening (C1–C18) | ✅ C18 delivered and merged | C1–C17 delivered, re-measured 56/60; C18 `find_definition` measured 60/60 vs 54/60 and q4 6/6 vs 2/6 on a fresh baseline; see [Agent Hardening Track](#agent-hardening-track-c1c17) |
-| Phase 6: VS Code | 🟡 Week 12 complete; Week 13 in progress | Week 12 extension core delivered 2026-12-02: MCP stdio + CLI chat, CodeLens, hover, index diagnostics + working “Index Now”. Week 13 has C20/C21/C22 delivered; webview, polish and the Week 12 caveat closures below are pending |
-| Agent session history C19 | ✅ Complete and merged (`be34ae6`) | History reaches `Run`; `trimHistory` keeps the newest pairs. Follow-ups 28/30 in both batches vs 7/30 and 6/30; single-turn 30/30 unchanged. Report: `docs/C19_change_result.md` |
-| Agent reliability C20 | ✅ Delivered in `7cd77ba` (Week 13) | Reference following + exact-definition honesty. `NodeReference` keeps call sites out of definitions; a full index rebuilds the graph; one shared reference query serves agent/MCP/CLI; definition output is exact-first with `NO EXACT DEFINITION` on a true miss. Final batches 29/30 and 28/30, C19 single 30/30, C19 multi 30/30; all gates pass. The E2E blockers from its baseline (`unknown-symbol`, cypress `unknown-page`/`login-step-definition`) were cleared by C22; latest `main` E2E `51214183520` is green. Plan below |
-| JS/TS reference coverage C22 | ✅ Delivered in `e42c445`, merged at `f6eb6cd` | JS/TS class methods and member calls indexed; shared reference/definition fixes; AIFinder and cypress E2E green in `51056855616` and again on `main` in `51214183520`; CI Test `51225732609` on `main` green. Report: `docs/C22_change_result.md` |
-| Python negative definitions C23 | ✅ Green via C22 closeout; no separate report | AIFinder `unknown-symbol` (`parse_invoice_pdf`) passes in latest `main` E2E `51214183520`; `TestFormatDefinitionResult_NoCandidatesOnTrueMiss` covers the Python near-name case. No standalone C23 report or 30-run batch was produced; closeout tracking item is in Week 13 |
-| Phase 6.5: Agent feature delivery | ✅ Delivered in `bafdaac` (C21), merged at `9385f9d` | Requirement → visible tests + plan → worktree → multi-file edits → restricted test loop (optional Docker sandbox) → report → commit/push per config. `agent.edits: ask` by default; a failing suite, unsafe write or isolation failure is a failure. O1–O10 and all review items closed; feature batches 30/30 + 30/30, pooled 60/60, report `docs/C21_change_result.md`. Open follow-ups: C19/C20 Q&A read-only batch not re-measured; drafted Go test text still model-authored (harness-rendered tests proposed) |
+| Agent hardening (C1–C18) | ✅ C18 delivered and merged | C1–C17 delivered, re-measured 56/60; C18 `find_definition` measured 60/60 vs 54/60 and q4 6/6 vs 2/6 on a fresh baseline; see [Agent Hardening Track](#agent-hardening-track-c1c18) |
+| Phase 6: VS Code | 🟡 Week 12 complete; Week 13 planned (not started) | Week 12 extension core delivered 2026-12-02: MCP stdio + CLI chat, CodeLens, hover, index diagnostics + working “Index Now”. C19/C20/C21/C22 and the C23 Python negative-definition fix (via the C22 closeout) were completed before Week 13 started; the C23 closeout record remains a Week 13 item. Week 13 W13-0 planning decisions are recorded; the detailed plan is in the Week 13 Plan below |
+| Agent session history C19 | ✅ Complete and merged (`be34ae6`) | History reaches `Run`; `trimHistory` keeps the newest pairs. Follow-ups 28/30 in both batches vs 7/30 and 6/30; single-turn 30/30 unchanged. Report: `docs/archive/C19_change_result.md` |
+| Agent reliability C20 | ✅ Delivered in `7cd77ba` (before Week 13) | Reference following + exact-definition honesty. `NodeReference` keeps call sites out of definitions; a full index rebuilds the graph; one shared reference query serves agent/MCP/CLI; definition output is exact-first with `NO EXACT DEFINITION` on a true miss. Final batches 29/30 and 28/30, C19 single 30/30, C19 multi 30/30; all gates pass. The E2E blockers from its baseline (`unknown-symbol`, cypress `unknown-page`/`login-step-definition`) were cleared by C22; latest `main` E2E `51558152730` is green (C22 verification `51214183520`). Plan below |
+| JS/TS reference coverage C22 | ✅ Delivered in `e42c445`, merged at `f6eb6cd` | JS/TS class methods and member calls indexed; shared reference/definition fixes; AIFinder and cypress E2E green in `51056855616` and again on `main` in `51214183520` (later scheduled runs `51297682111` and `51558152730` also green); CI Test `51225732609` on `main` green. Report: `docs/C22_change_result.md` |
+| Python negative definitions C23 | ✅ Green via C22 closeout; no separate report | AIFinder `unknown-symbol` (`parse_invoice_pdf`) passes in C22 E2E `51214183520`; later main runs are green; `TestFormatDefinitionResult_NoCandidatesOnTrueMiss` covers the Python near-name case. No standalone C23 report or 30-run batch was produced; the closeout record is a Week 13 item |
+| Phase 6.5: Agent feature delivery | ✅ Delivered as C21 (measured candidate `bafdaac`; completed through `9385f9d`) | Requirement → visible tests + plan → worktree → multi-file edits → restricted test loop (optional Docker sandbox) → report → commit/push per config. `agent.edits: ask` by default; a failing suite, unsafe write or isolation failure is a failure. O1–O10 and all review items closed; feature batches 30/30 + 30/30, pooled 60/60, report `docs/C21_change_result.md`. Open follow-ups: C19/C20 Q&A read-only regression tracked by the Week 13 CI job; drafted Go test text still model-authored (harness-rendered tests scheduled as Week 14 W14-7) |
 | Phase 7: Multi-Project | 🔲 Not started | Includes VSIX signing and marketplace publishing in Week 15 |
 | Phase 8: MCP Server Polish | 🔲 Not started | Comprehensive error handling, auth layer (API key) |
-| Phase 9: Test Coverage | 🔲 Not started | `docs` 40.8% → 60%+, `graph` 54.4% → 70%+ (last phase) |
+| Week 17: Test Coverage Regression/Closeout | ✅ Targets met (measured 2026-12-24) | `docs` 85.5% (target 60%+), `graph` 76.9% (target 70%+); Week 17 is regression/closeout only |
 
 ## Document Map
 
@@ -83,13 +84,13 @@ documents support it; they are not parallel plans.
 | `AGENTS.md` | Rules for agents working in this repo (code, git, install, workflow) |
 | `README.md` | User-facing install and usage guide |
 | `BENCHMARK.md` | Running result log of parser benchmarks; one dated entry per run, never rewritten |
-| `docs/agent-change-log.md` | Detailed chronological evidence for C1–C17: batches, audits, decisions |
-| `docs/C*_change_result.md` | Per-change reports for the last three delivered commits (`tester.md` §8) |
-| `docs/archive/` | Reports for earlier delivered changes (C1–C8) and retired background docs: Week 0 spike timings, the superseded measurement protocol, the C2–C16 ownership review |
+| `docs/agent-change-log.md` | Detailed chronological evidence for C1–C18: batches, audits, decisions |
+| `docs/C*_change_result.md` | Per-change reports for the last three delivered changes: `C20`, `C21`, `C22` (`tester.md` §8) |
+| `docs/archive/` | Earlier delivered-change reports (`C1–C4`, `C6`, `C8`, `C12`, `C15`, `C17–C19`) and retired background docs: Week 0 spike timings, the superseded measurement protocol, the C2–C16 ownership review |
 | `docs/C3_prototype_result.md`, `docs/measurement-repair-result.md`, `docs/post-C17_remeasure_result.md`, `docs/C14_change_result.md` | Supporting evidence for specific investigations and the rejected C14 change |
 | `configs/prompts/*.md` | Runtime prompt templates, not documentation |
 
-## Agent Hardening Track (C1–C17)
+## Agent Hardening Track (C1–C18)
 
 Between 2026-11-17 and 2026-11-22 the agent pipeline was hardened one change at a
 time under `tester.md`. Each accepted change ran as two 30-run batches (10 fixed
@@ -125,7 +126,7 @@ the ±3–4 run noise band.
 | C13 | Terminal prose fallback becomes an error | Dropped as written: 35 of 39 call-less endings were correct answers |
 | C14 | Wrong `Command` struct answer | **Rejected (2026-11-23):** the declaration boost ranks the benchmark wording correctly (top-1 `Command`), but no search query in the 60-run batch matched its trigger (`defines/defined` + symbol), so it fired 0 times. The agent searches `"Command"`, whose top-8 is documentation and is unchanged. 55/60 vs 56/60 and q4 2/6 vs 3/6 are noise. Report: `docs/C14_change_result.md` |
 | C16 | Reproduce `q5-r1` before fixing it | Dropped: never reproduced |
-| C18 | q4: agent had no way to ask the graph for a declaration | **Delivered 2026-11-25 as `1bd5e86`, merged to `main` 2026-12-01:** `find_definition` tool (graph exact-name + search fallback, shared MCP formatters) and one prompt rule. Fresh baseline 54/60, q4 2/6; candidate **60/60, q4 6/6**; tool fired **60/60**, gate 6/6 fired and 6/6 correct; 0 wrong vs 5, 0 errors vs 1 ENV. Run 1 (artifacts lost to a reset) agreed: 59/60 vs 54/60, q4 6/6 vs 3/6. Merged from `c18` (based on `a70db8a`) into `main`. Report: `docs/C18_change_result.md` |
+| C18 | q4: agent had no way to ask the graph for a declaration | **Delivered 2026-11-25 as `1bd5e86`, merged to `main` 2026-12-01:** `find_definition` tool (graph exact-name + search fallback, shared MCP formatters) and one prompt rule. Fresh baseline 54/60, q4 2/6; candidate **60/60, q4 6/6**; tool fired **60/60**, gate 6/6 fired and 6/6 correct; 0 wrong vs 5, 0 errors vs 1 ENV. Run 1 (artifacts lost to a reset) agreed: 59/60 vs 54/60, q4 6/6 vs 3/6. Merged from `c18` (based on `a70db8a`) into `main`. Report: `docs/archive/C18_change_result.md` |
 
 **Current result (re-measure of `3596c9f`, 2026-11-23):** **56/60
 answer-correct, 56/60 clean, 2 wrong, 2 errors**; q4 **3/6**, q1 5/6, every
@@ -162,11 +163,14 @@ candidate runs (6/6 in the pre-registered gate). Mean wall time fell from
 29.4–33.2 s to 17.9–20.8 s. An earlier run before an environment reset gave
 59/60 vs 54/60 and q4 6/6 vs 3/6, same direction. Code is merged from branch
 `c18` (based on `a70db8a`) into `main`. Details:
-`docs/C18_change_result.md`.
+`docs/archive/C18_change_result.md`.
 
-**Next:** Phase 6 Week 13 (webview + polish + Week 12 caveat closures). Week 12
-is complete through Day 6; C20/C21/C22 are delivered; C23 is green via C22
-closeout. The plan and decisions are in [Phase 6](#phase-6-vs-code-extension-weeks-12-13) and the Week 13 checklist below.
+**Next:** Phase 6 Week 13 (planned, not started): plain-JS webview + polish,
+separate syntax highlighting, and the freshness/diagnostics/auto-rebuild caveat
+closures plus audit follow-ups. Week 12 is complete; C19/C20/C21/C22 and the C23
+closeout were delivered before Week 13 started. The detailed plan and W13-0
+decisions are in the
+[Week 13 Plan](#week-13-plan-webview-polish-and-caveat-closures-planned-not-started).
 
 ---
 
@@ -204,7 +208,7 @@ closeout. The plan and decisions are in [Phase 6](#phase-6-vs-code-extension-wee
 | Dependency Graph | SQLite (go-sqlite3) | Lightweight, embedded, proven |
 | File Watching | fsnotify | Native Go, cross-platform, production-ready |
 | Git Integration | go-git | Pure Go, no C dependencies |
-| Config | TOML (BurntSushi/toml) | Human-readable, widely supported |
+| Config | YAML (gopkg.in/yaml.v3) | Human-readable; embedded `config.yaml` defaults |
 
 ### MCP Server
 | Component | Technology | Rationale |
@@ -221,10 +225,10 @@ closeout. The plan and decisions are in [Phase 6](#phase-6-vs-code-extension-wee
 | Agent Model | qwen2.5:3b | Default `llm.agent_model`; faster multi-step loop on 8 GB M1 |
 | Fallback Model | qwen2.5-coder:1.5b | Opt-in `llm.fallback` for low-RAM machines |
 
-### IDE Integration (Phase 4)
+### IDE Integration (Phase 6)
 | Component | Technology | Rationale |
 |-----------|------------|-----------|
-| VS Code Extension | TypeScript + React | Largest user base, MIT license |
+| VS Code Extension | TypeScript + plain HTML/CSS/JS webviews (no React/bundler) | Largest user base, MIT license; existing `tsc` build and CSP nonce |
 | JetBrains Plugin | -- | Optional/Future (community contribution) |
 
 ---
@@ -233,76 +237,52 @@ closeout. The plan and decisions are in [Phase 6](#phase-6-vs-code-extension-wee
 
 ```
 teammate/
-├── go.mod
-├── go.sum
+├── go.mod, go.sum
 ├── Makefile                   # Build + test commands
-├── README.md
-├── teamMate.md                # This file
+├── README.md                  # User-facing install and usage guide
+├── teamMate.md                # Canonical plan, status and decisions
+├── AGENTS.md, tester.md       # Agent rules and delivery protocol
 ├── llms.txt                   # Agent-readable project summary
 ├── cmd/
-│   ├── spike/                 # AST parsing spike (working prototype)
-│   │   └── main.go
-│   └── teammate/              # Main CLI binary
-│       ├── main.go            # Entry point with signal handling
-│       ├── root.go            # Root command, --config flag
-│       ├── index.go           # teammate index [path]
-│       ├── search.go          # teammate search <query> [path]
-│       ├── graph.go           # teammate graph <func> [path]
-│       ├── status.go          # teammate status [path]
-│       ├── watch.go           # teammate watch [path]
-│       ├── backups.go         # teammate backups
-│       └── restore.go         # teammate restore [timestamp]
-├── internal/
-│   ├── parser/
-│   │   ├── treesitter.go      # Multi-language parser (gotreesitter)
-│   │   ├── chunker.go         # Heuristic-based AST chunking
-│   │   ├── cache.go           # Tree cache with LRU eviction
-│   │   ├── config.go          # Parser config (thresholds)
-│   │   └── references.go      # Reference extraction (calls, imports, types)
-│   ├── index/
-│   │   ├── indexer.go         # Main indexer pipeline
-│   │   ├── vectorstore.go     # chromem-go wrapper
-│   │   ├── bm25.go            # Bleve BM25 index (persisted)
-│   │   ├── hybrid.go          # Hybrid search (RRF + name boost)
-│   │   ├── backup.go          # Backup/restore manager (delta detection)
-│   │   ├── filecopier.go      # File copy utilities (50MB guard)
-│   │   ├── validator.go       # SQLite validation
-│   │   └── manifest.go        # Backup manifest tracking
-│   ├── graph/
-│   │   ├── store.go           # SQLite graph storage (WAL mode)
-│   │   ├── builder.go         # Graph construction from chunks/refs
-│   │   └── query.go           # Graph query API
-│   ├── watcher/
-│   │   ├── watcher.go         # fsnotify watcher with debounce
-│   │   └── watcher_test.go    # Watcher tests
-│   ├── llm/
-│   │   ├── ollama.go            # OllamaClient interface
-│   │   ├── ollama_custom.go     # Custom HTTP client (default)
-│   │   ├── ollama_sdk.go        # Official SDK client (opt-in via build tag)
-│   │   └── prompts.go           # Prompt templates
-│   └── config/
-│       ├── config.go          # Config struct (YAML)
-│       ├── config.yaml        # Default config (documented)
-│       └── config_test.go     # Config tests
-├── tests/
-│   ├── cli/
-│   │   └── cli_test.go        # CLI integration tests
-│   ├── testhelper/
-│   │   ├── ollama.go          # Ollama lifecycle management
-│   │   ├── cli.go             # CLI test utilities
-│   │   └── repo.go            # Test repo cloning/caching
-│   ├── unit/
-│   │   └── parser_test.go     # Parser unit tests
-│   ├── integration/
-│   │   └── project_test.go    # Real project tests (cobra, gin)
-│   └── eval/
-│       └── eval_test.go       # Eval queries (9 test functions, shared indexers)
-└── config.yaml                # User config (optional)
+│   └── teammate/              # Main CLI binary (23 Go files)
+│       ├── main.go, root.go   # Entry point and root command (--config)
+│       ├── index.go, search.go, graph.go, status.go, watch.go
+│       ├── backups.go, restore.go, check.go, query.go
+│       ├── serve.go, auth.go, mcpconfig.go, paths.go, startup.go
+│       ├── feature.go, edits.go
+│       └── *_test.go          # CLI tests
+├── internal/                  # 15 Go packages
+│   ├── agent/                 # Agent loop, feature workflow, edits, test runner, git ops, worktree
+│   ├── config/                # Config struct types + embedded config.yaml
+│   ├── conv/                  # Conversation session persistence
+│   ├── docs/                  # DataCollector registry and collectors
+│   ├── graph/                 # SQLite graph store, builder and query API
+│   ├── index/                 # Indexer pipeline, vector/BM25 stores, hybrid search, backup, freshness, collectors
+│   ├── llm/                   # Ollama and hosted providers, prompts, fallback
+│   ├── mcp/                   # MCP server, tools, resources, prompts, write policy
+│   ├── memory/                # Low-RAM/context budgeting helpers
+│   ├── parser/                # AST parsing, chunker, cache, reference extraction
+│   ├── router/                # Query routing/verification
+│   ├── stack/                 # Stack detection (table rules + stack.json)
+│   ├── tokenize/              # Code-aware tokenizer
+│   ├── types/                 # Shared types
+│   └── watcher/               # fsnotify watcher with debounce
+├── tests/                     # unit, integration, CLI and eval tests
+├── benchmarks/                # Parser/index benchmarks
+├── configs/
+│   └── prompts/               # Runtime prompt templates
+├── scripts/                   # E2E, smoke and maintenance scripts
+├── templates/                 # Templates
+├── docs/                      # Change reports/evidence; docs/archive/ for older reports
+├── vscode/                    # VS Code extension (TypeScript + plain HTML/CSS/JS webviews)
+└── .github/workflows/         # CI, E2E, feature eval/smoke workflows
 ```
 
 ---
 
 ## Implementation Phases
+
+> Phase numbering follows the [Current Status](#current-status-december-25-2026) table. Historical week-based sections are mapped to their canonical phases below (e.g. Phases 1–3 span Weeks 1-4, Phase 4 is Week 5, Phases 3.5–3.6 are Weeks 6-7).
 
 ### Phase 0: Spike / Prototyping (Week 0) ✅ COMPLETE
 
@@ -341,7 +321,7 @@ teammate/
 
 ---
 
-### Phase 1: Core Engine + CLI (Weeks 1-4) ✅ COMPLETE
+### Phases 1–3: Parser, Indexing and CLI (Weeks 1-4) ✅ COMPLETE
 
 **Goal:** Working CLI that indexes a single project and answers questions. ✅
 
@@ -435,7 +415,7 @@ teammate/
 
 ---
 
-### Phase 2: Documentation Collection (Week 5)
+### Phase 4: Docs Collection (Week 5)
 
 **Goal:** Collect data from all project documentation — Markdown, diagrams, API specs, config files, database schemas, dependencies, and tests.
 
@@ -499,7 +479,7 @@ indexing:
 
 ---
 
-### Phase 3: MCP Server + Eval Suite (Weeks 6-7) — ✅ COMPLETE
+### Phases 3.5–3.6: Eval Suite and MCP Server Core (Weeks 6-7) — ✅ COMPLETE
 
 **Goal:** MCP server that works with Claude Code, Cursor, Codex; eval suite for quality tracking.
 
@@ -519,225 +499,18 @@ indexing:
 - [x] Parser injected via `CreateMCPServer(readyIdx, p, maxFileSize, policy)` and `handleGetStructure(readyIdx, p)`
 - [x] All tests pass, lint clean
 
-##### Phase 3.3: Single Responsibility — COMPLETE
+##### Phase 3.3: Single Responsibility — summary
 - [x] Extract `FileCollector` (reused in indexer + watcher)
 - [x] Extract `DocCollector` (single filesystem walk)
 - [x] Extract `DeltaDetector` (testable delta detection)
 - [x] `componentDelta` as single source of truth
 - [x] Benchmarks for backup cycle
 
-#### Phase 9: Test Coverage — PLANNED
-
-**Goal:** Increase test coverage from current baseline to 60%+ for `docs` and 70%+ for `graph`.
-
-##### 3.4.1 `docs` package (40.8% → 60%+)
-
-**`deps.go` (6 functions)**
-
-| Function | Test Name | Input | Expected |
-|----------|-----------|-------|----------|
-| `collectPackageJSON` | `AllFields` | `{"name":"myapp","version":"1.2.3","dependencies":{"react":"^18.0.0"},"devDependencies":{"jest":"^29.0.0"}}` | 3 chunks: package + 1 dep + 1 devDep |
-| `collectPackageJSON` | `NoName` | `{"dependencies":{"lodash":"^4.17.0"}}` | 1 chunk: only dep, no package |
-| `collectPackageJSON` | `InvalidJSON` | `this is not json` | 0 chunks |
-| `collectPomXML` | `WithProjectAndDeps` | `<project><groupId>com.example</groupId><artifactId>myapp</artifactId><version>1.0</version><dependencies><dependency><groupId>org.springframework</groupId><artifactId>spring-core</artifactId><version>5.3.0</version></dependency></dependencies></project>` | 2 chunks: project + dep |
-| `collectPomXML` | `ProjectOnly` | `<project><groupId>org.lib</groupId><artifactId>core</artifactId><version>2.0</version></project>` | 1 chunk: project only |
-| `collectPomXML` | `MissingGroupId` | `<project><artifactId>orphan</artifactId><version>1.0</version></project>` | 0 chunks |
-| `collectCargo` | `Full` | `[package]\nname = "myapp"\nversion = "0.1.0"\n\n[dependencies]\nserde = "1.0"\ntokio = { version = "1.0" }` | 3 chunks: package + 2 deps |
-| `collectCargo` | `PackageOnly` | `[package]\nname = "lib"\nversion = "1.0"` | 1 chunk: package only |
-| `collectCargo` | `Empty` | `""` | 0 chunks |
-| `parseCargoPackageField` | `Name` | `("name = \"myapp\"", "", "")` | `("myapp", "")` |
-| `parseCargoPackageField` | `Version` | `("version = \"0.1.0\"", "myapp", "")` | `("myapp", "0.1.0")` |
-| `parseCargoPackageField` | `UnknownField` | `("edition = \"2021\"", "myapp", "0.1.0")` | `("myapp", "0.1.0")` unchanged |
-| `parseCargoDepLine` | `Simple` | `("Cargo.toml", "serde = \"1.0\"", 5)` | 1 chunk: Name="serde", version="1.0" |
-| `parseCargoDepLine` | `ComplexTable` | `("Cargo.toml", "tokio = { version = \"1.0\" }", 7)` | 0 chunks (regex requires quoted value) |
-| `parseCargoDepLine` | `NoMatch` | `("Cargo.toml", "[dev-dependencies]", 10)` | 0 chunks |
-| `extractMavenFields` | `Standard` | `<groupId>com.example</groupId><artifactId>myapp</artifactId><version>1.0</version>` | `{"groupId":"com.example","artifactId":"myapp","version":"1.0"}` |
-| `extractMavenFields` | `Empty` | `""` | `{}` |
-| `extractMavenFields` | `DuplicateTags` | `<scope>test</scope><scope>compile</scope>` | `{"scope":"compile"}` last wins |
-
-**`sql.go` (9 functions)**
-
-| Function | Test Name | Input | Expected |
-|----------|-----------|-------|----------|
-| `findClosingParen` | `SingleLine` | `["CREATE TABLE t (id INT);"]`, startLine=1 | 1 |
-| `findClosingParen` | `MultiLine` | `["CREATE TABLE t (", "  id INT,", "  name TEXT", ");"]`, startLine=1 | 4 |
-| `findClosingParen` | `Nested` | `["CREATE TABLE t (", "  id INT CHECK (x > 0),", ");"]`, startLine=1 | 3 |
-| `extractRegexColumns` | `Standard` | `["  id INTEGER PRIMARY KEY", "  name TEXT"]`, keywords excludes PRIMARY/KEY | `["id: INTEGER", "name: TEXT"]` |
-| `extractRegexColumns` | `KeywordFiltering` | `["  PRIMARY KEY", "  id INT"]` | `["id: INT"]` only |
-| `extractRegexColumns` | `NoMatch` | `["-- comment", ""]` | `[]` |
-| `collectSQLForeignKeys` | `Single` | `"FOREIGN KEY (user_id) REFERENCES users(id)"` | 1 chunk: Name="user_id -> users.id" |
-| `collectSQLForeignKeys` | `Multiple` | `"FOREIGN KEY (a) REFERENCES t1(x)\nFOREIGN KEY (b) REFERENCES t2(y)"` | 2 chunks |
-| `collectSQLForeignKeys` | `None` | `"CREATE TABLE t (id INT);"` | 0 chunks |
-| `collectSQLCreateTables` | `Single` | `"CREATE TABLE t (id INT, name TEXT);\n"` | 1 chunk: Name="t", columns="id: INT, name: TEXT" |
-| `collectSQLCreateTables` | `Multiple` | Two CREATE TABLE statements | 2 chunks |
-| `collectSQLCreateTables` | `KeywordsFiltered` | `"CREATE TABLE t (PRIMARY KEY, id INT, FOREIGN KEY, name TEXT);\n"` | 1 chunk: columns exclude PRIMARY KEY, FOREIGN KEY |
-| `collectSQLRegex` | `TablesAndFK` | `"CREATE TABLE users (...);\nCREATE TABLE posts (...FOREIGN KEY...);\n"` | 3 chunks: 2 tables + 1 FK |
-| `collectSQLRegex` | `TablesOnly` | `"CREATE TABLE items (id INT, name TEXT);\n"` | 1 chunk |
-| `collectSQLRegex` | `IfNotExists` | `"CREATE TABLE IF NOT EXISTS logs (id INT, msg TEXT);\n"` | 1 chunk |
-| `collectPrisma` | `SingleModel` | `"model User {\n  id    Int    @id\n  name  String\n}\n"` | 1 chunk: Name="User", schema_type=prisma_model |
-| `collectPrisma` | `MultipleModels` | Two model blocks | 2 chunks |
-| `collectPrisma` | `NoModels` | `"// just a comment\ndb = postgresql\n"` | 0 chunks |
-| `extractColumns` | `Integration` | `CREATE TABLE t (id INTEGER, name TEXT);` via tree-sitter | `["id: INTEGER", "name: TEXT"]` |
-| `extractColumns` | `Empty` | `CREATE TABLE t ();` | `[]` |
-| `extractColumnInfo` | `Standard` | `id INTEGER NOT NULL` via tree-sitter | `("id", "INTEGER")` |
-| `extractColumnInfo` | `NameOnly` | Node with identifier but no type child | `("id", "")` |
-| `extractAlterTable` | `AddColumn` | `ALTER TABLE users ADD COLUMN age INT;` via tree-sitter | chunk: Name="ALTER users", schema_type=alter_table |
-| `extractAlterTable` | `NoTable` | Malformed ALTER with no table reference | `nil` |
-
-**`openapi.go` (6 functions)**
-
-| Function | Test Name | Input | Expected |
-|----------|-----------|-------|----------|
-| `extractJSONEndpoints` | `MultipleMethods` | `{"paths":{"/api":{"get":{},"post":{},"delete":{}}}}` | 3 chunks: GET, POST, DELETE |
-| `extractJSONEndpoints` | `SkipsNonHTTP` | `{"paths":{"/api":{"get":{},"parameters":{}}}}` | 1 chunk (only GET) |
-| `extractJSONEndpoints` | `NoPaths` | `{}` | 0 chunks |
-| `extractJSONSchemas` | `Components` | `{"components":{"schemas":{"User":{},"Order":{}}}}` | 2 chunks |
-| `extractJSONSchemas` | `Definitions` | `{"definitions":{"schemas":{"Pet":{}}}}` | 1 chunk |
-| `extractJSONSchemas` | `Neither` | `{}` | 0 chunks |
-| `collectOpenAPIJSON` | `Full` | `{"paths":{"/users":{"get":{},"post":{}}},"components":{"schemas":{"User":{}}}}` | 3 chunks |
-| `collectOpenAPIJSON` | `EndpointsOnly` | `{"paths":{"/items":{"get":{}}}}` | 1 chunk |
-| `collectOpenAPIJSON` | `InvalidJSON` | `{invalid json` | 0 chunks |
-| `collectGraphQL` | `SingleType` | `"type User {\n  id: ID!\n  name: String\n}\n"` | 1 chunk: Name="User", api_type=graphql_type |
-| `collectGraphQL` | `MultipleTypes` | Two type blocks | 2 chunks |
-| `collectGraphQL` | `CommentsSkipped` | `"type User {\n  # comment\n  id: ID!\n}\n"` | 1 chunk: Content="id: ID!" (no comment) |
-| `parseGraphQLTypeBlock` | `Standard` | `["type User {", "  id: ID!", "  name: String", "}"]`, startIdx=1 | `(4, ["id: ID!", "name: String"])` |
-| `parseGraphQLTypeBlock` | `EmptyBlock` | `["type Empty {", "}"]`, startIdx=1 | `(2, [])` |
-| `parseGraphQLTypeBlock` | `WithComment` | `["type User {", "  # internal", "  id: ID!", "}"]`, startIdx=1 | `(4, ["id: ID!"])` |
-| `extractYAMLSchemas` | `TwoSchemas` | YAML node with User and Post | 2 chunks: api_type=schema |
-| `extractYAMLSchemas` | `Empty` | YAML node with no pairs | 0 chunks |
-
-**`dockerfile.go` (2 functions)**
-
-| Function | Test Name | Input | Expected |
-|----------|-----------|-------|----------|
-| `collectCIWorkflow` | `JobAndSteps` | `["jobs:", "  build:", "    - name: Checkout", "      uses: actions/checkout@v4", "    - Run tests"]` | 3 chunks: job + step + action |
-| `collectCIWorkflow` | `MultipleJobs` | `["jobs:", "  build:", "    - Build", "  test:", "    - Test"]` | 4 chunks: 2 jobs + 2 steps |
-| `collectCIWorkflow` | `NoSteps` | `["jobs:", "  deploy:"]` | 1 chunk: job only |
-| `collectMakefile` | `WithDeps` | `["build: dep1 dep2", "\tgo build"]` | 1 chunk: Name="build", config_type=make_target |
-| `collectMakefile` | `NoDeps` | `["clean:", "\trm -rf dist"]` | 1 chunk: Name="clean" |
-| `collectMakefile` | `SkipsDotTargets` | `[".PHONY: build", "build:", "test:"]` | 2 chunks: build + test (.PHONY skipped) |
-
-**`markdown.go` (1 function)**
-
-| Function | Test Name | Input | Expected |
-|----------|-----------|-------|----------|
-| `extractCodeBlock` | `MultiLine` | `` ```go\nfunc main() {\n    fmt.Println("hello")\n}\n``` `` | `"func main() {\n    fmt.Println(\"hello\")\n}\n"` |
-| `extractCodeBlock` | `SingleLine` | `` ```rust\nprintln!("hi");\n``` `` | `"println!(\"hi\");\n"` |
-| `extractCodeBlock` | `Empty` | `` ```\n``` `` | `""` or `"\n"` |
-
-**`mermaid.go` (1 function)**
-
-| Function | Test Name | Input | Expected |
-|----------|-----------|-------|----------|
-| `collectPlantUML` | `Sequence` | `"@startuml\nparticipant A\nA -> B: hello\n@enduml"` | 1 chunk: Name="sequence", diagram_type=sequence |
-| `collectPlantUML` | `Activity` | `"@startuml\n\|Start\|\n:do something;\n\|End\|\n@enduml"` | 1 chunk: Name="activity", diagram_type=activity |
-| `collectPlantUML` | `Class` | `"@startuml\nclass User {\n  +name: String\n}\n@enduml"` | 1 chunk: Name="class", diagram_type=class |
-
-**`testcollector.go` (3 functions)**
-
-| Function | Test Name | Input | Expected |
-|----------|-----------|-------|----------|
-| `collectPythonTests` | `WithDef` | `["def test_parse_file():", "    pass", "def test_extract_data():", "    pass"]` | 2 chunks: source_name=parse_file, extract_data |
-| `collectPythonTests` | `WithoutDef` | `["test_simple():", "    assert True"]` | 1 chunk: source_name=simple |
-| `collectPythonTests` | `NoTests` | `["import pytest", "class Foo:", "    pass"]` | 0 chunks |
-| `collectJSTests` | `Mixed` | `["describe('User API', () => {", "  it('should fetch users', () => {", "    expect(true).toBe(true);", "  });", "});"]` | 2 chunks: describe + it |
-| `collectJSTests` | `DoubleQuotes` | `["test(\"login flow\", () => {", "  // assertions", "});"]` | 1 chunk: Name="login flow" |
-| `collectJSTests` | `BacktickStrings` | `["it(\`renders correctly\`, () => {});"]` | 1 chunk: Name="renders correctly" |
-| `collectJavaTests` | `Standard` | `"import org.junit.Test;\npublic class UserTest {\n  @Test\n  public void testParseUser() {\n  }\n}"` | 1 chunk: source_name=ParseUser |
-| `collectJavaTests` | `TestFactory` | `"@TestFactory\npublic void testGenerateData() {\n}"` | 1 chunk: source_name=GenerateData |
-| `collectJavaTests` | `NoAnnotation` | `"public void testSomething() {\n}"` | 0 chunks |
-
-**Priority 2: Partially tested collectors (edge cases)**
-
-| File | Function | Current | Edge cases to add |
-|------|----------|---------|-------------------|
-| `deps.go` | `collectGoMod` | 88.9% | Missing require, replace directive |
-| `dockerfile.go` | `Collect` | 70% | Multi-stage, ARG before FROM |
-| `markdown.go` | `Collect` | 65% | Nested headers, no code blocks |
-| `openapi.go` | `Collect` | 57.1% | Empty paths, no schemas |
-| `sql.go` | `Collect` | 66.7% | Multiple statements, nested parens |
-| `testcollector.go` | `Collect` | 66.7% | Mixed test frameworks |
-
-**Total: 28 functions, ~85 test cases**
-
-##### 3.4.2 `graph` package (54.4% → 70%+)
-
-**0% coverage functions**
-
-| File | Function | What to test |
-|------|----------|--------------|
-| `builder.go` | `GetStats` | Return node/edge counts |
-| `query.go` | `FindImplementors` | Interface implementations |
-| `query.go` | `FindImplementations` | All implementations of interface |
-| `query.go` | `FindPackageDependencies` | Package-level deps |
-| `query.go` | `FindExternalDependencies` | External package imports |
-| `query.go` | `FindInternalDependencies` | Internal package imports |
-| `query.go` | `GetStats` | Return graph statistics |
-| `store.go` | `UpsertPackage` | Insert/update package node |
-| `store.go` | `FindNodesByKind` | Query by node kind |
-| `store.go` | `FindEdgesByKind` | Query by edge kind |
-| `store.go` | `GetLastUpdated` | Return last modification time |
-
-**Low coverage functions (< 50%)**
-
-| File | Function | Current | What to add |
-|------|----------|---------|-------------|
-| `builder.go` | `mapRefKind` | 33.3% | All ref kind cases |
-| `builder.go` | `mapRefEdgeKind` | 33.3% | All edge kind cases |
-| `query.go` | `FindCallers` | 75% | Indirect callers, missing func |
-| `query.go` | `FindCallees` | 75% | Indirect callees, missing func |
-| `query.go` | `GetNodeContext` | 70% | Mixed caller/callee types |
-| `store.go` | `CreateStore` | 66.7% | Existing DB, corrupt DB |
-| `store.go` | `GetNodeByID` | 71.4% | Missing node, invalid ID |
-| `store.go` | `GetStats` | 72.7% | Empty graph, large graph |
-| `store.go` | `Clear` | 70% | Verify all data removed |
-
-**Test pattern:** In-memory SQLite store, isolated per test.
-
-##### 3.4.3 Integration Tests
-
-| Test | Description |
-|------|-------------|
-| `TestIncrementalBackup` | Create index → backup → modify one file → re-index → verify only changed component copied |
-| `TestDocCollectionEndToEnd` | Index project with docs → verify doc chunks in vector store |
-| `TestFileCollectorExclusions` | Verify `.git`, `vendor`, `node_modules` excluded |
-| `TestDeltaDetectorAccuracy` | Create backup → modify specific component → verify ComponentChanged returns true |
-
-##### 3.4.4 Execution Order
-
-1. **Week 1:** `docs` collectors with 0% coverage (deps.go, sql.go, openapi.go)
-2. **Week 2:** `docs` remaining collectors + edge cases
-3. **Week 3:** `graph` 0% functions + low coverage functions
-4. **Week 4:** Integration tests + final coverage check
-
-##### 3.4.5 Success Criteria
-
-- `docs` package: 60%+ statement coverage
-- `graph` package: 70%+ statement coverage
-- All new tests pass
-- No flaky tests
-- `golangci-lint` clean
-
-##### 3.4.6 Open-Source Client Integration
-
-- [ ] Add MCP protocol test using standalone client (not server SDK test helpers)
-- [ ] Document tested open-source clients (Continue, Zed, Cline, Gemini CLI)
-- [ ] Verify TeamMate works with at least one open-source MCP client end-to-end
-
-##### Phase 3.3: Single Responsibility ✅ COMPLETE
-- [x] Extract `FileCollector` (`internal/index/filecollector.go`) — walks directories, filters by extension, excludes dirs/test files
-- [x] Extract `DocCollector` (`internal/index/doccollector.go`) — collects documentation chunks from Markdown, Mermaid, OpenAPI, etc.
-- [x] Extract `ChunkEmbedder` (`internal/index/chunkembedder.go`) — embeds and stores chunks in vector + BM25 stores
-- [x] Extract `ProjectIndexer` (`internal/index/project.go`) — orchestrates full indexing pipeline (backup → collect → parse → embed → store)
-- [x] Split `BackupManager` into `DeltaDetector` (`internal/index/delta.go`) + `RestoreManager` (`internal/index/restore.go`)
-- [x] `indexer.go` shrinks from 575 → ~350 lines
-- [x] All tests pass, lint clean
-
 #### Week 6: MCP Server Core — ✅ COMPLETE (auth/error polish moved to Phase 8)
 
 **Implemented:**
 - [x] Set up mcp-go server (`internal/mcp/server.go`)
-- [x] Tools (14 total):
+- [x] Tools (13 read-only tools by default):
   - [x] `search` — hybrid search (vector + BM25)
   - [x] `find_definition` — locate function/type/variable definitions
   - [x] `find_references` — find all usages of a symbol
@@ -751,6 +524,7 @@ indexing:
   - [x] `get_dependencies` — package dependencies (all/external/internal)
   - [x] `get_node_context` — full context (callers + callees)
   - [x] `status` — project index statistics
+- [x] Gated write tools (registered only when writes are enabled via `agent.edits: allow`, or `agent.edits: ask` with `--allow-edits`): `write_file`, `apply_patch`, `run_tests`
 - [x] Resources (3):
   - [x] `project://info` — project metadata and stats
   - [x] `project://graph` — dependency graph JSON
@@ -772,7 +546,7 @@ indexing:
 #### Eval Suite — IMPLEMENTED
 
 - [x] Shared indexer pattern with `sync.Once` (code indexer + doc indexer)
-- [x] 9 test functions covering search, graph, consistency, determinism
+- [x] 11 test functions covering search, graph, consistency, determinism, precision, negative queries
 - [x] `minSimilarity: 0.22` config for vector result filtering
 - [x] `VectorStore.Count()` for consistent result count queries
 - [x] Separate code and doc query lists for `CollectDocs=false/true` tests
@@ -783,6 +557,8 @@ indexing:
 |----------|-------------|---------|
 | `TestEvalQueries` | false | 12 code-focused queries (navigation, planning, improvement) |
 | `TestEvalQueries_WithDocs` | true | 3 doc-focused queries (what/how/examples) |
+| `TestEvalQueryPrecision` | false | Precision check against `ExpectedTop` for non-negative queries |
+| `TestEvalNegativeQueries` | false | Negative queries; expects 0 or 1 results |
 | `TestEvalSearchConsistency` | false | Search(5) vs Search(10) prefix consistency |
 | `TestEvalSearchDeterminism` | false | 5 iterations return identical results |
 | `TestEvalGraphQuery_Callers` | false | FindCallers for Execute functions |
@@ -811,24 +587,6 @@ indexing:
 - [ ] `get_changelog` — recent commits, file history (requires go-git or os/exec)
 - [ ] `get_metrics` — lines of code, complexity, file sizes (can build now with AST counting)
 - [ ] `get_prerequisites` — task analysis, what needs to be done (requires task analysis)
-
----
-
-### Phase 8: MCP Server Polish
-
-**Goal:** Harden MCP server for production use.
-
-#### Error Handling
-- [ ] Add comprehensive error handling across all tools
-- [ ] Structured error responses with error codes
-- [ ] Graceful degradation on partial failures
-
-#### Authentication
-- [ ] Auth layer (API key) for HTTP transport
-- [ ] Token-based authentication
-- [ ] mTLS (per-user certificates) — future
-
-**Deliverable:** Production-ready MCP server with proper error handling and auth
 
 ---
 
@@ -962,33 +720,29 @@ Detect the project's stack at index time, persist it, and inject it into the LLM
 
 Each passes `make commit-check`.
 
-#### Query Staleness Problem
+#### Query Staleness and Session History
 
-**Problem:** When `teammate query "some query"` runs, the index snapshot is taken at command start time. If `teammate index` or `teammate watch` updates the index during the query session, results reflect the **state at query-start time**, not the latest state. This is intentional (prevents BoltDB conflicts) but may leave users with seemingly "stale" results.
+**Problem:** When `teammate query "some query"` runs, the index snapshot is taken at command start time. If `teammate index` or `teammate watch` updates the index during the query, results reflect the **state at query-start time**, not the latest state. This is intentional (avoids index lock conflicts) but may leave users with seemingly "stale" results.
 
-**Solutions:**
+**Current behavior (implemented):**
 
-| Solution | How it works |
-|----------|-------------|
-| **Snapshot-at-start** (Part 3) | Query always uses index state as-of first run. New queries get fresh snapshots. |
-| **Chat persistence** | `.teammate/query_state.json` saves conversation state on exit; re-running resumes conversation with fresh snapshot. |
-| **`--refresh` flag** (future) | Force new index snapshot, discard prior chat history — start completely fresh. |
+| Mechanism | How it works |
+|-----------|-------------|
+| **Snapshot-at-start** | Each `teammate query` opens the index state as of command start. A later `teammate query` opens a fresh snapshot. |
+| **Chat persistence** | Named sessions persist prior turns under `.teammate/sessions/<name>.json` (`internal/conv`). `teammate query --session <name>` resumes that history. |
+| **`--refresh` flag** | Implemented on `teammate query`; clears prior session history and starts fresh with the current index snapshot. |
 | **User instruction** | *"Run `teammate query` again to refresh with latest index"* — simple and predictable. |
 
 **Behavior matrix:**
 
 | Scenario | Index state used | Chat state |
 |----------|-----------------|------------|
-| `teammate query "auth"` then `teammate index .` | State **before** `index` started | ❌ Lost (new process) |
-| `teammate query "auth"` → re-run later | **Same** state (if no index update) | ❌ Lost without persistence |
-| **With chat persistence** | ✅ Same | ✅ **Resumed** from saved state |
-| `teammate query --refresh` | ✅ Fresh snapshot | ✅ **Discarded** (new start) |
+| `teammate query "auth"` then `teammate index .` | State **before** `index` started | Lost (new process without `--session`) |
+| `teammate query "auth"` → re-run later | Current snapshot at the new command's start | Lost without named session persistence |
+| `teammate query --session dev "auth"` → re-run later | Current snapshot at the new command's start | ✅ Resumed from `.teammate/sessions/dev.json` |
+| `teammate query --refresh` | Current snapshot | ✅ Prior history discarded (new start) |
 
-- **Part 7: Query staleness UX** — add `--refresh` flag to `teammate query` for fresh start; document chat persistence via `.teammate/query_state.json`.
-
-  - Files: `cmd/teammate/query.go`, `internal/query_state/`
-
-**Deliverable:** LLM responses aware of project stack; context includes technology-specific patterns and idioms
+**Implementation:** `cmd/teammate/query.go`, `internal/conv/history.go`. There is no `internal/query_state` package and no `.teammate/query_state.json` file.
 
 #### Week 11: LLM Polish & Hardening ✅ DONE
 
@@ -1056,7 +810,7 @@ Week 14 for triage and closure. Changes include:
 - Ollama `ChatStream` ignores the `onChunk` return value; the OpenAI-compatible client honors it (planned: D6).
 
 **Committed separately:** the C1–C17 agent reliability track (see
-[Agent Hardening Track](#agent-hardening-track-c1c17)) is on `main` through
+[Agent Hardening Track](#agent-hardening-track-c1c18)) is on `main` through
 `3596c9f`; it is not part of this recovered W1–W7 set. The "agent answer
 quality" item above was tracked as C14 and **rejected on 2026-11-23**: the
 declaration boost never fired because the agent searches `"Command"`, and that
@@ -1436,13 +1190,13 @@ batches, not 15):
 
 All five pre-registered gates passed. The remaining follow-up misses are
 package-name hallucinations (`cmd`/`teammate` instead of `cobra`), not lost
-history. Full evidence: `docs/C19_change_result.md`.
+history. Full evidence: `docs/archive/C19_change_result.md`.
 
-#### Week 13: C20 — reference following and definition honesty
+#### Pre-Week-13 delivery: C20 — reference following and definition honesty
 
 **Status: delivered in `7cd77ba` on 2026-12-07; full result in
 `docs/C20_change_result.md`.**
-C19 is merged. C20 is the first Week 13 item; C21 follows the red E2E gates
+C19 is merged. C20 was delivered after Week 12 and before Week 13 started; C21 followed the red E2E gates
 (C23, then C22). This plan replaces the
 earlier prompt-only sketch. Code and graph inspection on 2026-12-04 showed that
 a prompt change alone would fix neither the Go reference questions nor the
@@ -1883,7 +1637,7 @@ name on JS, or explain why it cannot, before that gate goes green.
 ##### C23 (follow-up, not part of C20): Python negative definitions
 
 **Status: green via C22 closeout (2026-12-23); no standalone C23 report.**
-Latest `main` CI E2E `51214183520` succeeded for AIFinder, including
+Latest `main` CI E2E `51558152730` (and C22 verification run `51214183520`) succeeded for AIFinder, including
 `unknown-symbol`, and `TestFormatDefinitionResult_NoCandidatesOnTrueMiss` covers
 the `parse_invoice_pdf` near-name case. A dedicated C23 report/30-run batch was
 not produced; Week 13 closes the tracking decision (or runs the batch).
@@ -1913,205 +1667,19 @@ red on the runs where it misses.
    after its own 3/3 fresh-index runs~~ — superseded 2026-12-07: the 3/3 rule
    became a way to keep failures green. Every failing question is blocking now.
 
-#### Week 13 (after C20): Webview + Polish + Week 12 caveat closures
+#### Pre-Week-13 delivery: C21 — agent feature delivery (plan revised 2026-12-07)
 
-**Status: planned for review.** C20, C21, C22 and C23
-(green via the C22 closeout) are delivered; the items below are the remaining
-Week 13 chapter. Week 13 finishes the VS Code extension: webview + polish, the
-Week 12 caveat closures, and the audit follow-ups left by the `teamMate.md`
-reconciliation. Week 14 begins only when every Week 13 item is either closed
-with tests and commits, or explicitly carried into a named Week 14 workstream
-with a recorded reason. VSIX signing and marketplace publishing stay in Week 15.
-
-##### W13-0: Order, decision gates and exit conditions
-
-Decisions and approvals come first, before any code depends on them:
-
-- webview toolchain and dependencies (React, bundler, syntax highlighter) —
-  new npm packages require explicit approval under `AGENTS.md`;
-- W12-8 rebuild policy: optional auto-rebuild on save, or accepted manual-only
-  rebuild;
-- C22 local 30-run batches vs acceptance of CI E2E coverage, and whether the
-  C19/C20 read-only re-measure runs locally in this chapter;
-- where the structural C21 harness-rendered Go tests are scheduled.
-
-| Step | Workstream | Depends on | Exit evidence |
-|---|---|---|---|
-| 1 | Decisions and approvals (W13-0) | — | approved dependency list; rebuild decision; batch decisions; C21 schedule decision |
-| 2 | W13-B freshness correctness and cost (W12-1, W12-9) | step 1 | Go/extension tests incl. Markdown edit and branch-switch cases; recorded cost measurement |
-| 3 | W13-B diagnostics and host coverage (W12-2, W12-3, W12-4, W12-7) | step 2 (shared status schema/fixture) | host checks for quick fix, every status-bar state, missing index, cancel, broken binary |
-| 4 | W13-B CodeLens languages, policy and docs (W12-5, W12-6, W12-8) | step 3 | Go/Python host lenses or reviewed fallback; docs match tests and the rebuild decision |
-| 5 | W13-A webview + polish (React, highlighting, copy/paste, configuration UI) | step 1 (approved toolchain) | webview unit tests + host smoke; CSP/no remote assets intact; config command tested |
-| 6 | W13-C audit follow-ups | decisions; stable `main` binary | C23 closeout record; C22 coverage decision; eval variable enabled and run verified; C19/C20 re-measure result; C21 follow-up scheduled |
-| 7 | W13-D verification and closeout | steps 2–6 | `make commit-check` green; Week 13 table, Phase 6 row and Next Steps final; carries explicitly named |
-
-W13-A and W13-C can proceed alongside W13-B once their decisions are made;
-steps 2→3→4 stay ordered because they share the freshness schema and host
-fixture.
-
-##### W13-A: Webview + polish
-
-**Approval gate.** `vscode/package.json` currently has no webview runtime or
-bundler: `compile` is plain `tsc` and the webviews are hand-written HTML/CSS/JS
-in `vscode/media/` loaded with a CSP nonce. The plan needs React and a bundler,
-plus a local highlighter if one is used; none may be installed until approved.
-
-- [ ] **React webview panel.** Add a webview build step (e.g. esbuild bundling
-  TSX from a `vscode/src/webview/` entry into `vscode/media/`, wired into
-  `compile`/package) and move the chat webview to React while preserving every
-  current protocol message and behavior (`history`, streaming `chunk`,
-  `assistantEnd`, cancel/cancelling, insert selection, error/cancelled notes,
-  Enter-to-send, safe text rendering). Keep the feature webview working; either
-  move both webviews onto the shared React build or explicitly record that the
-  feature panel stays plain JS. Tests: extract pure state/markdown view-model
-  modules and cover them with `node --test`; replace the `media/chat.js`
-  stub-DOM test with equivalent coverage; assert the built bundle exists and
-  loads in the host smoke. Done when the React chat panel passes the same
-  behavior coverage, renders with the existing CSP and local resources only,
-  and the host smoke opens it without errors.
-- [ ] **Syntax highlighting for code responses.** Parse assistant responses
-  into text and fenced code blocks; highlight with a bundled offline
-  highlighter using an explicit language allowlist and plain-text fallback for
-  unknown/unsupported languages and incomplete streaming blocks. Tests:
-  fenced blocks with and without a language, multiple blocks, unknown
-  language, unterminated streaming block, and escaping/HTML-injection safety
-  (model output must never inject markup). Done when highlighting works
-  incrementally during streaming without breaking the existing chunk flow.
-- [ ] **Copy/paste for code snippets.** Add a Copy button to each fenced code
-  block using `navigator.clipboard.writeText`, with a `postMessage` fallback to
-  `vscode.env.clipboard.writeText` and visible copied feedback. Keep Insert
-  selection and native paste working. Tests: pure copy/fallback message tests;
-  host or manual check that a code block copies exact text and the fallback
-  works when the Clipboard API is unavailable.
-- [ ] **Configuration UI.** Add a `teammate.configure` command opening a React
-  settings panel (same React build) for the existing `teammate.binaryPath` and
-  `teammate.configPath` settings, with file pickers, resolved-binary status and
-  apply/reload behavior; keep secrets out of VS Code settings (API keys stay in
-  env/keychain/`teammate auth`). Tests: pure config model/validation; host test
-  asserts the command is registered and changing a setting re-resolves the
-  binary/restarts the server where intended; update README and package.json.
-  Done when the command works in the host suite and docs match.
-
-##### W13-B: Week 12 caveat closures (W12-1…W12-9)
-
-Every caveat is Week 13 work except VSIX signing and marketplace publishing,
-which are in Week 15.
-
-- [ ] **W12-1 + W12-9: content-hash freshness with tracked docs and cost.**
-  Today `CheckFreshness` walks only `createFileCollector`, which excludes doc
-  extensions from code files, and never walks `DocCollector.CollectDocs`, so
-  Markdown edits are invisible; `hashcache.go` records hashes only for parsed
-  code files in `indexFile`. Write a tracked-file manifest (size, mtime,
-  SHA-256) covering code files plus doc-collector files when `collect_docs` is
-  enabled; keep a cheap `(size, mtime)` fast path and hash files whose metadata
-  changed. Stale when the tracked set or a content hash differs from the
-  manifest; a `git checkout`/branch switch that rewrites mtimes but keeps
-  content stays fresh. Keep `freshness.ts` payload parsing backward-compatible.
-  Tests: edit Markdown → stale; edit code → stale; branch/checkout with
-  unchanged content → fresh; missing index still warns; `collect_docs: false`
-  ignores doc edits; host suite edits a doc file and clears via Index Now.
-  Measure the cost on a large tree and keep the debounce/1 s minimum/
-  single-flight/5 s timeout bounds; record the accepted cost. Done when tests
-  and the measurement are recorded.
-- [ ] **W12-2 + W12-3 + W12-4: diagnostics surface and host coverage.** Add an
-  in-editor quick-fix/CodeAction surface for the index diagnostic (or a
-  file-level diagnostic with code action) while keeping `teammate.indexNow`
-  as the action. Extend the host suite to assert: quick fix runs Index Now and
-  clears both diagnostic and status-bar warning; every status-bar state
-  (`starting`, ready, `index stale`, `no index`, error); missing-index and
-  cancel-during-index scenarios leave no stale status or diagnostic. Extend
-  the fake binary with deterministic missing/cancel/error/slow modes shared
-  with W12-7. Done when host checks cover all paths and unit tests stay green.
-- [ ] **W12-7: broken binary is visible.** Replace the silent log-only path
-  (non-zero exit, timeout, malformed JSON from `status --json`) with a
-  user-visible error state (status bar + output line, no nag loop) or record a
-  reviewed acceptance if silent logging is kept. Tests: non-zero exit, timeout
-  and malformed JSON; host scenario proves the chosen visible state.
-- [ ] **W12-5: Go/Python CodeLens host coverage.** Add host fixtures for Go and
-  Python symbols and assert lenses, arguments and no lens on locals, keeping
-  TS coverage green. Decide before coding whether the host run installs pinned
-  Go/Python language extensions (local cache + CI) or performs an explicit
-  extension-availability check with a documented fallback; never claim coverage
-  when the extensions are absent. Done when the host suite reports Go and
-  Python results or records the reviewed fallback.
-- [ ] **W12-8: rebuild policy.** Decide and implement optional
-  auto-rebuild-on-save or explicitly accept manual-only rebuild and document
-  it; if enabled, add the setting, cancellation/single-flight and tests; if
-  accepted, update UI copy/docs and keep `teammate.indexNow` the only rebuild
-  path. Done when the decision and tests/docs match.
-- [ ] **W12-6: docs sync.** After W12-1…W12-9, update
-  `docs/week12_verification.md`, `docs/week12_day6_test.md` and README so no
-  stale “Week 13 concern” or old caveat text remains; each caveat is marked
-  closed or accepted with the test evidence.
-
-##### W13-C: Audit follow-ups from the teamMate reconciliation
-
-- [ ] **C23 closeout.** Publish a short C23 closeout record (or run the
-  dedicated Python negative 30-run batch if requested). Cite latest `main`
-  E2E `51214183520`, `TestFormatDefinitionResult_NoCandidatesOnTrueMiss` and
-  `internal/index/format_negative_test.go`. Recommendation: short record plus
-  E2E citation; no new 30-run batch unless requested.
-- [ ] **C22 local batches or CI acceptance.** Run the full 10-question 30-run
-  live batches locally for C22 or record that the CI E2E set covers the claim
-  (report limits section). Recommendation: accept CI E2E coverage with the
-  rationale recorded in `docs/C22_change_result.md`/teamMate; no local batches.
-- [ ] **Weekly feature eval.** Set repository variable
-  `FEATURE_EVAL_ENABLED=true` (operator action), trigger one gated run of
-  `feature-eval.yml` (dispatch or next scheduled run) and confirm it runs;
-  record the run URL. If repo admin access is unavailable, record the blocker
-  and owner instead of claiming it.
-- [ ] **C19/C20 Q&A read-only regression.** Re-measure the C19 single/multi and
-  C20 reference Q&A read-only sets on the delivered C21/C22 binary with
-  `scripts/agent-batch.py` and the committed question sets following
-  `tester.md`. Record results in a report (or record an explicit deferral with
-  reason); no code change in this step.
-- [ ] **Structural C21 follow-up.** Decide and schedule the change where the
-  model supplies test cases and the harness renders the Go test file instead of
-  model-authored Go source. Recommendation: schedule as a separate post-Week-13
-  change with its own `tester.md` plan and measured batches; record the decision
-  in teamMate and link it from the open item; do not mix it into Week 13
-  extension work.
-- [ ] **Final Week 13 status.** Update this checklist, the Phase 6 row, Current
-  focus/Next Steps and `docs/week12_verification.md` after the other items.
-
-##### W13-D: Verification, closeout and carries
-
-- [ ] Run affected package tests as changes land; run full `make commit-check`
-  before closeout, plus `make extension-package` (unsigned VSIX) to prove
-  packaging still works.
-- [ ] These changes are extension/UI/status work and do not alter agent
-  answers; the C19/C20 re-measure is read-only evidence, so `tester.md` 30-run
-  batches are not rerun for extension changes. If any agent-visible output
-  changes as a side effect, stop and follow `tester.md` with a change report.
-- [ ] For every item not closed by closeout, name the Week 14 workstream that
-  takes it (or explain why it is explicitly accepted) and update the Week 14
-  entry condition; do not leave an unexplained unchecked box.
-- [ ] Publish a short Week 13 status/report update; commit or push only on
-  explicit request.
-
-| Risk | Mitigation |
-|---|---|
-| Webview dependency approval delays W13-A | Ask first; keep the current plain webview working until the React panel is green; bundle locally into `media/`, no remote assets |
-| Content-hash freshness adds cost or breaks the status payload | Manifest fast path (`size`+`mtime`), hash only changed files; keep JSON fields backward-compatible; measure cost and keep debounce/timeout bounds |
-| Host suite depends on VS Code and Go/Python extensions | Extend fake binary modes for deterministic paths; pin/cache language extensions or record the reviewed fallback; unit-test pure modules |
-| Q&A re-measure or eval needs local Ollama/repo admin rights | Check access at the start; record blocker and handoff instead of leaving unchecked |
-| React rewrite loses existing chat behavior | Protect the message protocol with pure view-model tests; keep host smoke opening the panel; replace the old stub test only after the new coverage passes |
-| C21 structural test rendering expands scope | Keep it a scheduled follow-up decision, not mixed into Week 13 extension code |
-
-**Deliverable:** Full VS Code integration, with the Week 12 acceptance caveats
-closed or explicitly re-scoped.
-
-#### C21: Agent feature delivery — plan (revised 2026-12-07)
-
-**Status:** delivered 2026-12-16 in `bafdaac`, merged to `main` at `9385f9d`;
-report `docs/C21_change_result.md`. Scope and plan reviewed 2026-12-07.
+**Status:** delivered as C21: measured candidate `bafdaac` on 2026-12-16 and
+completed on `main` through `9385f9d`; report `docs/C21_change_result.md`.
+Scope and plan reviewed 2026-12-07.
 O1–O10 and all review items are closed: feature batches 30/30 and 30/30
 (pooled 60/60, Wilson lower 0.940), Docker sandbox and CI smoke green,
 MCP write gating and extension UI delivered. The agent is read-only in the
 delivered tree until a write is requested or permitted; the request is the
-capability, not a hidden setting. Two limits remain open and are tracked in
-Week 13: the C19/C20 Q&A read-only regression was not re-measured, and the
-model still authors drafted Go test text (harness-rendered tests proposed).
+capability, not a hidden setting. Two limits remain open: the C19/C20 Q&A
+read-only regression was not re-measured and is tracked by the Week 13 CI job,
+and the model still authors drafted Go test text (harness-rendered tests
+scheduled as Week 14 W14-7).
 
 **Aim.** Given a requirement, the agent drafts visible acceptance tests and a
 plan, implements the feature on a branch of the project it is used on, runs that
@@ -2377,7 +1945,7 @@ green after. `tester.md` §0a now records the rule this exposed: an internal
 property is proven by a test that forces it; a live batch is only a regression
 check, and a batch that never executes the branch is not evidence.
 
-#### WEEK 12/13 issues to fix
+#### C21 review issues to fix (2026-12-11; all closed in C21)
 
 Open items from the C21 review of `main..HEAD` (4 commits, 45 files,
 +8616/−136) on branch `c21-live-evidence`, 2026-12-11. Nothing in the diff was
@@ -3394,6 +2962,244 @@ No new C-number was opened; all of this is C21, now delivered.
 
 ---
 
+#### Week 13 Plan: Webview, Polish and Caveat Closures (planned, not started)
+
+**Status: planned, not started.** No Week 13 implementation has begun. Week 12
+is complete; C19, C20, C21 and C22 were delivered after Week 12 and before
+Week 13 started; the C23 fix landed via the C22 closeout, and its closeout
+record is Week 13 work. Every remaining change, including caveat
+follow-ups recorded from the Week 12 verification, is scheduled in this Week 13
+chapter. Week 14 begins only when every Week 13 item is closed with tests and
+commits or explicitly carried into a named Week 14 workstream with a recorded
+reason. VSIX signing and marketplace publishing stay in Week 15.
+
+**Out of scope for Week 13:** reopening delivered C19–C23 scope, C21 structural
+harness-rendered tests (Week 14 W14-7), VSIX signing/marketplace publishing
+(Week 15), new npm packages/bundlers, and agent-visible behaviour changes.
+
+##### W13-0: Order, recorded decisions and exit conditions
+
+W13-0 decisions were recorded during planning:
+
+- **Webview toolchain:** React, esbuild/bundler and new npm packages are
+  rejected. Keep plain HTML/CSS/JS webviews with the existing `tsc` compile
+  and CSP nonce; no packages are installed. Syntax highlighting is split into
+  its own change, W13-A2, using an in-repo offline highlighter.
+- **Auto-rebuild policy (caveat W12-8):** implement auto-rebuild on save. Add a
+  setting (`teammate.autoRebuildOnSave`, default enabled) that triggers the
+  existing Index Now path only when the freshness check reports stale, with
+  debounce, single-flight/queued trigger, cancellation and visible failure
+  handling; manual `teammate.indexNow` stays available.
+- **C22 coverage:** accept CI E2E coverage (`51214183520`, both repositories
+  green) and record the rationale; no full local 10-question 30-run batches.
+- **C19/C20 read-only regression:** add a CI job in Week 13 for the committed
+  C19/C20 question sets and use it for the read-only re-measure; run locally
+  only as a fallback if CI cannot run.
+- **C21 structural follow-up:** move to Week 14 as dedicated workstream W14-7,
+  with its own `tester.md` plan and measured batches.
+
+| Step | Workstream | Depends on | Exit evidence |
+|---|---|---|---|
+| 1 | W13-A plain-JS webview + polish | decisions above | webview unit tests + host smoke; CSP/no remote assets intact; config command tested |
+| 2 | W13-B1 content-hash freshness with tracked docs and cost (caveat IDs W12-1, W12-9) | decisions; detailed plan reviewed | Go/extension tests incl. Markdown edit and branch-switch cases; recorded cost measurement |
+| 3 | W13-B2/B3 diagnostics surface and host coverage (caveat IDs W12-2, W12-3, W12-4, W12-7) | W13-B1 (shared status schema/fixture) | host checks for quick fix, every status-bar state, missing index, cancel, broken binary |
+| 4 | W13-B4/B5/B6 Go/Python CodeLens, auto-rebuild and docs sync (caveat IDs W12-5, W12-6, W12-8) | W13-B2/B3 | Go/Python host lenses or reviewed fallback; auto-rebuild setting/tests; docs match tests and behavior |
+| 5 | W13-A2 syntax highlighting (separate change) | W13-A (same webview assets) | highlighter tests incl. escaping/streaming; webview tests stay green |
+| 6 | W13-C audit follow-ups + CI Q&A job | W13-0 decisions; stable `main` binary | C23 closeout record; C22 CI acceptance recorded; eval run URL recorded; C19/C20 CI job green and results recorded |
+| 7 | W13-D verification and closeout | steps 1–6 | `make commit-check` green; Week 13 status/Phase 6 row/Next Steps final; carries explicitly named |
+
+W13-A, W13-A2 and W13-C can proceed alongside W13-B once their dependencies
+are met; W13-B1→B2/B3→B4/B5/B6 stay ordered because they share the freshness
+schema and host fixture. W13-A2 follows W13-A because it edits the same
+webview assets.
+
+##### W13-A: Webview + polish (plain JS, no new packages)
+
+**Files:** `vscode/media/chat.js` (and new plain-JS webview assets under
+`vscode/media/`), `vscode/src/chat/panel.ts`, `vscode/src/extension.ts`,
+`vscode/package.json`, existing webview tests.
+
+- [ ] **Chat webview polish in plain JS.** Keep the existing `chat.js`
+  behavior and protocol (`history`, streaming `chunk`, `assistantEnd`,
+  cancel/cancelling, insert selection, error/cancelled notes, Enter-to-send,
+  safe text rendering) working without a rewrite. Refactor only the pure
+  rendering helpers needed by copy/paste and configuration UI; keep the
+  existing stub-DOM tests green and add cases for any new behavior. Done when
+  the existing chat tests and host smoke pass with no new dependencies.
+- [ ] **Copy/paste for code snippets.** Add a Copy button to each fenced code
+  block using `navigator.clipboard.writeText`, with a `postMessage` fallback to
+  `vscode.env.clipboard.writeText` and visible copied feedback. Keep Insert
+  selection and native paste working. Tests: pure copy/fallback message tests;
+  host or manual check that a code block copies exact text and the fallback
+  works when the Clipboard API is unavailable.
+- [ ] **Configuration UI.** Add a `teammate.configure` command opening a
+  plain-JS settings webview (same pattern and CSP as the feature panel) for the
+  existing `teammate.binaryPath` and `teammate.configPath` settings, with file
+  pickers, resolved-binary status and apply/reload behavior; keep secrets out
+  of VS Code settings (API keys stay in env/keychain/`teammate auth`). Tests:
+  pure config model/validation; host test asserts the command is registered
+  and changing a setting re-resolves the binary/restarts the server where
+  intended; update README and package.json. Done when the command works in the
+  host suite and docs match.
+
+##### W13-A2: Syntax highlighting (separate change)
+
+- [ ] **In-repo offline syntax highlighting.** Deliver as its own change
+  (own plan/commits/report; no new npm dependency) with a small
+  `vscode/media/` highlighter module for an explicit language allowlist.
+  Parse assistant responses into text and fenced code blocks; render
+  highlighted code using DOM text nodes/spans only, never HTML strings;
+  unknown/unsupported languages and incomplete streaming blocks fall back to
+  plain text. Tests: fenced blocks with and without a language, multiple
+  blocks, unknown language, unterminated streaming block, escaping/
+  HTML-injection safety, and incremental streaming without breaking the
+  existing chunk flow. Done when tests and host smoke pass.
+
+##### W13-B: Week 12 verification caveat closures (caveat IDs W12-1…W12-9)
+
+Caveat IDs are references from the Week 12 verification report; all remaining
+work and delivery is in Week 13. VSIX signing and marketplace publishing stay
+in Week 15.
+
+- [ ] **W13-B1: content-hash freshness with tracked docs and cost (caveat IDs
+  W12-1 + W12-9).** **Detailed plan pending review before implementation.**
+
+  *Current behaviour / why it fails:* `internal/index/freshness.go`
+  `CheckFreshness` walks only `createFileCollector`, which excludes doc
+  extensions from code files, and never walks `DocCollector.CollectDocs`, so
+  Markdown-only edits are invisible. `internal/index/hashcache.go` records
+  hashes only for successfully parsed code files in `indexFile`, and the
+  current freshness path compares only `(size, mtime)`; a branch switch or
+  `git checkout` that rewrites mtime without changing content reports stale.
+
+  *Design:*
+  - Add relative-path `freshness_manifest.json` v1 in the index directory,
+    storing size, mtime and SHA-256 per tracked file. Track code files after
+    exclusions/test filter, plus doc-collector matches only when
+    `collect_docs` is enabled, capped at the parser max file size.
+  - Use one shared tracking walk for freshness and manifest refresh. Fast path
+    is stat-only. Hash only files whose size or mtime changed, using a bounded
+    worker pool of `min(GOMAXPROCS, 8)` workers and early exit on the first
+    content mismatch. Preserve the existing 1 s/1.5 s/5 s extension bounds.
+  - Legacy fallback when the manifest is absent: keep the current mtime/size
+    comparison. A corrupt or invalid manifest reports `stale: true` when an
+    index exists.
+  - Persist the manifest after vector/BM25 saves in `Indexer.Save`; update it
+    incrementally from `IndexFile(ctx, root, path)` on the watch path; include
+    it in backup components so restore cannot leave a stale/mismatched
+    manifest.
+  - Keep `status --json` schema/parser compatibility: `source_files` stays the
+    code-file count and `indexed_at`, `newest_source`, `stale` keep their roles.
+    No agent-visible behaviour changes; no 30-run batches.
+
+  *Tests / acceptance:* edit Markdown → stale; edit code → stale; branch
+  switch/checkout with unchanged content → fresh; missing index still warns;
+  `collect_docs: false` ignores doc edits; corrupt/missing manifest cases; host
+  fixture uses real `CheckFreshness` and the host suite edits a doc file,
+  sees stale, runs Index Now, and sees the warning clear. Measure cost on a
+  large tree (stat-only fast path and changed-file hash path) against the
+  current implementation and record the accepted cost and bounds. Done when Go
+  and extension tests pass, backup/restore includes the manifest, and the
+  measurement is recorded.
+- [ ] **W13-B2: diagnostics surface and host coverage (caveat IDs W12-2, W12-3,
+  W12-4).** Add an in-editor quick-fix/CodeAction surface for the index
+  diagnostic (or a file-level diagnostic with code action) while keeping
+  `teammate.indexNow` as the action. Extend the host suite to assert: quick fix
+  runs Index Now and clears both diagnostic and status-bar warning; every
+  status-bar state (`starting`, ready, `index stale`, `no index`, error);
+  missing-index and cancel-during-index scenarios leave no stale status or
+  diagnostic. Extend the fake binary with deterministic missing/cancel/error/
+  slow modes shared with W13-B3. Done when host checks cover all paths and
+  unit tests stay green.
+- [ ] **W13-B3: broken binary is visible (caveat ID W12-7).** Replace the
+  silent log-only path (non-zero exit, timeout, malformed JSON from
+  `status --json`) with a user-visible error state (status bar + output line,
+  no nag loop) or record a reviewed acceptance if silent logging is kept.
+  Tests: non-zero exit, timeout and malformed JSON; host scenario proves the
+  chosen visible state.
+- [ ] **W13-B4: Go/Python CodeLens host coverage (caveat ID W12-5).** Add host
+  fixtures for Go and Python symbols and assert lenses, arguments and no lens
+  on locals, keeping TS coverage green. Decide before coding whether the host
+  run installs pinned Go/Python language extensions (local cache + CI) or
+  performs an explicit extension-availability check with a documented fallback;
+  never claim coverage when the extensions are absent. Done when the host suite
+  reports Go and Python results or records the reviewed fallback.
+- [ ] **W13-B5: auto-rebuild on save (caveat ID W12-8).** Implement the
+  recorded policy: add a setting (`teammate.autoRebuildOnSave`, default
+  enabled) that after a workspace save runs the freshness check and triggers
+  the existing Index Now path only when the index is stale. Debounce saves, use
+  single-flight with a queued latest trigger, cancel cleanly on window
+  close/disable, and surface failures through the W13-B3 visible error state;
+  keep manual `teammate.indexNow` available. Tests: stale save triggers one
+  rebuild; fresh index does not; rapid saves debounce/coalesce; save during an
+  index queues one follow-up; disabled setting stays manual-only; cancel/
+  failure leaves no stale status. Done when the setting, tests and docs/UI copy
+  match.
+- [ ] **W13-B6: docs sync (caveat ID W12-6; after W13-B1…W13-B5).** Update
+  `docs/week12_verification.md`, `docs/week12_day6_test.md` and README so no
+  stale “Week 13 concern” or old caveat text remains; each caveat is marked
+  closed or accepted with the test evidence.
+
+##### W13-C: Audit follow-ups from the teamMate reconciliation
+
+- [ ] **C23 closeout.** Publish a short C23 closeout record (or run the
+  dedicated Python negative 30-run batch if requested). Cite latest `main`
+  E2E `51558152730` (C22 acceptance run `51214183520`), `TestFormatDefinitionResult_NoCandidatesOnTrueMiss` and
+  `internal/index/format_negative_test.go`. Recommendation: short record plus
+  E2E citation; no new 30-run batch unless requested.
+- [ ] **C22 CI acceptance.** Record the W13-0 decision in
+  `docs/C22_change_result.md` and teamMate: accept CI E2E coverage
+  (`51214183520`, both AIFinder and cypress green) with the rationale; no full
+  local 10-question 30-run batches.
+- [x] **Weekly feature eval.** `FEATURE_EVAL_ENABLED=true` is set on the
+  repository; scheduled `feature-eval.yml` run
+  `https://github.com/yozhni/teammate/actions/runs/50796279640` succeeded
+  (2026-12-21). Keep the next scheduled run green; record any blocker if
+  access changes.
+- [ ] **C19/C20 Q&A read-only regression (CI job).** Add a dispatchable CI
+  workflow/job that runs the committed C19 single/multi and C20 reference
+  question sets with `scripts/agent-batch.py` against the delivered binary
+  using `qwen2.5:3b` and the committed corpora/config, uploads the reports and
+  records the run URL. Use this CI run for the read-only re-measure; run
+  locally only as a fallback if CI cannot run. No product code change in this
+  step unless the measurement finds a regression, which becomes its own change
+  with a `tester.md` plan and batches.
+- [x] **Structural C21 follow-up.** W13-0 decision: moved to Week 14 as
+  dedicated workstream W14-7 with its own `tester.md` plan and measured
+  batches; it is not mixed into Week 13 extension work.
+- [ ] **Final Week 13 status.** Update this checklist, the Phase 6 row, Current
+  focus/Next Steps and `docs/week12_verification.md` after the other items.
+
+##### W13-D: Verification, closeout and carries
+
+- [ ] Run affected package tests as changes land; run full `make commit-check`
+  before closeout, plus `make extension-package` (unsigned VSIX) to prove
+  packaging still works.
+- [ ] These changes are extension/UI/status work and do not alter agent
+  answers; the C19/C20 re-measure is read-only evidence, so `tester.md` 30-run
+  batches are not rerun for extension changes. If any agent-visible output
+  changes as a side effect, stop and follow `tester.md` with a change report.
+- [ ] For every item not closed by closeout, name the Week 14 workstream that
+  takes it (or explain why it is explicitly accepted) and update the Week 14
+  entry condition; do not leave an unexplained unchecked box.
+- [ ] Publish a short Week 13 status/report update; commit or push only on
+  explicit request.
+
+| Risk | Mitigation |
+|---|---|
+| Plain-JS webview polish breaks existing chat behavior | Keep protocol and stub-DOM tests green; add targeted tests; host smoke opens the panel |
+| Content-hash freshness adds cost or breaks the status payload | Manifest fast path (`size`+`mtime`), hash only changed files; keep JSON fields backward-compatible; measure cost and keep debounce/timeout bounds |
+| Host suite depends on VS Code and Go/Python extensions | Extend fake binary modes for deterministic paths; pin/cache language extensions or record the reviewed fallback; unit-test pure modules |
+| Q&A CI job needs models, corpora or repo admin rights | Add the workflow with pinned model/corpora, run dispatch; record blocker and fallback if CI cannot run |
+| Auto-rebuild on save races manual Index Now or repeats while stale | Trigger only when status reports stale; single-flight with queued latest trigger; debounce/cancel/setting tests |
+| W13-A2 highlighting mishandles output or streaming | Explicit language allowlist; DOM text nodes/spans only; escaping and unterminated-block tests |
+| C21 structural test rendering expands scope | Kept as Week 14 W14-7 with its own tester.md plan and batches, not mixed into Week 13 |
+
+**Deliverable:** Full VS Code integration, with all open acceptance caveats
+closed or explicitly re-scoped in Week 13.
+
+---
+
 ### Week 14: Open Items Cleanup
 
 **Status: planned for review.** Entry condition: every Week 13 item is closed
@@ -3413,15 +3219,18 @@ pre-registered regression check and record it in the change report.
 | 3 | W14-4 MCP `AGENTS.md` instructions, W14-5 standalone protocol test | steps 1–2 | MCP tests for rules injection + raw JSON-RPC client test |
 | 4 | W14-5 client verification, W14-6 market analysis | step 3 | Verified client or recorded blocker; analysis doc reviewed |
 | 5 | W14-6 DB/project-info collectors and closeout | steps 2–4 | Collector fixtures/tests; every item closed or explicitly rescheduled; status updated |
+| 6 | W14-7 C21 structural harness-rendered Go tests | cleanup steps 1–5; separate change with its own tester.md plan | own plan/report; before/after evidence + regression tests; measured 30-run batches; CI smoke green |
 
-**Scope warning.** Six workstreams make a heavy chapter, and W14-6 is the
+**Scope warning.** Seven workstreams make a heavy chapter, and W14-6 is the
 largest block. Keep the risk-first order above; if W14-2 or W14-3 is not green
 before W14-6 starts, record the remaining Week 10 items as explicitly
 rescheduled with rationale rather than claiming partial parsers are complete.
 At closeout, either a bounded tested slice of each W14-6 category is delivered,
 or the remaining categories get an explicit scope/defer decision recorded here
-(not silently left unchecked, and not moved to Week 15 without approval). No
-new dependencies or external client installs run without approval.
+(not silently left unchecked, and not moved to Week 15 without approval).
+W14-7 is a separate agent-visible change with its own plan and batches; do not
+fold it into the W14-6 timebox. No new dependencies or external client installs
+run without approval.
 
 #### W14-1: Reconcile Phase 0 historical spike checkboxes (docs only)
 
@@ -3504,7 +3313,7 @@ new dependencies or external client installs run without approval.
   (smaller context, not guaranteed before every call). Recommended: middleware
   injection with bounded size; add initialize hint only if review wants both.
 
-#### W14-5: Phase 3 open-source client integration
+#### W14-5: Phase 3.6 open-source client integration
 
 - [ ] **Standalone MCP protocol test (no server SDK helpers).** Add a raw
   newline-delimited JSON-RPC over stdio client test (spawn the built CLI or
@@ -3557,6 +3366,30 @@ deferred decision at the closeout review rather than an open checkbox.
   tested output or an explicit accepted/deferred rationale, and no collector
   indexes secret values.
 
+#### W14-7: C21 structural harness-rendered Go tests
+
+Moved here by the W13-0 decision. This is an agent-visible change and follows
+`tester.md` as its own delivery, not part of the Week 13 extension work or the
+W14-6 cleanup timebox.
+
+- [ ] **Write the tester.md plan first.** Specify the harness contract where
+  the model supplies structured test cases (name, cases/body data, package,
+  target file) and the harness renders the Go test file (package clause,
+  imports, `testing.T` scaffolding) instead of the model authoring Go source.
+  Preserve the existing validators, refusal/no-weakening protections, sandbox
+  and approval flow; record before/after evidence on the current baseline and
+  the measured acceptance gates before coding.
+- [ ] **Implement and verify the harness renderer.** Render valid Go test
+  files from accepted test cases; reject or normalize model output that emits
+  Go test source directly; keep existing drafted-test protections and tests
+  green. Add deterministic regression tests for valid, malformed, duplicate,
+  missing-import and injection-like case inputs.
+- [ ] **Measure and report.** Run the two 30-run feature batches required by
+  `tester.md`, compare with the previous commit using the noise band, run full
+  `make commit-check`, and publish the change report (next C-number at
+  delivery). Done when the structural C21 limit is closed or explicitly
+  re-scoped with evidence.
+
 #### W14 verification, closeout and risks
 
 - [ ] Run `go test` for touched packages during each change, then full
@@ -3571,7 +3404,8 @@ deferred decision at the closeout review rather than an open checkbox.
 
 | Risk | Mitigation |
 |---|---|
-| Six workstreams in one chapter | Risk-first order; timebox Week 10 to analysis + bounded collectors; record explicit reschedules at the closeout review |
+| Seven workstreams in one chapter | Risk-first order; timebox Week 10 to analysis + bounded collectors; record explicit reschedules at the closeout review; keep W14-7 out of the W14-6 timebox |
+| C21 structural harness-rendered tests change agent-visible output | Own tester.md plan before coding, deterministic renderer tests, two 30-run batches and a separate change report |
 | `AGENTS.md` repetition bloats every tool result | Bounded cap (e.g. 64 KB read, compact injected block), cache by mtime/size; document token cost; choose middleware vs initialize-only at review |
 | Path resolution breaks existing MCP tool tests | Resolve through one root-aware helper, preserve validation and error sanitization, test from a different cwd on stdio and HTTP |
 | External client install unavailable or needs network | Approval gate per `AGENTS.md`; prefer already-installed headless client; record blocker if none approved |
@@ -3683,6 +3517,33 @@ Recommend **A** first; revisit B only with measured evidence.
 
 ---
 
+### Phase 8: MCP Server Polish
+
+**Goal:** Harden MCP server for production use.
+
+#### Error Handling
+- [ ] Add comprehensive error handling across all tools
+- [ ] Structured error responses with error codes
+- [ ] Graceful degradation on partial failures
+
+#### Authentication
+- [ ] Auth layer (API key) for HTTP transport
+- [ ] Token-based authentication
+- [ ] mTLS (per-user certificates) — future
+
+**Deliverable:** Production-ready MCP server with proper error handling and auth
+
+---
+
+### Week 17: Test Coverage Regression and Closeout
+
+**Status:** Targets met as of 2026-12-24 (`go test -cover ./internal/docs ./internal/graph`): `docs` 85.5% (target 60%+), `graph` 76.9% (target 70%+). The former coverage-expansion plan is closed; Week 17 is limited to regression protection and closeout.
+
+- [ ] Add or verify a CI coverage regression check for `internal/docs` and `internal/graph` at or above the measured baseline targets.
+- [ ] Record the final coverage snapshot and close Week 17 in `teamMate.md`.
+
+---
+
 ### Optional: JetBrains Plugin (Future)
 
 **Status:** Deferred. If community requests it, accept contributions.
@@ -3711,34 +3572,60 @@ All values are optional — an empty file or no file at all works out of the box
 # All values have sensible defaults — edit as needed.
 
 llm:
-  # LLM provider for chat and (unless overridden by embed below) embeddings.
-  # "ollama" (local, default) | "google" | "opencode" | "openai" | "openai_compat"
+  # LLM provider for chat and (unless overridden by `embed:` below) embeddings.
+  #   "ollama"        — local, default
+  #   "google"        — Google (OpenAI-compatible endpoint)
+  #   "opencode"      — opencode.ai
+  #   "openai"        — OpenAI
+  #   "openai_compat" — any OpenAI-compatible endpoint (set base_url)
+  # Hosted providers require an API key (see api_key).
+  # Default: "ollama"
   provider: "ollama"
 
-  # Override the provider endpoint. For "ollama" defaults to ollama_url;
-  # for hosted presets defaults to the preset URL. Required for "openai_compat".
+  # Override the provider's endpoint.
+  # For "ollama" it defaults to ollama_url below; for hosted presets it defaults
+  # to the preset URL. Required for "openai_compat".
   # base_url: "https://api.openai.com/v1"
 
-  # API key for hosted providers. Prefer env vars: TEAMMATE_API_KEY, then the
-  # provider standard (GEMINI_API_KEY/GOOGLE_API_KEY, OPENCODE_API_KEY,
-  # OPENAI_API_KEY). Never logged or committed.
+  # API key for hosted providers. Prefer environment variables instead of
+  # writing the key here: TEAMMATE_API_KEY, then the provider standard
+  # (GEMINI_API_KEY/GOOGLE_API_KEY, OPENCODE_API_KEY, OPENAI_API_KEY).
+  # Never logged or committed.
   # api_key: ""
 
-  # Hybrid embedding override. Unset keeps embeddings on local Ollama even when
-  # chat is hosted. Switching embedding provider requires re-indexing.
+  # Embedding provider override (hybrid). Left unset, embeddings stay on local
+  # Ollama even when chat is hosted — preserving code-search quality/privacy.
+  # Switching embedding provider requires re-indexing.
   # embed:
   #   provider: "google"
   #   model: "text-embedding-004"
+  #   base_url: ""
+  #   api_key: ""
+
+  # Optional fallback chat model, used when the primary fails or does not fit
+  # in RAM. Leave unset (or with empty model) to disable — the primary error is
+  # then reported directly.
+  # fallback:
+  #   provider: "ollama"            # optional; defaults to provider above
+  #   model: "qwen2.5-coder:1.5b"   # required to enable the fallback
+  #   base_url: ""                  # optional
+  #   api_key: ""                   # optional
 
   # Ollama embedding model name.
-  # Downloaded automatically on first run (~146MB).
+  # This model is downloaded automatically on first run (~146MB).
   # List available models: ollama list
   model: "hf.co/awhiteside/CodeRankEmbed-Q8_0-GGUF:Q8_0"
 
-  # Chat model name. For hosted providers use the provider's model id.
+  # Chat model name. For hosted providers use the provider's model id
+  # (e.g. "gemini-2.0-flash", "gpt-4o-mini").
   # Default: "qwen2.5-coder:7b"
   # For machines with <8GB RAM, use: "qwen2.5-coder:1.5b"
   chat_model: "qwen2.5-coder:7b"
+
+  # Chat model for the multi-step agent (query --agent). Smaller models answer
+  # much faster on 8GB machines. Empty = use chat_model.
+  # Default: "qwen2.5:3b"
+  agent_model: "qwen2.5:3b"
 
   # Ollama API base URL.
   # Default: "http://localhost:11434"
@@ -3760,13 +3647,56 @@ llm:
   #        ollama_url: "http://192.168.1.100:11434"
   ollama_url: "http://localhost:11434"
 
-  # Timeout for embedding requests (e.g., "5m", "10m").
+  # Timeout for embedding requests (e.g., "30s", "2m", "5m").
+  # Why? Model cold start can take 30-60s on first run.
+  # Large projects (50+ chunks) may take minutes to embed.
   # Default: 5 minutes
   embed_timeout: "5m"
 
-  # Timeout for chat requests (e.g., "30s", "1m", "2m").
-  # Default: 30 seconds
-  chat_timeout: "30s"
+  # Timeout for chat requests (e.g., "30s", "45s", "1m").
+  # Default: 45 seconds (allows time for cold model loading)
+  chat_timeout: "45s"
+
+  # How long to keep the chat model resident in memory after a request.
+  # Fixes cold-start latency: first query loads the model (~30s), then
+  # follow-up queries reuse it while this window is active (warm, ~6-7s).
+  # Tradeoff: a ~4.7GB model stays resident for the window on 8GB RAM.
+  # Default: 30 minutes
+  keep_alive: "30m"
+
+  # Context window (num_ctx) sent with every chat/generate request.
+  # 0 = computed at startup from the machine's RAM and prefill throughput
+  # (see memory_mb / prefill_tok_per_sec below).
+  # An explicit value overrides the computation but never exceeds what the
+  # RAM fits — it is clamped down to the derived RAM ceiling if set higher.
+  # The qwen2.5-coder:7b Modelfile sets no num_ctx, so Ollama would use its
+  # 4096 server default and silently truncate prompts that exceed it.
+  # Default: 0 (compute)
+  num_ctx: 0
+
+  # Total physical RAM in MB used to derive the context budget and num_ctx.
+  # 0 = auto-detect from the OS (total memory, not transient free, so the
+  # budget is deterministic per machine). Override when other applications
+  # compete for memory on the same machine.
+  # Default: 0 (auto-detect)
+  memory_mb: 0
+
+  # Warm prompt-processing throughput (tokens/sec) used to bound prefill
+  # latency: a larger context is pointless if prefill takes minutes.
+  # Measured on the reference 8GB M1: 208-224 tok/s (qwen2.5-coder:7b).
+  # Set per machine: CPU-only machines are slower, GPUs much faster.
+  # Default: 220
+  prefill_tok_per_sec: 220
+
+  # Target upper bound on prefill time per request, in seconds.
+  # Default: 40
+  max_prefill_secs: 40
+
+  # Maximum output tokens per chat/generate request (sent as num_predict).
+  # Bounds generation time on slow machines: at ~10 tok/s, 600 tokens take
+  # ~60s of generation. 0 = no cap (model stops on its own; can take minutes).
+  # Default: 600
+  max_output_tokens: 600
 
   # Number of chunks to embed per request.
   # Smaller = safer against timeouts, larger = fewer requests.
@@ -3777,10 +3707,17 @@ llm:
   # Default: "configs/prompts"
   prompt_dir: "configs/prompts"
 
+  # Number of prior conversation turns kept per `teammate query --session`.
+  # Older turns are dropped once the limit is exceeded. 0 = keep all.
+  # Default: 20
+  max_history_turns: 20
+
 indexing:
   # Directories to exclude from indexing.
+  # These are skipped during file discovery (and by `teammate watch`).
   exclude:
     - ".git"
+    - ".teammate"
     - "vendor"
     - "node_modules"
     - "testdata"
@@ -3789,11 +3726,11 @@ indexing:
   # Empty by default — all gotreesitter-supported extensions are indexed.
   exclude_extensions: []
 
-  # Index storage path (relative to project root).
+  # Where to store the index files.
   # Default: ".teammate/index"
   index_path: ".teammate/index"
 
-  # Backup storage path (relative to project root).
+  # Where to store backup files before re-indexing.
   # Default: ".teammate/backups"
   backup_path: ".teammate/backups"
 
@@ -3807,6 +3744,28 @@ indexing:
   # Default: 60
   rrf_k: 60
 
+  # Backup format version.
+  # Increment when backup format changes to force new backups.
+  # Old backups with earlier versions are superseded.
+  # Default: "0.0.1"
+  backup_version: "0.0.1"
+
+  # Collect documentation alongside code.
+  # When true, indexes Markdown, diagrams, API specs, configs, schemas, dependencies.
+  # Recommended: run `make check` before enabling to review staleness.
+  # Default: true
+  collect_docs: true
+
+  # Test patterns define how test files are identified across languages.
+  # Covers Go, Python, JS/TS, Java, Kotlin, Ruby, PHP, C#, Dart, Swift.
+  test_patterns:
+    suffixes: ["_test", "Test", "Tests"]
+    prefixes: ["test_"]
+    substrings: [".test.", ".spec."]
+
+  # Extensions where test_ prefix is ignored (prevents false positives like test_config.yaml).
+  test_prefix_exclude_extensions: [".yaml", ".yml", ".json", ".toml", ".xml", ".env"]
+
 ranking:
   # Boost for code chunks over doc chunks in hybrid search.
   # 1.0 = equal, 1.25 = 25% boost for code, 1.5 = 50% boost.
@@ -3819,6 +3778,94 @@ ranking:
   # Higher values = fewer results (may miss relevant matches).
   # Default: 0.22
   min_similarity: 0.22
+
+parser:
+  # Maximum file size in bytes the parser will process.
+  # Files larger than this are skipped with an error.
+  # Default: 52428800 (50MB)
+  max_file_size: 52428800
+
+  # Maximum number of parsed ASTs held in the LRU cache.
+  # Older entries are evicted when this limit is exceeded.
+  # Default: 1000
+  max_cache_entries: 1000
+
+mcp:
+  # Listen host for HTTP transport.
+  # Default: "127.0.0.1"
+  host: "127.0.0.1"
+
+  # Listen port for HTTP transport.
+  # Default: 8787
+  port: 8787
+
+  # Default transport type: "stdio" or "http".
+  # Default: "stdio"
+  transport: "stdio"
+
+latency:
+  # Budgets for the live latency test (tests/integration/latency_test.go).
+  # A warm query must load the resident model in under warm_load_budget
+  # (cold loads take ~18s, warm ~0.1s) and finish generation within
+  # eval_budget. Generation of ~100 tokens at measured 10-11 tok/s fits
+  # comfortably inside 10s; raise in config on slower hardware.
+  warm_load: "2s"
+  eval: "10s"
+  # Maximum time for a single search query (embed + hybrid search).
+  # Default: "2s"
+  search: "2s"
+
+agent:
+  # Write permission for feature requests:
+  #   "ask"   — require --allow-edits/--yes, or one extension confirmation
+  #   "allow" — proceed without a prompt
+  #   "deny"  — administrator kill-switch; flags cannot override it
+  # Default: "ask"
+  edits: "ask"
+
+  # One allowlisted command used to verify an edit, e.g. "go test ./...".
+  # Empty disables verification; such an edit is reported as unverified and
+  # cannot be committed by the on_green policy.
+  test_command: ""
+
+  # Timeout for one test run.
+  # Default: "5m"
+  test_timeout: "5m"
+
+  # Timeout for one planning or coding model call. Feature prompts return a
+  # whole file, so this is longer than the Q&A chat timeout.
+  # Default: "3m"
+  model_timeout: "3m"
+
+  # Where the test command runs:
+  #   "none"   — the user's environment; it can reach the network
+  #   "docker" — a restricted container with --network none
+  # Default: "none"
+  sandbox: "none"
+
+  # Image used when sandbox is "docker"; required in that mode.
+  sandbox_image: ""
+
+  # Plan approval:
+  #   "manual" — approve visible tests and plan before code
+  #   "auto"   — record them and proceed; review the final diff
+  # Default: "manual"
+  plan: "manual"
+
+  git:
+    # "on_green", "manual" or "off".
+    # Default: "manual"
+    commit: "manual"
+    # "auto", "manual" or "off". Auto is branch-only, never main/master.
+    # Default: "manual"
+    push: "manual"
+    # Default: "origin"
+    remote: "origin"
+
+  # Per-run budgets.
+  max_files: 20
+  max_steps: 40
+  budget_minutes: 30
 ```
 
 ### How to customize:
@@ -3956,18 +4003,21 @@ teammate index .                           # exits: index locked
 
 ## Security Features
 
-### Network Blocking
-```toml
-[network]
-mode = "offline"
+> **Status: planned — not implemented.** The network blocking mode, `network` config section, firewall enforcement, audit log, and `teammate audit`/`teammate update` commands described in this section do not exist in the current codebase. The only network isolation currently present is the optional Docker sandbox for `agent.test_command` (`agent.sandbox: docker`, which runs with `--network none`). The design is retained as a future plan.
 
-# Enforcement:
+### Network Blocking (planned — not implemented)
+
+```yaml
+network:
+  mode: offline
+
+# Planned enforcement:
 # - All network calls blocked at application level
 # - Blocked attempts logged for transparency
 # - Can be overridden per-session with --network=full
 ```
 
-**Three modes:**
+**Three planned modes:**
 - `offline`: No internet access at all
 - `restricted`: Only whitelisted URLs (library docs, updates)
 - `full`: Unrestricted access
@@ -3979,15 +4029,14 @@ mode = "offline"
 - Prevent model frustration from failed internet requests
 
 ### Data Privacy
-- All indexing happens locally
-- No code sent to external services
-- Embeddings stored locally in chromem-go
-- LLM inference via local Ollama
+- Indexing and embedding storage happen locally (`.teammate/index`).
+- The default LLM and embedding path is local Ollama; hosted OpenAI-compatible providers are opt-in, and when selected, prompts/code are sent to that configured provider.
+- Embeddings are stored locally in chromem-go.
 
-### Audit Logging
+### Audit Logging (planned — not implemented)
 ```bash
 teammate audit --last 24h
-# Shows: network attempts, queries, file accesses
+# Planned: shows network attempts, queries, file accesses
 ```
 
 ---
@@ -3996,36 +4045,12 @@ teammate audit --last 24h
 
 ### Auto-Detection Logic
 
-```go
-// Stack detection based on project files
-func detectStacks(projectPath string) []string {
-    stacks := []string{}
-    
-    if fileExists(filepath.Join(projectPath, "go.mod")) {
-        stacks = append(stacks, "go")
-    }
-    if fileExists(filepath.Join(projectPath, "package.json")) {
-        stacks = append(stacks, "javascript", "typescript")
-    }
-    if fileExists(filepath.Join(projectPath, "requirements.txt")) {
-        stacks = append(stacks, "python")
-    }
-    if fileExists(filepath.Join(projectPath, "Cargo.toml")) {
-        stacks = append(stacks, "rust")
-    }
-    if fileExists(filepath.Join(projectPath, "pom.xml")) {
-        stacks = append(stacks, "java")
-    }
-    if fileExists(filepath.Join(projectPath, "go.mod")) {
-        // Check for monorepo patterns
-        if hasSubdirectories(projectPath, "cmd", "pkg", "internal") {
-            stacks = append(stacks, "go-monorepo")
-        }
-    }
-    
-    return stacks
-}
-```
+Stack detection is implemented in `internal/stack`:
+
+- `stack.Detect(root string, excludeDirs []string) (*Stack, error)` (`internal/stack/stack.go`) walks the project and returns languages, frameworks, configs, infra, dependencies, env var names and a human-readable `Summary`.
+- Framework rules use a table in `internal/stack/rules.go` over dependencies parsed from manifests; languages come from `grammars.DetectLanguage`; infra comes from filenames/paths; env vars are read from `.env` files without capturing values.
+- At index time, `internal/index/stack.go` persists the result to `stack.json` in the index directory (`.teammate/index/stack.json` by default) via `SaveStack`/`LoadStack`; `ProjectIndexer.Index` runs detection in a `detectStack` phase and treats failures as warnings.
+- Query/agent context receives the stored `{stack}` summary via `internal/index/context.go`.
 
 ### Language-Specific Behavior
 
@@ -4070,31 +4095,33 @@ tree, src, err := p.ParseFile("foo.rs")
 
 ---
 
-## Network Blocking Implementation
+## Network Blocking Implementation (planned — not implemented)
 
-### Configuration
+> **Status: planned — not implemented.** No `NetworkFirewall` type, `network` config section, or `--network` override exists in the current code. This section documents the intended future design only.
 
-```toml
-[network]
-mode = "restricted"  # offline | restricted | full
+### Network blocking configuration
 
-# Only used in "restricted" mode
-whitelist = [
-    "docs.python.org",
-    "pkg.go.dev",
-    "crates.io",
-    "docs.rs"
-]
+```yaml
+network:
+  mode: restricted  # offline | restricted | full
 
-# Blocking behavior
-block_all_by_default = true
-log_blocked = true
-log_file = "~/.teammate/logs/network.log"
+  # Only used in "restricted" mode (planned)
+  whitelist:
+    - docs.python.org
+    - pkg.go.dev
+    - crates.io
+    - docs.rs
+
+  # Planned blocking behavior
+  block_all_by_default: true
+  log_blocked: true
+  log_file: "~/.teammate/logs/network.log"
 ```
 
-### Enforcement
+### Network blocking enforcement
 
 ```go
+// Planned design — not implemented in the current codebase.
 type NetworkFirewall struct {
     mode       string
     whitelist  []string
@@ -4126,15 +4153,15 @@ func (f *NetworkFirewall) logBlock(url string) {
 }
 ```
 
-### CLI Override
+### CLI Override (planned — not implemented)
 
 ```bash
-# Override config for single command
-teammate update docs --network=full
-
-# Check what would be blocked
-teammate audit --network --last 24h
+# Planned commands — not available in the current CLI:
+# teammate update docs --network=full
+# teammate audit --network --last 24h
 ```
+
+---
 
 ---
 
@@ -4176,30 +4203,29 @@ teammate audit --network --last 24h
 
 ## Vector DB Fallback Strategy
 
+**Status: planned — not implemented.** Only chromem-go is implemented; there is no `vectorstore` config section and no LanceDB or in-memory backend in the codebase.
+
 | Priority | Backend | When to Use |
 |----------|---------|-------------|
-| 1 | chromem-go | Default (pure Go, simple) |
-| 2 | LanceDB Go | If chromem-go has issues (CGO, more mature) |
-| 3 | memory (in-memory) | For small projects (<10k chunks) or testing |
+| 1 | chromem-go | Current default (pure Go, simple) |
+| 2 | LanceDB Go | Planned fallback if chromem-go has issues (CGO, more mature) |
+| 3 | memory (in-memory) | Planned for small projects (<10k chunks) or testing |
 
-**Configuration:**
-```toml
-[vectorstore]
-backend = "chromem"  # chromem | lancedb | memory
-```
+No `vectorstore` configuration exists today; the table above is a future design option.
 
 ---
 
 ## Model Strategy
 
-| Model | Use Case | RAM Required |
-|-------|----------|--------------|
-| qwen2.5-coder:7b | Primary (all tasks) | 8GB |
-| qwen2.5-coder:1.5b | Fallback (low-RAM machines) | 4GB |
-| qwen2.5-coder:14b | Future (complex analysis) | 12GB |
+| Model | Use Case | Notes |
+|-------|----------|-------|
+| qwen2.5-coder:7b | Default chat model (`llm.chat_model`) for single-turn queries | 8GB RAM target |
+| qwen2.5:3b | Default agent model (`llm.agent_model`) for the multi-step agent loop | Faster on 8 GB M1; empty falls back to `chat_model` |
+| qwen2.5-coder:1.5b | Opt-in fallback (`llm.fallback`) for low-RAM machines | Disabled unless `fallback.model` is set |
+| qwen2.5-coder:14b | Future (complex analysis) | 12GB; not a current default |
 
-**Start with:** `qwen2.5-coder:7b` only
-**Add later:** `1.5b` for fallback, `14b` for deep analysis (if needed)
+**Current defaults:** `llm.chat_model: qwen2.5-coder:7b` and `llm.agent_model: qwen2.5:3b` in the embedded config; fallback is opt-in.
+**Add later:** `14b` for deep analysis (if needed).
 
 ---
 
@@ -4237,14 +4263,19 @@ backend = "chromem"  # chromem | lancedb | memory
 ### Repository Structure
 ```
 github.com/yozhni/teammate/
-├── core/                    # Go core library
-├── extensions/
-│   └── vscode/              # VS Code extension
-├── server/                  # MCP server
-├── docs/                    # Documentation site
-├── benchmarks/              # Performance benchmarks
-├── eval/                    # Evaluation suite
-└── examples/                # Example configurations
+├── cmd/teammate/          # CLI entrypoint and commands
+├── internal/              # Go packages (agent, config, conv, docs, graph, index, llm, mcp, memory, parser, router, stack, tokenize, types, watcher)
+├── vscode/                # VS Code extension (TypeScript + plain HTML/CSS/JS webviews)
+├── tests/                 # unit, integration, CLI and eval tests
+├── benchmarks/            # Parser and index benchmarks
+├── configs/prompts/       # Prompt templates
+├── scripts/               # E2E, smoke and maintenance scripts
+├── docs/                  # Change reports and evidence; docs/archive/ for older reports
+├── templates/             # Templates
+├── .github/workflows/     # CI, E2E, feature eval/smoke
+├── Makefile
+├── README.md
+└── teamMate.md            # Canonical plan/status
 ```
 
 ### Community Building
@@ -4277,7 +4308,7 @@ github.com/yozhni/teammate/
 - [x] All spikes pass latency targets
 - [x] Decision: proceed with gotreesitter + heuristic chunker approach
 
-### Phase 1 (Week 4) ✅ COMPLETE
+### Phases 1–3 (Weeks 1-4) — Parser, Indexing, CLI ✅ COMPLETE
 - [x] Initialize Go project with module structure
 - [x] Build AST parser for Go files
 - [x] Implement AST-aware chunking (heuristic pattern matching)
@@ -4294,7 +4325,7 @@ github.com/yozhni/teammate/
 - [x] SQLite WAL mode for crash safety
 - [x] Cross-platform PATH instructions in README
 
-### Phase 2 (Week 5) ✅ COMPLETE
+### Phase 4 (Week 5) — Docs Collection ✅ COMPLETE
 - [x] DataCollector interface + registry implemented
 - [x] 7 collectors: Markdown, Mermaid, OpenAPI, Dockerfile, SQL, Dependencies, Tests
 - [x] `collect_docs: true` config option
@@ -4304,12 +4335,12 @@ github.com/yozhni/teammate/
 - [x] BM25 corrupt index recovery
 - [x] Timestamped progress logging for indexer
 
-### Phase 3 (Week 7) - MCP Server — ✅ COMPLETE
+### Phases 3.5–3.6 (Weeks 6-7) — Eval Suite and MCP Server Core ✅ COMPLETE
 - [x] MCP server core works with stdio transport
-- [x] 14 tools implemented (search, graph, read, status)
+- [x] 13 read-only tools implemented by default; 3 write tools (`write_file`, `apply_patch`, `run_tests`) gated by `agent.edits`/`--allow-edits`
 - [x] 3 resources (project info, graph, search)
 - [x] 3 prompts (code review, explain, refactor)
-- [x] Eval suite with 9 test functions, shared indexers, verified assertions
+- [x] Eval suite with 11 test functions, shared indexers, verified assertions
 - [x] `minSimilarity: 0.22` config for vector result filtering
 - [x] SOLID Phase 3.1: Interface Segregation (BM25Querier/VectorQuerier)
 - [x] SOLID Phase 3.2: Dependency Inversion (IndexSearcher interface)
@@ -4343,7 +4374,18 @@ github.com/yozhni/teammate/
 - [x] JS/TS reference coverage C22 (class methods + member calls; delivered in `e42c445`)
 - [x] Python negative definitions C23 (green via C22 closeout; closeout report/batch tracked for Week 13)
 - [x] Agent feature delivery C21 (plan, tests, edits, test loop, commit/push; delivered in `bafdaac`, report `docs/C21_change_result.md`)
-- [ ] Week 13 webview + polish + Week 12 caveat closures (W12-1…W12-9 above)
+- [ ] Week 13 webview + polish + caveat closures (W13-B1…W13-B6 above)
+
+### Week 14: Open Items Cleanup — summary
+Detailed plan: [`Week 14: Open Items Cleanup`](#week-14-open-items-cleanup)
+
+- [ ] W14-1: Reconcile Phase 0 historical spike checkboxes (docs only)
+- [ ] W14-2: Close Week 11.7 carryover fixes (`serve` root, `prompt_dir`, `ChatStream`, CI race job)
+- [ ] W14-3: Close Phase 5 extension and honesty items (`.toml`/`.ini` collector, bound hallucination goal)
+- [ ] W14-4: MCP system instructions from `AGENTS.md`
+- [ ] W14-5: Phase 3.6 open-source client integration
+- [ ] W14-6: Week 10 remaining stack, DB and project-info work
+- [ ] W14-7: C21 structural harness-rendered Go tests
 
 ### Phase 7 (Week 15) - Multi-Project + Release
 - [ ] Support 5+ projects simultaneously
@@ -4359,9 +4401,16 @@ github.com/yozhni/teammate/
 - [ ] Comprehensive error handling
 - [ ] Authentication (API key)
 
+### Week 17: Test Coverage Regression and Closeout — summary
+- [x] Coverage targets met as of 2026-12-24 (`docs` 85.5% vs 60%+; `graph` 76.9% vs 70%+)
+- [ ] Coverage regression check and final Week 17 closeout
+
 ---
 
-## Features Next Week (Week 7)
+## Historical Week 7 Feature Backlog
+
+*Historical list from Week 7; all completed items are marked done and the
+remaining items are tracked in the current phase plans.*
 
 1. **HTTP Transport** — ✅ Done: Streamable HTTP transport via mcp-go v0.57.0; `teammate serve --transport http --addr :8787`
 2. **Session Management** — ✅ Done: Streamable HTTP includes built-in session management with idle TTL
@@ -4385,7 +4434,7 @@ github.com/yozhni/teammate/
 4. **Week 3:** ✅ CLI complete (Cobra with all commands, config decoupling, backup hardening)
 5. **Week 4:** ✅ Polish + eval complete (tests, documentation, MCP preparation)
 6. **Week 5:** ✅ Documentation Collection complete (7 collectors, `collect_docs: true`, dual test coverage, BM25 recovery, progress logging)
-7. **Week 6:** ✅ MCP Server Core complete (stdio transport, 14 tools, 3 resources, 3 prompts)
+7. **Week 6:** ✅ MCP Server Core complete (stdio transport, 13 read-only tools + 3 gated write tools, 3 resources, 3 prompts)
 8. **Week 7:** ✅ HTTP transport, session management, Cursor/Codex integration, eval suite (25 queries)
 9. **Week 8:** ✅ LLM Integration (query indexed codebase with natural language)
 10. **Week 9:** ✅ LLM Agent Logic (file references, verification, staleness detection)
@@ -4393,14 +4442,14 @@ github.com/yozhni/teammate/
 12. **Week 11:** ✅ LLM Polish (MCP refactor, code-aware tokenizer, conversation sessions, fallback model)
 12b. **Week 11.6:** ✅ Flexible LLM Providers (local Ollama + hosted OpenAI-compatible models)
 12c. **Week 11.7:** ✅ Hardening follow-ups recovered and merged in `b4be6f5` (close errors, race fix, size caps, lint)
-12d. **Agent reliability (C1–C17):** ✅ delivered through `3596c9f` — see [Agent Hardening Track](#agent-hardening-track-c1c17)
+12d. **Agent reliability (C1–C18):** ✅ delivered through `3596c9f` — see [Agent Hardening Track](#agent-hardening-track-c1c18)
 13. **Agent track close-out:** ✅ re-measured `3596c9f` twice (56/60) plus a q4-only 30-run batch (18/30; 21/36 cumulative). C14 was tried and **rejected** (the agent's `"Command"` query never triggers the boost). Agent track closed at 56/60.
 14. **Week 12:** ✅ VS Code Extension core, diagnostics, one-command install and real-repository E2E delivered; C19 (agent session history) measured, merged (`be34ae6`) and pushed; E2E is nightly-only and always cold, with cache reuse tested separately (`d55bd5c`).
-15. **Week 13 (current):** C20 delivered in `7cd77ba`; C21 delivered in `bafdaac` (merged at `9385f9d`, feature batches 60/60, report `docs/C21_change_result.md`); C22 delivered in `e42c445`, merged at `f6eb6cd` (CI Test `51225732609` green; main E2E `51214183520` green for AIFinder and cypress); C23 is green via the C22 closeout with closeout tracking in Week 13. Remaining Week 13 work is the webview/polish plus Week 12 caveat closures W12-1…W12-9 and audit follow-ups in the Week 13 checklist. Local and remote `c*` branches plus `wip/full-snapshot-2026-12-01` were deleted; only `main` and the already-merged local `week12` branch remain.
-16. **Week 14:** Open-items cleanup across Phases 0, 3, 5, 10 and Week 11.7 (see `### Week 14: Open Items Cleanup`)
+15. **Week 13 (planned, not started):** All remaining work is scheduled in the Week 13 Plan above: plain-JS webview + polish (W13-A), separate syntax highlighting (W13-A2), caveat closures W13-B1…W13-B6 (source caveat IDs W12-1…W12-9), and audit/CI follow-ups W13-C. Pre-Week-13 deliveries completed after Week 12: C20 in `7cd77ba`; C21 measured candidate `bafdaac`, completed through `9385f9d` (feature batches 60/60, report `docs/C21_change_result.md`); C22 in `e42c445`, merged at `f6eb6cd` (CI Test `51225732609` green; main E2E `51214183520` green for AIFinder and cypress; latest scheduled main E2E `51558152730` green); C23 green via the C22 closeout with the closeout record tracked for Week 13. Local and remote `c*` branches, local `week12`, and `wip/full-snapshot-2026-12-01` were deleted; only `main` remains.
+16. **Week 14:** Open-items cleanup across Phase 0, Phase 3.6, Phase 5, Week 10 and Week 11.7 plus W14-7 the C21 structural harness-rendered Go tests (see `### Week 14: Open Items Cleanup`)
 17. **Week 15:** Multi-Project Ecosystem + Release (incl. multi-repository workspace — Phase 7.1; VSIX signing and VS Marketplace publishing)
 18. **Week 16:** Phase 8 MCP Server Polish (error handling, auth layer)
-19. **Week 17:** Phase 9 Test Coverage (`docs` 40.8% → 60%+, `graph` 54.4% → 70%+)
+19. **Week 17:** Test Coverage Regression and Closeout (targets met as of 2026-12-24: `docs` 85.5% vs 60%+, `graph` 76.9% vs 70%+; regression/closeout only)
 
 ---
 
@@ -4458,7 +4507,9 @@ teammate serve --transport http --addr :8787
 | `get_node_context` | Full function context (callers + callees) |
 | `search_nodes` | Search functions/types by name |
 
+All 13 read-only tools are registered by default. With writes enabled (`agent.edits: allow`, or `agent.edits: ask` with `--allow-edits`), three more tools are registered: `write_file`, `apply_patch`, and `run_tests`. `agent.edits: deny` keeps the server read-only even with the flag.
+
 ---
 
-*Last Updated: November 22, 2026*
+*Last Updated: December 25, 2026, 17:18 (UTC+08:00)*
 *Author: TeamMate Team*
