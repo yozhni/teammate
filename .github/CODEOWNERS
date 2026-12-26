@@ -1,2 +1,5 @@
+# Require @yozhni approval for every change in the repository.
+* @yozhni
+
 # Only @yozhni can approve changes to the benchmark baseline.
 /benchmarks/baseline.txt @yozhni
